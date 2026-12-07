@@ -2,6 +2,8 @@
 
 Record a web app, frame the moments you want to show, and export a captioned MP4. The editor runs locally. Its sample scripts operate a second copy of Studio, so you can see exactly how each tutorial was made.
 
+[![The Studio editor showing camera placement, Film preview and the recorded timeline](docs/editor.jpg)](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.1.0/first-recording.mp4)
+
 ## Run locally
 
 Install Git, Node.js 26 (including npm) and FFmpeg with ffprobe on your PATH. Clone the repository to use Studio. Fork it first if you want to push your own changes to GitHub.
