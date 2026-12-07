@@ -56,7 +56,7 @@ npm run --silent headless -- examples/style-title.json artifacts/title-film --cu
 
 This example captures Studio itself. To capture a running app, set `STUDIO_APP_URL` to its loopback origin and supply a storyboard written for that app. For a built digital twin, set `STUDIO_STAGE_DIR` to its directory. Each run needs a fresh output directory. The command prints a JSON object with paths to the project, raw MP4, WebVTT captions and finished film. Reopen the result with `npm start -- --project artifacts/title-film`. Tutorial is the default cut.
 
-**Use an Enclave browser in a Cobalt task.** Open the target app in a task preview, then pass that preview’s ID. The same storyboard runs through Playwright on the selected page with its existing sign-in, theme and viewport. Enclave records the pixels and supplies beat timings. Final export runs on the task computer with Studio’s Film renderer.
+**Use an Enclave browser in a Cobalt task.** For an app running on the task computer, start its server, call `register_preview` with its port, and use `list_previews` to obtain the preview ID. Open the app in that preview. The Enclave browser reaches the app through Cobalt’s authenticated preview URL. Its `localhost` belongs to the browser host. An external app can also be the target if the selected browser can open it. Studio’s `--preview-id` connector runs inside a Cobalt task in either case. The same storyboard runs through Playwright on the selected page with its existing sign-in, theme and viewport. Enclave records the pixels and supplies beat timings. Final export runs on the task computer with Studio’s Film renderer.
 
 ```sh
 npm run --silent headless -- walkthrough.json artifacts/preview-film --preview-id "$PREVIEW_ID" --cut showcase

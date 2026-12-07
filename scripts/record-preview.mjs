@@ -65,16 +65,24 @@ async function materialize(take, plan, measured, media) {
   await writeJson(path.join(take, 'manifest.json'), { target: 'preview', title: plan.title, ...viewport, duration, timeline });
 }
 
+export function previewStartUrl(pageUrl, route, previewId) {
+  const current = new URL(pageUrl);
+  if (!['http:', 'https:'].includes(current.protocol)) throw new Error('Open the target app in the selected preview first.');
+  const start = new URL(route, current);
+  if (start.origin !== current.origin) throw new Error('The storyboard must start on the selected preview origin.');
+  // Dedicated preview hosts serve the app at /. Shared ingress mounts it under the preview ID.
+  const mount = /^\/api\/previews\/([^/]+)\/(?:content|proxy)(?=\/|$)/.exec(current.pathname);
+  if (mount && mount[1].toLowerCase() === previewId.toLowerCase()) start.pathname = mount[0] + start.pathname;
+  return start.href;
+}
+
 export async function recordPreview(plan, take, previewId, connect = connectPreview) {
   await mkdir(take, { recursive: true });
   const session = await connect({ previewId, recording: true, resultPath: path.join(take, 'session.json') });
   try {
     const page = session.page;
-    const current = new URL(page.url());
-    if (!['http:', 'https:'].includes(current.protocol)) throw new Error('Open the target app in the selected preview first.');
-    const start = new URL(plan.start, current);
-    if (start.origin !== current.origin) throw new Error('The storyboard must start on the selected preview origin.');
-    if (start.href !== current.href) await page.goto(start.href, { waitUntil: 'domcontentloaded' });
+    const start = previewStartUrl(page.url(), plan.start, previewId);
+    if (start !== page.url()) await page.goto(start, { waitUntil: 'domcontentloaded' });
     await page.getByRole(plan.ready.role, { name: plan.ready.name, exact: true }).waitFor({ timeout: 90000 });
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const measured = [];

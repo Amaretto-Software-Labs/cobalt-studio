@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { chromium } from '@playwright/test';
 import { headless } from './headless.mjs';
+import { previewStartUrl } from './record-preview.mjs';
 import { openProject } from '../studio/project-store.mjs';
 
 test('managed capture uses the selected page and saves an editable project with native segment timing', async t => {
@@ -17,7 +18,8 @@ test('managed capture uses the selected page and saves an editable project with 
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   await page.route('http://preview.test/**', route => route.fulfill({ contentType: 'text/html',
     body: '<button onclick="this.textContent=\'Saved\'">Save</button>' }));
-  await page.goto('http://preview.test/');
+  const previewRoot = 'http://preview.test/api/previews/chosen-preview/content/';
+  await page.goto(previewRoot + 'previous');
   const script = path.join(root, 'story.json');
   const plan = { version: 1, title: 'Save', start: '/', viewport: { width: 1280, height: 720 },
     ready: { role: 'button', name: 'Save' }, beats: [
@@ -48,6 +50,7 @@ test('managed capture uses the selected page and saves an editable project with 
   const dir = path.join(root, 'new-project');
   const args = [script, dir, '--preview-id', 'chosen-preview', '--cut', 'showcase'];
   const result = await headless(args, { connectPreview });
+  assert.equal(page.url(), previewRoot);
   assert.equal(await page.getByText('Saved').count(), 1);
   assert.equal(disconnects, 1);
   assert.match(result.film, /showcase-headless\.mp4$/);
@@ -72,4 +75,13 @@ test('headless help and invalid invocations work without a task browser or edito
   await assert.rejects(() => headless([]), /Usage:/);
   await assert.rejects(() => headless(['script', 'output', '--cut', 'other']), /--cut tutorial or/);
   await assert.rejects(() => headless(['script', 'output', '--preview-id', ' ']), /requires a preview ID/);
+});
+
+test('storyboard routes stay within the mounted app and also work on dedicated hosts', () => {
+  const origin = 'https://preview.example';
+  for (const mount of ['/api/previews/abc/content', '/api/previews/abc/proxy', '']) {
+    assert.equal(previewStartUrl(origin + mount + '/previous?old=1', '/settings?tab=team#people', 'abc'),
+      origin + mount + '/settings?tab=team#people');
+  }
+  assert.throws(() => previewStartUrl(origin, '//other.example', 'abc'), /selected preview origin/);
 });
