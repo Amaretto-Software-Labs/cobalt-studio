@@ -4,6 +4,8 @@ import { LoaderCircle, Send, Square } from 'lucide-react';
 import { parseStoryboard, requestProject } from './project.js';
 
 export function ScriptChat({ script, cutId, cutDrafts, apply, disabled, visible, saving, onWorking }) {
+  const [provider, setProvider] = useState(() => localStorage.getItem('studio-chat-agent') === 'claude' ? 'claude' : 'codex');
+  const label = provider === 'claude' ? 'Claude Code' : 'Codex';
   const [input, setInput] = useState('');
   const [pendingTurn, setPendingTurn] = useState(null);
   const [working, setWorking] = useState(false);
@@ -32,17 +34,17 @@ export function ScriptChat({ script, cutId, cutDrafts, apply, disabled, visible,
     setWorking(true);
     onWorking(true);
     setInput('');
-    const turn = { instruction, base: script };
+    const turn = { instruction, provider, base: script };
     setPendingTurn(turn);
     try {
       const { conversation = [], ...storyboard } = parseStoryboard(script);
       const result = await requestProject('script-agent', {
-        instruction, history: conversation, storyboard, cutId, cutDrafts,
+        provider, instruction, history: conversation, storyboard, cutId, cutDrafts,
       }, controller.signal);
       controller.signal.throwIfAborted();
       request.current = null;
       setPendingTurn({ ...turn, reply: result.summary });
-      const revised = { ...(result.storyboard ?? storyboard), conversation: [...conversation, { instruction, reply: result.summary }] };
+      const revised = { ...(result.storyboard ?? storyboard), conversation: [...conversation, { instruction, provider, reply: result.summary }] };
       const saved = await applyLatest.current(revised, Boolean(result.storyboard), result.baseStoryboard, result.cutEditorial);
       if (saved) setPendingTurn(null);
       else setPendingTurn({ ...turn, error: 'Could not save this turn. See the Studio status and try again.' });
@@ -62,15 +64,19 @@ export function ScriptChat({ script, cutId, cutDrafts, apply, disabled, visible,
         {!turns.length && <p className="chat-empty">Ask about this script or describe an edit. Changes update the timeline automatically.</p>}
         {turns.map((turn, index) => <div className="chat-turn" key={index}>
           <div className="chat-message from-user"><strong>You</strong><p>{turn.instruction}</p></div>
-          <div className="chat-message"><strong>Codex</strong>
+          <div className="chat-message"><strong>{turn.provider === 'claude' ? 'Claude Code' : 'Codex'}</strong>
             {turn.error ? <p className="dialog-error">{turn.error}</p> : turn.reply ? <p>{turn.reply}</p>
               : <p className="chat-working"><LoaderCircle size={13} className="spin" /> Working…</p>}
           </div>
         </div>)}
       </div>
+      <label className="chat-provider">Agent <select value={provider} disabled={working} onChange={event => {
+        setProvider(event.target.value);
+        localStorage.setItem('studio-chat-agent', event.target.value);
+      }}><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
       <form className="chat-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
-        <textarea aria-label="Message Codex" value={input} maxLength={8000} rows={1}
-          placeholder="Message Codex…" onChange={event => setInput(event.target.value)}
+        <textarea aria-label={'Message ' + label} value={input} maxLength={8000} rows={1}
+          placeholder={'Message ' + label + '…'} onChange={event => setInput(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault(); void send();

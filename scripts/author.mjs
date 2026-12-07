@@ -162,7 +162,7 @@ async function applyChat(body, res) {
   }
   if (editorialOnly) {
     if (body.cutEditorial && !isDeepStrictEqual(body.cutEditorial, withCutEditorial(active, snapshot.cuts, active, project.capture).cuts ?? {})) {
-      return stale('The text layers changed while Codex was preparing the edit. Try again.');
+      return stale('The text layers changed while the agent was preparing the edit. Try again.');
     }
     const after = applyCutEditorial(base, script, snapshot.cuts, project.capture);
     const before = {};
@@ -305,7 +305,7 @@ async function middleware(req, res, next) {
   if (url.pathname === '/api/backgrounds') return json(res, 200, { id: await uploadBackground(req, dir) });
   if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Send a JSON request.' });
   if (url.pathname === '/api/script-agent') {
-    if (proposing) return json(res, 409, { error: 'Codex is already preparing a script revision.' });
+    if (proposing) return json(res, 409, { error: 'An agent is already preparing a script revision.' });
     proposing = true;
     const controller = new AbortController();
     res.once('close', () => controller.abort());

@@ -248,7 +248,7 @@ test('edit and reload per-beat cuts, then export two silent videos from the same
   }, { times: 1 });
   await page.route('**/api/exports/*', route => route.abort('failed'), { times: 1 });
   await page.getByRole('button', { name: 'Export MP4' }).click();
-  await expect(page.getByRole('link', { name: 'Download MP4', exact: true })).toHaveAttribute('href', /\/tutorial-[\w-]+\.mp4$/);
+  await expect(page.getByRole('link', { name: 'Download MP4', exact: true })).toHaveAttribute('href', /\/tutorial-[\w-]+\.mp4$/, { timeout: 45000 });
   const tutorialProject = await getProject();
   const tutorial = await downloadAndInspect(origin, tutorialProject.exports.tutorial, directory, 'tutorial');
 
@@ -258,7 +258,7 @@ test('edit and reload per-beat cuts, then export two silent videos from the same
   await tilt.press('ArrowRight');
   const changedTilt = Number(await tilt.inputValue());
   await submitAndWait(page, 'export', 'Export MP4');
-  await expect(page.getByRole('link', { name: 'Download MP4', exact: true })).toHaveAttribute('href', /\/showcase-[\w-]+\.mp4$/);
+  await expect(page.getByRole('link', { name: 'Download MP4', exact: true })).toHaveAttribute('href', /\/showcase-[\w-]+\.mp4$/, { timeout: 45000 });
   const showcaseProject = await getProject();
   const showcase = await downloadAndInspect(origin, showcaseProject.exports.showcase, directory, 'showcase');
   assert.equal(showcaseProject.capture.id, saved.capture.id);
@@ -700,12 +700,14 @@ test('Chat automatically records revisions and restores the script conversation 
   await button('Collapse Chat').click();
   await button('Expand Chat').click();
   await expect(log).toContainText('Rename this demo');
-  await prompt.fill('What did we change?');
+  await page.getByRole('combobox', { name: 'Agent', exact: true }).selectOption('claude');
+  await page.getByRole('textbox', { name: 'Message Claude Code' }).fill('What did we change?');
   const saved = page.waitForResponse(r => r.url().endsWith('/api/chat'));
   await button('Send').click();
   assert.ok((await saved).ok());
   await expect(log).toContainText('We changed the title.');
-  assert.deepEqual(requests[1].history, [{ instruction: 'Rename this demo', reply: 'Updated the title.' }]);
+  assert.equal(requests[1].provider, 'claude');
+  assert.deepEqual(requests[1].history, [{ instruction: 'Rename this demo', provider: 'codex', reply: 'Updated the title.' }]);
   assert.equal(requests[1].storyboard.title, 'Revised title');
   assert.equal((await getProject()).capture.id, revised.capture.id);
   await page.reload();

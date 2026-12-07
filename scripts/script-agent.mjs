@@ -10,7 +10,9 @@ import { validate } from './storyboard.mjs';
 const run = promisify(execFile);
 const skill = new URL('../.agents/skills/author-demo-storyboard/SKILL.md', import.meta.url);
 
-export async function proposeScript({ storyboard, instruction, history = [], cutId }, signal) {
+export async function proposeScript({ storyboard, instruction, history = [], cutId, provider = 'codex' }, signal) {
+  if (provider !== 'codex' && provider !== 'claude') throw new Error('Choose Codex or Claude Code.');
+  const agent = provider === 'claude' ? 'Claude Code' : 'Codex';
   validate(storyboard);
   if (typeof instruction !== 'string' || !instruction.trim() || instruction.length > 8000) {
     throw new Error('Describe the script change in 1 to 8000 characters.');
@@ -31,29 +33,33 @@ export async function proposeScript({ storyboard, instruction, history = [], cut
   const directory = await mkdtemp(path.join(tmpdir(), 'studio-script-agent-'));
   try {
     const output = path.join(directory, 'proposal.json');
-    const task = run('codex', ['exec', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check',
+    const args = provider === 'claude'
+      ? ['-p', '--output-format', 'text', '--tools', '', '--strict-mcp-config', '--safe-mode', '--no-session-persistence']
+      : ['exec', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check',
       '--sandbox', 'read-only', '--disable', 'shell_tool', '--disable', 'apps', '-c', 'approval_policy="never"',
-      '-c', 'web_search="disabled"', '-o', output, '-'], {
+      '-c', 'web_search="disabled"', '-o', output, '-'];
+    const task = run(provider, args, {
       cwd: directory, timeout: 180000, maxBuffer: 8 * 1024 * 1024, signal,
     });
     task.child.stdin.on('error', () => {}); // execFile reports a failed launch or early exit.
     task.child.stdin.end(prompt);
+    let raw;
     try {
-      await task;
+      const { stdout } = await task;
+      raw = provider === 'claude' ? stdout : await readFile(output, 'utf8');
     } catch (error) {
-      if (error.code === 'ENOENT') throw new Error('Install the Codex CLI on the Studio host and run codex login.');
-      if (error.killed || signal?.aborted) throw new Error('The Codex request was interrupted. Try again.');
+      if (error.code === 'ENOENT') throw new Error('Install ' + agent + ' on the Studio host and run ' + provider + (provider === 'claude' ? ' auth login.' : ' login.'));
+      if (error.killed || signal?.aborted) throw new Error(agent + ' was interrupted. Try again.');
       const detail = error.stderr?.match(/^(?:ERROR:|Error:)\s*(.+)$/m)?.[1];
-      throw new Error(detail ? 'Codex: ' + detail.slice(0, 400) : 'Codex could not complete the edit. Check codex login status on the Studio host and try again.');
+      throw new Error(detail ? agent + ': ' + detail.slice(0, 400) : 'Check ' + (provider === 'claude' ? 'claude auth status' : 'codex login status') + ' on the Studio host and try again.');
     }
-    const raw = await readFile(output, 'utf8');
     let proposal;
     try {
       proposal = JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi, ''));
       if (proposal.storyboard !== null) validate(proposal.storyboard);
       if (typeof proposal.summary !== 'string' || !proposal.summary.trim()) throw new Error('Missing change summary.');
     } catch (error) {
-      throw new Error('Codex returned an invalid script revision. ' + error.message);
+      throw new Error(agent + ' returned an invalid script revision. ' + error.message);
     }
     return { summary: proposal.summary, storyboard: isDeepStrictEqual(proposal.storyboard, storyboard) ? null : proposal.storyboard };
   } finally {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { captureForCut } from './composition.mjs';
 
 import { filmDuration, placeVideo, trimVideo, videoPlacement, VIDEO_FPS } from './video-clips.mjs';
@@ -46,7 +46,7 @@ function applyEdit(cut, edit, forward) {
 
 export function useTimelineHistory({ cut, updateCut, capture, playback, busy, scope, selectEffectId, selectVideoId, selectTitleId }) {
   const [cuts, setCuts] = useState({});
-  useEffect(() => setCuts({}), [scope]);
+  useLayoutEffect(() => setCuts({}), [scope]);
   const history = cuts[cut?.id] ?? { entries: [], position: 0 };
   const canUndo = !busy && history.position > 0;
   const canRedo = !busy && history.position < history.entries.length;
@@ -164,7 +164,7 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
   function redo() {
     if (canRedo) apply(history.entries[history.position], true, { ...history, position: history.position + 1 });
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     function keyboard(event) {
       if (event.defaultPrevented || event.isComposing || event.altKey || !(event.metaKey || event.ctrlKey) ||
           event.key.toLowerCase() !== 'z' || event.target.closest?.('dialog, textarea, select, [contenteditable], input:not([type="range"])')) return;

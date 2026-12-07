@@ -415,7 +415,7 @@ button.beat:hover { background: var(--panel-raised); }
 @container (max-width: 190px) { .tab-count { display: none; } }
 .script-tabs button[aria-selected="true"] { background: var(--accent-low); color: var(--accent); }
 .script-panel .beats, .script-panel .beat-list { height: 100%; max-height: 100%; }
-.script-chat { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.script-chat { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto auto; }
 .chat-log { overflow: auto; padding: 12px; scrollbar-width: thin; }
 .chat-empty { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .chat-turn { display: grid; gap: 10px; padding-bottom: 16px; }
@@ -662,3 +662,6 @@ button.beat:hover { background: var(--panel-raised); }
 
 .shader-shortcut { display: inline-flex; align-items: center; gap: 5px; background: var(--panel-raised); color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: 3px 7px; font-size: 11px; }
 .shader-shortcut:hover { border-color: var(--accent); }
+
+.chat-provider { display: flex; align-items: center; gap: .5rem; padding: .25rem .6rem; font-size: .75rem; }
+.chat-provider select { font: inherit; color: inherit; background: inherit; border: 1px solid currentColor; border-radius: .25rem; }

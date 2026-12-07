@@ -50,7 +50,7 @@ To capture a static digital twin, set `STUDIO_STAGE_DIR` to its built directory 
 - [Create a digital twin](.agents/skills/create-digital-twin/SKILL.md) builds a reproducible local replica with synthetic data.
 - [Author a storyboard](.agents/skills/author-demo-storyboard/SKILL.md) describes the script format, actions, camera framing, captions and shader titles.
 
-Codex can discover these skills when opened in this repository. Other agents can read the same Markdown files. The optional in-editor Chat uses an installed, signed-in Codex CLI. Recording, editing and export work without it.
+Codex can discover these skills when opened in this repository. Other agents can read the same Markdown files. In **Chat**, choose **Codex** or **Claude Code** above the composer. Install the selected CLI on the machine running Studio, then sign in with `codex login` or `claude auth login`. Claude Code 2.1.330 or newer supports the flags Studio uses. The CLI sends the current storyboard, chat history and authoring guide to its configured model provider. Studio validates revisions, applies them to the timeline and saves the conversation with the script. Recording, editing and export also work on their own.
 
 ## Projects and development
 
