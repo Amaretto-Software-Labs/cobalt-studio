@@ -50,19 +50,22 @@ function drawLine(ctx, project, points, style, { close = false, fill, width = 1,
   }
 }
 
-function drawLabel(ctx, project, point, text, detail, offset, color = '#b7c8db') {
+function drawLabel(ctx, project, point, text, detail, offset, color, detailColor) {
   const [x, y] = project(point);
   const [dx, dy] = offset;
   const left = dx < 0;
   ctx.textAlign = left ? 'right' : 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.strokeStyle = color + '80';
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  ctx.strokeStyle = color;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(x, y);
   ctx.lineTo(x + dx * 0.72, y + dy);
   ctx.lineTo(x + dx, y + dy);
   ctx.stroke();
+  ctx.restore();
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(x, y, 2.6, 0, Math.PI * 2);
@@ -70,7 +73,7 @@ function drawLabel(ctx, project, point, text, detail, offset, color = '#b7c8db')
   const tx = x + dx + (left ? -7 : 7);
   ctx.font = '600 13px system-ui, sans-serif';
   ctx.fillText(text, tx, y + dy - 4);
-  ctx.fillStyle = '#8296af';
+  ctx.fillStyle = detailColor;
   ctx.font = '11px ui-monospace, monospace';
   ctx.fillText(detail, tx, y + dy + 12);
 }
@@ -137,47 +140,52 @@ export function cameraGeometry(capture, cut, shot) {
   return { camera, focal, frame, focusX, focusY };
 }
 
-export function renderStage(ctx, source, capture, shot, time, project, geometry) {
+export function renderStage(ctx, source, capture, shot, time, project, geometry, theme) {
   const line = drawLine.bind(null, ctx, project);
   const label = drawLabel.bind(null, ctx, project);
   const skin = ctx.createRadialGradient(528, 211, 20, 473, 261, 619);
-  skin.addColorStop(0, '#151e2f');
-  skin.addColorStop(1, '#090d16');
+  skin.addColorStop(0, theme.panel);
+  skin.addColorStop(1, theme.canvas);
+  ctx.clearRect(-WIDTH * 8, -HEIGHT * 8, WIDTH * 16, HEIGHT * 16);
   ctx.fillStyle = skin;
   ctx.fillRect(-WIDTH * 8, -HEIGHT * 8, WIDTH * 16, HEIGHT * 16);
-  const floorColor = '#8faace20';
+  const light = theme.scheme === 'light';
+  const cameraColor = light ? '#9e481c' : '#ffab7b';
+  const focusColor = light ? '#146847' : '#a3efd0';
+  ctx.save();
+  ctx.globalAlpha = 0.55;
   for (let i = -4; i <= 4; i += 0.4) {
-    line([[i, 0, -4], [i, 0, 4]], floorColor);
-    line([[-4, 0, i], [4, 0, i]], floorColor);
+    line([[i, 0, -4], [i, 0, 4]], theme.border);
+    line([[-4, 0, i], [4, 0, i]], theme.border);
   }
-  line([[-4, 0.002, 0], [4, 0.002, 0]], '#d3677b49');
-  line([[0, 0.002, -4], [0, 0.002, 4]], '#75acdd64');
+  ctx.restore();
+  line([[-4, 0.002, 0], [4, 0.002, 0]], light ? '#b343555c' : '#d3677b49');
+  line([[0, 0.002, -4], [0, 0.002, 4]], light ? '#24689965' : '#75acdd64');
 
   const screen = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => screenPoint(u, v));
-  line(screen.map(([x, , z]) => [x - 0.06, 0.005, z + 0.08]), null, { close: true, fill: '#02050bc9' });
-  line(screen, null, { close: true, fill: '#1e3348' });
+  line(screen.map(([x, , z]) => [x - 0.06, 0.005, z + 0.08]), null, { close: true, fill: light ? '#10182024' : '#02050bc9' });
+  line(screen, null, { close: true, fill: theme.input });
   ctx.save();
   line(screen, null, { close: true });
   ctx.clip();
   drawScreenTexture(ctx, source, project);
   ctx.restore();
-  line(screen, '#94c8edb0', { close: true, width: 1.4 });
+  line(screen, theme.textMuted, { close: true, width: 1.4 });
 
   const { camera, focal, frame, focusX, focusY } = geometry;
-  const accent = '#ffab7b';
   if (capture) {
-    line(frame.map(([a, b, c]) => [a, b + 0.009, c]), accent, { close: true, width: 1.3, dash: [4, 4] });
+    line(frame.map(([a, b, c]) => [a, b + 0.009, c]), cameraColor, { close: true, width: 1.3, dash: [4, 4] });
     for (const corner of frame) {
-      line([camera, corner], '#ffab7b91', { dash: [4, 4] });
+      line([camera, corner], cameraColor + '91', { dash: [4, 4] });
     }
   }
 
   const ray = subtract(camera, focal);
   const lens = add(camera, scale(ray, -0.17));
   const lensCorners = frame.map(corner => add(camera, scale(subtract(corner, camera), 0.17)));
-  line(lensCorners, '#ffab7b', { close: true, fill: '#ffac7933', width: 1.4 });
-  lensCorners.forEach(corner => line([camera, corner], '#ffab7b', { width: 1.4 }));
-  line([lens, focal], '#91f0ca', { dash: [2, 5] });
+  line(lensCorners, cameraColor, { close: true, fill: cameraColor + '33', width: 1.4 });
+  lensCorners.forEach(corner => line([camera, corner], cameraColor, { width: 1.4 }));
+  line([lens, focal], focusColor, { dash: [2, 5] });
 
   const depth = shot.depthOfField ?? 0;
   const ringRadius = 0.44 - depth * 0.23;
@@ -185,11 +193,11 @@ export function renderStage(ctx, source, capture, shot, time, project, geometry)
     const angle = Math.PI * i / 20;
     return add(focal, [Math.cos(angle) * ringRadius, 0, Math.sin(angle) * ringRadius]);
   });
-  line(ring, '#9de6c8', { width: 1.3, dash: [2, 3] });
+  line(ring, focusColor, { width: 1.3, dash: [2, 3] });
 
   const timecode = String(Math.floor(time / 60)).padStart(2, '0') + ':' + (time % 60).toFixed(2).padStart(5, '0');
 
   const focusLabel = depth > 0 ? Math.round(depth * 100) + '% depth of field' : 'Crop center';
-  label(focal, focusLabel, Math.round(focusX * 100) + '% X / ' + Math.round(focusY * 100) + '% Y', [-76, 35], '#a3efd0');
-  label(screen[2], 'Recording plane', capture ? capture.width + ' × ' + capture.height + '  /  ' + timecode : 'No recording', [65, 16]);
+  label(focal, focusLabel, Math.round(focusX * 100) + '% X / ' + Math.round(focusY * 100) + '% Y', [-76, 35], focusColor, theme.textMuted);
+  label(screen[2], 'Recording plane', capture ? capture.width + ' × ' + capture.height + '  /  ' + timecode : 'No recording', [65, 16], theme.text, theme.textMuted);
 }

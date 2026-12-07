@@ -180,6 +180,29 @@ test('expanded theme picker remembers separate palettes and follows the system',
   await expect(root).toHaveAttribute('data-theme-id', 'catppuccin-mocha');
 });
 
+test('Stage redraws and Film letterboxing follows the active palette while paused', async t => {
+  const { page, origin } = await openStudio(t, { duration, timeline });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(origin);
+  const stage = page.locator('#stage-pane canvas');
+  const film = page.locator('#film-pane');
+  const stagePixel = () => stage.evaluate(canvas => Array.from(canvas.getContext('2d').getImageData(1, 1, 1, 1).data));
+  await expect(film.locator('canvas')).toBeVisible();
+  await expect.poll(async () => (await stagePixel())[3]).toBe(255);
+  const dark = await stagePixel();
+  await page.getByRole('button', { name: 'Choose a theme' }).click();
+  const picker = page.getByRole('dialog', { name: 'Choose a theme' });
+  await picker.getByRole('button', { name: 'GitHub Light Default', exact: true }).click();
+  await expect(film).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect.poll(async () => Math.min(...(await stagePixel()).slice(0, 3))).toBeGreaterThan(235);
+  await picker.getByRole('button', { name: 'Solarized Light', exact: true }).click();
+  await expect(film).toHaveCSS('background-color', 'rgb(253, 246, 227)');
+  await expect.poll(async () => (await stagePixel())[2]).toBeLessThan(235);
+  await picker.getByRole('button', { name: 'Cobalt Dark', exact: true }).click();
+  await expect.poll(stagePixel).toEqual(dark);
+  await expect(film).toHaveCSS('background-color', 'rgb(9, 9, 11)');
+});
+
 test('theme previews include imported Cobalt palettes and survive reload', async t => {
   const { page, origin } = await openStudio(t);
   await page.goto(origin);

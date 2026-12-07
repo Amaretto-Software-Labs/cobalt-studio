@@ -3,13 +3,13 @@ import React from 'react';
 
 // Axes use the recording plane's two dimensions and the camera's distance above it.
 const axes = [
-  { field: 'panX', label: 'Move camera across screen', color: '#ff777b', axis: [1, 0, 0], unit: 3.7 },
-  { field: 'panY', label: 'Move camera along screen', color: '#68aaff', axis: [0, 0, 1], unit: 2.3 },
-  { field: 'zoom', label: 'Dolly camera', color: '#85df9b', axis: [0, 1, 0], unit: 1 },
+  { field: 'panX', label: 'Move camera across screen', color: 'var(--axis-x)', axis: [1, 0, 0], unit: 3.7 },
+  { field: 'panY', label: 'Move camera along screen', color: 'var(--axis-z)', axis: [0, 0, 1], unit: 2.3 },
+  { field: 'zoom', label: 'Dolly camera', color: 'var(--axis-y)', axis: [0, 1, 0], unit: 1 },
 ];
 const rings = [
-  { field: 'tiltX', label: 'Rotate camera pitch', color: '#ff777b', radius: 25, point: a => [0, Math.cos(a), Math.sin(a)] },
-  { field: 'tiltY', label: 'Rotate camera yaw', color: '#68aaff', radius: 39, point: a => [Math.sin(a), Math.cos(a), 0] },
+  { field: 'tiltX', label: 'Rotate camera pitch', color: 'var(--axis-x)', radius: 25, point: a => [0, Math.cos(a), Math.sin(a)] },
+  { field: 'tiltY', label: 'Rotate camera yaw', color: 'var(--axis-z)', radius: 39, point: a => [Math.sin(a), Math.cos(a), 0] },
 ];
 const offset = (center, direction, length) => center.map((v, i) => v + direction[i] * length);
 
@@ -54,7 +54,7 @@ export function CameraGizmo({ handles, grab }) {
           </g>
         );
       })}
-      <circle data-handle="aim" cx={center[0]} cy={center[1]} r={4.5 / scale} stroke="white" fill="#e99d66"
+      <circle data-handle="aim" cx={center[0]} cy={center[1]} r={4.5 / scale} stroke="var(--color-canvas)" fill="var(--camera-aim)"
         onPointerDown={event => grab(event, {field:'aim'})}><title>Aim camera</title></circle>
     </g>
   );

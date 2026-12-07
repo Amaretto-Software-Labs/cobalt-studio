@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { shotAt } from './composition.mjs';
 import { cameraHandles, CameraGizmo } from './camera-gizmo.jsx';
 import { cameraGeometry, HEIGHT, projection, renderStage, WIDTH } from './stage-renderer.mjs';
 import { useStageGestures } from './stage-gestures.js';
+import { snapshot, subscribe } from './appearance/preference.mjs';
 import './stage.css';
 
 const neutralCamera = { zoom: 1, focusX: 0.5, focusY: 0.5, tiltX: 0, tiltY: 0 };
 
 export function Stage({ visible, capture, cut, time, source, view, setView, shot, updateShot, busy, pause }) {
+  const { theme } = useSyncExternalStore(subscribe, snapshot);
   const canvas = useRef(null);
   const surface = useRef(null);
   const overlay = useRef(null);
@@ -34,7 +36,7 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
     const ctx = canvas.current.getContext('2d');
     ctx.setTransform(scale, 0, 0, scale, (size.width - WIDTH * scale) / 2, (size.height - HEIGHT * scale) / 2);
     const video = source?.current;
-    const draw = () => renderStage(ctx, video, capture, pose ?? neutralCamera, time, project, geometry);
+    const draw = () => renderStage(ctx, video, capture, pose ?? neutralCamera, time, project, geometry, theme);
     draw();
     video?.addEventListener('seeked', draw);
     video?.addEventListener('loadeddata', draw);
@@ -42,7 +44,7 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
       video?.removeEventListener('seeked', draw);
       video?.removeEventListener('loadeddata', draw);
     };
-  }, [visible, size, scale, source, capture, pose, time, project, geometry]);
+  }, [visible, size, scale, source, capture, pose, time, project, geometry, theme]);
 
   return (
     <div className="studio-stage" ref={surface} tabIndex={0} role="group" aria-label="Stage viewport"
