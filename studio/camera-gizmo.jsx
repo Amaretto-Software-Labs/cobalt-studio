@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 import React from 'react';
 
-// Axes use the recording plane's two dimensions and the camera's distance above it.
+// The recording lies in XY. Image rows increase toward negative world Y.
 const axes = [
-  { field: 'panX', label: 'Move camera across screen', color: 'var(--axis-x)', axis: [1, 0, 0], unit: 3.7 },
-  { field: 'panY', label: 'Move camera along screen', color: 'var(--axis-z)', axis: [0, 0, 1], unit: 2.3 },
-  { field: 'zoom', label: 'Dolly camera', color: 'var(--axis-y)', axis: [0, 1, 0], unit: 1 },
+  { field: 'panX', label: 'X: move across the recording', color: 'var(--axis-x)', axis: [1, 0, 0], unit: 3.7 },
+  { field: 'panY', label: 'Y: move along the recording', color: 'var(--axis-y)', axis: [0, 1, 0], unit: -2.3 },
+  { field: 'zoom', label: 'Z: raise or lower the camera', color: 'var(--axis-z)', axis: [0, 0, 1], unit: 1 },
 ];
 const rings = [
-  { field: 'tiltX', label: 'Rotate camera pitch', color: 'var(--axis-x)', radius: 25, point: a => [0, Math.cos(a), Math.sin(a)] },
-  { field: 'tiltY', label: 'Rotate camera yaw', color: 'var(--axis-z)', radius: 39, point: a => [Math.sin(a), Math.cos(a), 0] },
+  { field: 'tiltX', label: 'Rotate camera pitch', color: 'var(--axis-x)', radius: 25, point: a => [0, -Math.sin(a), Math.cos(a)] },
+  { field: 'tiltY', label: 'Rotate camera yaw', color: 'var(--axis-y)', radius: 39, point: a => [Math.sin(a), 0, Math.cos(a)] },
 ];
 const offset = (center, direction, length) => center.map((v, i) => v + direction[i] * length);
 

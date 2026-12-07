@@ -19,11 +19,11 @@ export function projection(view) {
   const distance = Math.hypot(horizontal, 2.7);
   const yaw = Math.atan2(4.1, 6.7) + view.yaw;
   const pitch = Math.atan2(2.7, horizontal) + view.pitch;
-  const target = [0, 0.65, 0];
-  const radial = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+  const target = [0, 0, 0.65];
+  const radial = [Math.sin(yaw) * Math.cos(pitch), -Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch)];
   const observer = add(target, scale(radial, distance));
   const forward = scale(radial, -1);
-  const right = normalize(cross(forward, [0, 1, 0]));
+  const right = normalize(cross(forward, [0, 0, 1]));
   const up = cross(right, forward);
   return point => {
     const relative = subtract(point, observer);
@@ -32,7 +32,7 @@ export function projection(view) {
   };
 }
 
-const screenPoint = (u, v) => [(u - 0.5) * planeWidth, screenHeight, (v - 0.5) * planeLength];
+const screenPoint = (u, v) => [(u - 0.5) * planeWidth, (0.5 - v) * planeLength, screenHeight];
 
 function drawLine(ctx, project, points, style, { close = false, fill, width = 1, dash = [] } = {}) {
   ctx.beginPath();
@@ -131,11 +131,19 @@ export function cameraGeometry(capture, cut, shot) {
   const focusX = (left + right) / 2;
   const focusY = (top + bottom) / 2;
   const focal = screenPoint(focusX, focusY);
-  focal[1] += 0.018;
+  focal[2] += 0.018;
   const yaw = shot.tiltY * Math.PI / 180;
   const pitch = shot.tiltX * Math.PI / 180;
+  // The crop can hit an image edge as zoom changes. Keep the rig over its
+  // authored target so a Z drag changes height even when the crop is clamped.
+  const aim = capture ? screenPoint(shot.focusX + (shot.panX ?? 0), shot.focusY + (shot.panY ?? 0)) : focal;
+  const nominalDistance = 1.78;
   const distance = 1.2 + 0.58 / shot.zoom;
-  const camera = add(focal, scale([Math.sin(yaw) * Math.cos(pitch), Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch)], distance));
+  const camera = [
+    aim[0] + nominalDistance * Math.sin(yaw) * Math.cos(pitch),
+    aim[1] - nominalDistance * Math.sin(pitch),
+    focal[2] + distance * Math.cos(yaw) * Math.cos(pitch),
+  ];
   const frame = [[left, top], [right, top], [right, bottom], [left, bottom]].map(([u, v]) => screenPoint(u, v));
   return { camera, focal, frame, focusX, focusY };
 }
@@ -155,15 +163,15 @@ export function renderStage(ctx, source, capture, shot, time, project, geometry,
   ctx.save();
   ctx.globalAlpha = 0.55;
   for (let i = -4; i <= 4; i += 0.4) {
-    line([[i, 0, -4], [i, 0, 4]], theme.border);
-    line([[-4, 0, i], [4, 0, i]], theme.border);
+    line([[i, -4, 0], [i, 4, 0]], theme.border);
+    line([[-4, i, 0], [4, i, 0]], theme.border);
   }
   ctx.restore();
-  line([[-4, 0.002, 0], [4, 0.002, 0]], light ? '#b343555c' : '#d3677b49');
-  line([[0, 0.002, -4], [0, 0.002, 4]], light ? '#24689965' : '#75acdd64');
+  line([[-4, 0, 0.002], [4, 0, 0.002]], light ? '#b343555c' : '#d3677b49');
+  line([[0, -4, 0.002], [0, 4, 0.002]], light ? '#19743965' : '#85df9b64');
 
   const screen = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => screenPoint(u, v));
-  line(screen.map(([x, , z]) => [x - 0.06, 0.005, z + 0.08]), null, { close: true, fill: light ? '#10182024' : '#02050bc9' });
+  line(screen.map(([x, y]) => [x - 0.06, y - 0.08, 0.005]), null, { close: true, fill: light ? '#10182024' : '#02050bc9' });
   line(screen, null, { close: true, fill: theme.input });
   ctx.save();
   line(screen, null, { close: true });
@@ -174,7 +182,7 @@ export function renderStage(ctx, source, capture, shot, time, project, geometry,
 
   const { camera, focal, frame, focusX, focusY } = geometry;
   if (capture) {
-    line(frame.map(([a, b, c]) => [a, b + 0.009, c]), cameraColor, { close: true, width: 1.3, dash: [4, 4] });
+    line(frame.map(([x, y, z]) => [x, y, z + 0.009]), cameraColor, { close: true, width: 1.3, dash: [4, 4] });
     for (const corner of frame) {
       line([camera, corner], cameraColor + '91', { dash: [4, 4] });
     }
@@ -191,7 +199,7 @@ export function renderStage(ctx, source, capture, shot, time, project, geometry,
   const ringRadius = 0.44 - depth * 0.23;
   const ring = Array.from({ length: 41 }, (_, i) => {
     const angle = Math.PI * i / 20;
-    return add(focal, [Math.cos(angle) * ringRadius, 0, Math.sin(angle) * ringRadius]);
+    return add(focal, [Math.cos(angle) * ringRadius, Math.sin(angle) * ringRadius, 0]);
   });
   line(ring, focusColor, { width: 1.3, dash: [2, 3] });
 

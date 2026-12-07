@@ -522,7 +522,7 @@ test('protect in-progress edits and reject stale edits to the same cut', { timeo
   await expect(scriptDialog.getByLabel('Storyboard JSON', { exact: true })).toHaveValue(invalid);
 });
 
-async function dragCameraHandle(page, field) {
+async function dragCameraHandle(page, field, pixels = 12) {
   const grip = page.locator('[data-handle="' + field + '"]');
   const vector = await grip.evaluate(element => {
     const shape = element.querySelector('line,polyline');
@@ -539,9 +539,34 @@ async function dragCameraHandle(page, field) {
   });
   await page.mouse.move(vector.x, vector.y);
   await page.mouse.down();
-  await page.mouse.move(vector.x + vector.dx * 12, vector.y + vector.dy * 12, {steps: 3});
+  await page.mouse.move(vector.x + vector.dx * pixels, vector.y + vector.dy * pixels, {steps: 3});
   await page.mouse.up();
 }
+
+test('the blue Z arrow raises and lowers the camera without panning after orbiting', async t => {
+  const { origin, page } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  await page.getByRole('button', { name: 'Stage', exact: true }).click();
+  const surface = page.getByRole('group', { name: 'Stage viewport' });
+  const slider = name => page.getByRole('slider', { name, exact: true }).inputValue();
+  const pan = async () => [await slider('Pan X'), await slider('Pan Y')];
+  const initialPan = await pan();
+  const z = page.locator('[data-handle="zoom"]');
+  await expect(z.locator('line').last()).toHaveAttribute('stroke', 'var(--axis-z)');
+  const heightOnScreen = async () => Number(await page.locator('[data-handle="aim"]').getAttribute('cy'));
+  for (const orbit of [false, true]) {
+    if (orbit) await surface.press('ArrowRight');
+    const before = await heightOnScreen();
+    const zoom = Number(await slider('Zoom'));
+    await dragCameraHandle(page, 'zoom', 12);
+    await expect.poll(heightOnScreen).toBeLessThan(before);
+    await expect.poll(async () => Number(await slider('Zoom'))).toBeLessThan(zoom);
+    const raised = await heightOnScreen();
+    await dragCameraHandle(page, 'zoom', -12);
+    await expect.poll(heightOnScreen).toBeGreaterThan(raised);
+    assert.deepEqual(await pan(), initialPan);
+  }
+});
 
 test('navigate the stage independently and save camera drags to the selected beat', async t => {
   const { origin, page } = await openStudio(t, { duration, timeline });
