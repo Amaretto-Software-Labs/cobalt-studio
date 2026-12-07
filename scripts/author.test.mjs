@@ -142,11 +142,35 @@ async function openStudio(t, fixture, { softwareRenderer = true } = {}) {
     args: softwareRenderer ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] : [],
   });
   cleanups.push(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(30000);
   return { origin, directory, page, browser };
 }
+
+test('editor theme follows the system and remembers an explicit choice', async t => {
+  const { page, origin } = await openStudio(t);
+  const theme = page.getByRole('combobox', { name: 'Editor theme' });
+  const header = page.locator('.header');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(origin);
+  await expect(theme).toHaveValue('system');
+  await expect(header).toHaveCSS('background-color', 'rgb(17, 17, 17)');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await theme.selectOption('dark');
+  await page.reload();
+  await expect(theme).toHaveValue('dark');
+  await expect(header).toHaveCSS('background-color', 'rgb(17, 17, 17)');
+  const second = await page.context().newPage();
+  await second.goto(origin);
+  await theme.selectOption('light');
+  await expect(second.getByRole('combobox', { name: 'Editor theme' })).toHaveValue('light');
+  await theme.selectOption('system');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(header).toHaveCSS('background-color', 'rgb(17, 17, 17)');
+});
 
 async function submitAndWait(page, action, button) {
   const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/' + action &&

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Circle, Clapperboard, FolderOpen, Download, Film, LoaderCircle, Save } from 'lucide-react';
+import { Circle, FolderOpen, Download, Film, LoaderCircle, Save } from 'lucide-react';
 import { sameRecording, withCutEditorial } from './script-editorial.mjs';
 import { ScriptDialog } from './script-dialog.jsx';
 import { ScriptPanel } from './script-panel.jsx';
@@ -19,6 +19,7 @@ import { usePlayback } from './use-playback.js';
 import { beatAt, parseStoryboard, useProject } from './project.js';
 import { BeatList, Timeline } from './timeline.jsx';
 import { usePanelLayout, Workbench } from './workbench.jsx';
+import { ThemePicker } from './theme-picker.jsx';
 import './styles.css';
 
 const actionStatus = {
@@ -31,11 +32,15 @@ function Header({ children, busy, record, edit, save, saving, canSave, exportCut
   return (
     <header className="header">
       <div className="brand">
-        <span className="brand-icon"><Clapperboard size={20} strokeWidth={2.15} /></span>
+        <svg className="brand-mark" aria-hidden="true" width="32" height="32" viewBox="0 0 64 64" fill="none">
+          <path d="M40 10H22C15.3726 10 10 15.3726 10 22V42C10 48.6274 15.3726 54 22 54H40L32 42H24C22.8954 42 22 41.1046 22 40V24C22 22.8954 22.8954 22 24 22H32L40 10Z" fill="currentColor"/>
+          <path d="M41 21L56 32L41 43V21Z" fill="#1268E3"/>
+        </svg>
         <span className="brand-name">Cobalt Studio</span>
       </div>
       {children}
       <div className="header-actions">
+        <ThemePicker />
         <button type="button" className="button" aria-haspopup="dialog" onClick={edit} disabled={busy}><FolderOpen size={16} /> Load / save scripts</button>
         <button type="button" className="button record-button" onClick={record} disabled={busy}><Circle size={10} fill="currentColor" /> Record demo</button>
         <span className="header-divider" />

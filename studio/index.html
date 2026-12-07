@@ -4,7 +4,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#181a17" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="./studio.svg" />
+    <script>
+      try {
+        const saved = localStorage.getItem('cobalt-studio-theme');
+        if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+      } catch { /* Use the system appearance if storage is unavailable. */ }
+    </script>
     <title>Cobalt Studio</title>
   </head>
   <body>
