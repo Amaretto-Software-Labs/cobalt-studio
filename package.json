@@ -12,7 +12,8 @@
     "record": "node scripts/record.mjs",
     "test": "node --test --test-concurrency=1 \"scripts/*.test.mjs\"",
     "walkthroughs": "node scripts/walkthroughs.mjs",
-    "package:project": "python3 scripts/package-project.py"
+    "package:project": "python3 scripts/package-project.py",
+    "headless": "node scripts/headless.mjs"
   },
   "dependencies": {
     "@playwright/test": "1.65.1",

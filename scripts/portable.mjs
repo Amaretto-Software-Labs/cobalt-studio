@@ -19,13 +19,14 @@ if (!process.env.CHROMIUM_PATH) {
   if (chrome) process.env.CHROMIUM_PATH = chrome;
 }
 const [command, ...args] = process.argv.slice(2);
-if (!['studio', 'record'].includes(command)) throw new Error('Choose studio or record.');
+const entries = { studio: './author.mjs', record: './record.mjs', headless: './headless.mjs' };
+if (!Object.hasOwn(entries, command)) throw new Error('Choose studio, record or headless.');
 if (command === 'studio' && !args.some(arg => arg === '--project' || arg.startsWith('--project='))) args.push('--project', 'project');
 if (existsSync(path.join(root, 'stage/index.html'))) process.env.STUDIO_STAGE_DIR = path.join(root, 'stage');
 if (existsSync(path.join(root, 'library/samples.json'))) {
   process.env.STUDIO_LIBRARY_DIR = path.join(root, 'library');
   process.env.STUDIO_DEFAULT_SCRIPT = path.join(root, 'library/starter.json');
 }
-const entry = new URL(command === 'studio' ? './author.mjs' : './record.mjs', import.meta.url);
+const entry = new URL(entries[command], import.meta.url);
 process.argv = [process.execPath, fileURLToPath(entry), ...args];
 await import(entry);

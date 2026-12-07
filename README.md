@@ -46,17 +46,23 @@ To capture a static digital twin, set `STUDIO_STAGE_DIR` to its built directory 
 
 ### Run in a headless task
 
-From a Studio checkout, install Node.js 26 and FFmpeg (including ffprobe) on the task runner. Install the project dependencies and Chromium. On Linux, Playwright can also install Chromium’s system dependencies if the runner permits it.
+An agent can record a storyboard, save an editable project and export its Tutorial or Showcase MP4 in one command. Install Node.js 26, FFmpeg and ffprobe. For local capture or final rendering, install Chromium with Playwright, or point `CHROMIUM_PATH` at an installed browser.
 
 ```sh
 npm ci
 npx playwright install --with-deps chromium
-npm run record -- examples/style-title.json artifacts/title-take
+npm run --silent headless -- examples/style-title.json artifacts/title-film --cut showcase
 ```
 
-The example launches its own capture target. Collect `artifacts/title-take/demo.mp4` for the recorded interaction, `manifest.json` for beat timing, and `captions.vtt` for subtitles. For a different app, start the app in the same task and set `STUDIO_APP_URL` to its loopback origin before recording its storyboard. Use a fresh output directory for each run.
+This example captures Studio itself. To capture a running app, set `STUDIO_APP_URL` to its loopback origin and supply a storyboard written for that app. For a built digital twin, set `STUDIO_STAGE_DIR` to its directory. Each run needs a fresh output directory. The command prints a JSON object with paths to the project, raw MP4, WebVTT captions and finished film. Reopen the result with `npm start -- --project artifacts/title-film`. Tutorial is the default cut.
 
-To render the three bundled walkthroughs with their camera framing, titles and effects, run `npm run walkthroughs -- artifacts/finished-films`. It writes one finished MP4 and an editable project per walkthrough. Save the desired files as task outputs before the workspace expires.
+**Use an Enclave browser in a Cobalt task.** Open the target app in a task preview, then pass that preview’s ID. The same storyboard runs through Playwright on the selected page with its existing sign-in, theme and viewport. Enclave records the pixels and supplies beat timings. Final export runs on the task computer with Studio’s Film renderer.
+
+```sh
+npm run --silent headless -- walkthrough.json artifacts/preview-film --preview-id "$PREVIEW_ID" --cut showcase
+```
+
+The task image must provide `/opt/cobaltcode/browser/index.mjs` and access to the selected preview. To collect just the editable project and source recording, add `--capture-only`. With Enclave capture this requires FFmpeg and ffprobe but no local Chromium installation.
 
 ### Agent skills
 

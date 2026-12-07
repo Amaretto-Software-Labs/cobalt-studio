@@ -92,6 +92,7 @@ package = json.loads((root / "package.json").read_text(encoding="utf-8"))
 package["scripts"] = {
     "start": "node scripts/portable.mjs studio",
     "record": "node scripts/portable.mjs record",
+    "headless": "node scripts/portable.mjs headless",
     "test": 'node --test --test-concurrency=1 "scripts/*.test.mjs"',
 }
 

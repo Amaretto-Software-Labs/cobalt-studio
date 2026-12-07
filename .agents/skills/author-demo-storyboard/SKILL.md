@@ -9,7 +9,7 @@ Deliver a JSON file that Studio can open with **Load / save scripts → Load JSO
 
 ## Translate the workflow into beats
 
-Identify the starting page, the actions the viewer needs to follow and the visible outcome. Inspect the running app’s accessibility tree at the requested viewport. Each take uses a fresh browser context. Initialize the starting state on the capture target and select a unique role and accessible name for each action.
+Identify the starting page, the actions the viewer needs to follow and the visible outcome. Inspect the running app’s accessibility tree at the requested viewport. Local capture starts in a fresh browser context. Managed capture uses the selected Enclave preview, including its current session and viewport. Initialize the starting state on the capture target and select a unique role and accessible name for each action.
 
 Give each beat one action. Follow an action that starts background work with an assertion on the resulting UI. Use the hold to give the viewer time to read a result. For revisions, preserve the IDs of beats that still represent the same steps.
 
@@ -121,3 +121,5 @@ npm run record -- walkthrough.json artifacts/walkthrough-take-1
 Inspect the take’s `manifest.json` for completed beats and their timings, and `result.png` for the final state. A failed recording reports the beat and saves `failure.png` when the page is available. Correct the locator, precondition or expected result and retry in a fresh directory.
 
 For script-only delivery, give the file path and say which checks ran. In Studio, **Save to library** keeps a script version in the open project. **Load to Timeline** applies text layers to the current take when the walkthrough matches. A changed walkthrough records a new take and starts fresh cuts.
+
+An agent can capture the storyboard and export its cut with `npm run --silent headless -- walkthrough.json artifacts/film --cut showcase`. In a Cobalt task, add `--preview-id "$PREVIEW_ID"` to use an existing Enclave page. See the [capture skill](../capture-running-app/SKILL.md) for runtime requirements and outputs.
