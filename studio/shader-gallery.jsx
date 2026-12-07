@@ -36,10 +36,14 @@ export function GalleryDialog({ label, background = false, selected, choose, dis
         onPointerEnter={event => { if (event.pointerType !== 'touch') setHovered(item.id); }}
         onPointerLeave={() => setHovered(null)} onFocus={() => setFocused(item.id)} onBlur={() => setFocused(null)}
         onClick={() => { choose(item.id); dialog.current.close(); }}>
-        <LiveOptionPreview active={active === item.id} background={background} preset={item.id}><Swatch item={item} /></LiveOptionPreview><span>{item.name}{item.id === selected && <Check size={14} />}</span>
+        <LiveOptionPreview active={active === item.id && item !== none} background={background} preset={item.id}><Swatch item={item} /></LiveOptionPreview><span>{item.name}{item.id === selected && <Check size={14} />}</span>
       </button>)}
       {!matches.length && <p>No matching shaders.</p>}
     </div>
+    <footer className="shader-credits">
+      <a href="https://github.com/pbakaus/radiant" target="_blank" rel="noopener noreferrer">Radiant</a> presets by Paul Bakaus (MIT).{' '}
+      <a href="https://studio.cobaltcode.ai/docs/libraries/" target="_blank" rel="noopener noreferrer">Open-source libraries</a>
+    </footer>
   </dialog>;
 }
 

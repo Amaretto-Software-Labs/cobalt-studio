@@ -6,7 +6,7 @@ Record a web app, frame the moments you want to show, and export a captioned MP4
 
 ## Run locally
 
-Install Git, Node.js 26 (including npm) and FFmpeg with ffprobe on your PATH. Clone the repository to use Studio. Fork it first if you want to push your own changes to GitHub.
+Install Git, Node.js 26 (including npm), FFmpeg and ffprobe. To try the sample films, clone Studio and run it locally:
 
 ```sh
 git clone https://github.com/Amaretto-Software-Labs/walkthrough-studio.git
@@ -17,6 +17,20 @@ npm start
 ```
 
 Open [Studio on localhost](http://127.0.0.1:4195). On Linux, `npx playwright install --with-deps chromium` also installs Chromium's system libraries.
+
+### Keep your scripts and digital twin private
+
+For team films, create an empty **private repository** on GitHub, then use it as the destination for your work. A fork created with GitHub’s **Fork** button inherits Studio’s public visibility. [GitHub’s fork visibility rules](https://docs.github.com/en/pull-requests/reference/forks#visibility-of-forks)
+
+Starting from the clone above, replace `YOUR-ORG/studio-films` with your private repository:
+
+```sh
+git remote rename origin upstream
+git remote add origin https://github.com/YOUR-ORG/studio-films.git
+git push -u origin HEAD:main
+```
+
+Keep your storyboard JSON in a tracked folder such as `storyboards/` and your twin’s source under `twin/`. The default project and output directories are ignored by Git. Back up the project directory or package it with its media when you need an editable copy. Fetch editor updates with `git fetch upstream` and merge `upstream/main` on your working branch. Use a separate public fork for editor contributions. [Saving and loading projects](https://studio.cobaltcode.ai/docs/projects/) · [Contributing](CONTRIBUTORS.md)
 
 ## Make your first video
 
@@ -42,7 +56,7 @@ STUDIO_APP_URL=http://127.0.0.1:3000 npm start -- --project projects/my-app
 
 Import a storyboard for that app through **Load / save scripts** and click **Load to Timeline**. The storyboard supplies the starting path and the actions to perform. Each recording uses a fresh browser session. Serve assets and APIs from the app's origin, using a local proxy if necessary. For canvas, WebGL or video content, start Studio with `STUDIO_CAPTURE_MODE=video` to capture the displayed pixels. Single-document HTML can use DOM replay for sharp zooms.
 
-To capture a static digital twin, set `STUDIO_STAGE_DIR` to its built directory instead of setting `STUDIO_APP_URL`. With both variables unset, Studio records its own sample workflows. Set `CHROMIUM_PATH` to use an installed Chromium-compatible browser.
+To capture a static digital twin, set `STUDIO_STAGE_DIR` to its built directory instead of setting `STUDIO_APP_URL`. With both variables unset, Studio records its own sample workflows. Set `CHROMIUM_PATH` to use an installed Chromium-compatible browser. [Create a digital twin](https://studio.cobaltcode.ai/docs/digital-twin/)
 
 ### Run in a headless task
 
@@ -56,13 +70,13 @@ npm run --silent headless -- examples/style-title.json artifacts/title-film --cu
 
 This example captures Studio itself. To capture a running app, set `STUDIO_APP_URL` to its loopback origin and supply a storyboard written for that app. For a built digital twin, set `STUDIO_STAGE_DIR` to its directory. Each run needs a fresh output directory. The command prints a JSON object with paths to the project, raw MP4, WebVTT captions and finished film. Reopen the result with `npm start -- --project artifacts/title-film`. Tutorial is the default cut.
 
-**Use an Enclave browser in a Cobalt task.** For an app running on the task computer, start its server, call `register_preview` with its port, and use `list_previews` to obtain the preview ID. Open the app in that preview. The Enclave browser reaches the app through Cobalt’s authenticated preview URL. Its `localhost` belongs to the browser host. An external app can also be the target if the selected browser can open it. Studio’s `--preview-id` connector runs inside a Cobalt task in either case. The same storyboard runs through Playwright on the selected page with its existing sign-in, theme and viewport. Enclave records the pixels and supplies beat timings. Final export runs on the task computer with Studio’s Film renderer.
+**Capture with [Enclave](https://enclavehq.io/) in a [Cobalt](https://cobaltcode.ai/) task.** For an app running on the task computer, start its server, call `register_preview` with its port, and use `list_previews` to obtain the preview ID. Open the app in that preview. The Enclave browser reaches the app through Cobalt’s authenticated preview URL. Its `localhost` belongs to the browser host. An external app can also be the target if the selected browser can open it. Studio’s `--preview-id` connector runs inside a Cobalt task in either case. The same storyboard runs through Playwright on the selected page with its existing sign-in, theme and viewport. Enclave records the pixels and supplies beat timings. Final export runs on the task computer with Studio’s Film renderer.
 
 ```sh
 npm run --silent headless -- walkthrough.json artifacts/preview-film --preview-id "$PREVIEW_ID" --cut showcase
 ```
 
-The task image must provide `/opt/cobaltcode/browser/index.mjs` and access to the selected preview. To collect just the editable project and source recording, add `--capture-only`. With Enclave capture this requires FFmpeg and ffprobe but no local Chromium installation.
+The task image must provide `/opt/cobaltcode/browser/index.mjs` and access to the selected preview. To collect just the editable project and source recording, add `--capture-only`. Capture-only runs with [Enclave](https://enclavehq.io/) require FFmpeg and ffprobe. Local Chromium is required for final export. [Headless guide](https://studio.cobaltcode.ai/docs/headless/)
 
 ### Agent skills
 
@@ -81,8 +95,18 @@ npm run record -- --check examples/style-title.json
 npm test
 ```
 
-Studio uses the [MIT license](LICENSE). The bundled shaders come from [Radiant](https://github.com/pbakaus/radiant) under [MIT](licenses/LICENSE-Radiant.txt). The bundled [Inter font](https://github.com/rsms/inter) uses the [SIL Open Font License](licenses/LICENSE-Inter.txt).
+## Shaders and open-source credits
+
+Studio bundles 88 shaders from Paul Bakaus’s **Radiant** library for title and caption fills and animated backgrounds. Browse the original gallery, inspect the shader sources, or review the bundled license. [Radiant gallery](https://radiant-shaders.com/gallery/all) · [Radiant source](https://github.com/pbakaus/radiant) · [MIT notice](licenses/LICENSE-Radiant.txt)
+
+Studio uses the [MIT license](LICENSE). The bundled Inter font uses the SIL Open Font License. [Inter](https://github.com/rsms/inter) · [Font license](licenses/LICENSE-Inter.txt) · [Open-source libraries used by Studio](https://studio.cobaltcode.ai/docs/libraries/)
 
 ## Share an editable project
 
 Run `npm run package:project -- projects/my-cut my-cut.zip` from the repository root. Recipients can unzip, run `npm ci`, and reopen the saved timeline with `npm start`. Include a static app for re-recording with `--stage path/to/dist`. A custom storyboard catalog can be included with `--library path/to/scripts --default-script intro.json`. The catalog uses the same `samples.json` format as the bundled examples.
+
+## Contribute
+
+Submit editor, documentation and example changes through a public fork and a pull request. [Contributor guide](CONTRIBUTORS.md)
+
+[Amaretto Software](https://amarettosoftware.com/) · [Cobalt Code](https://cobaltcode.ai/) · [Cobalt Studio documentation](https://studio.cobaltcode.ai/docs/)

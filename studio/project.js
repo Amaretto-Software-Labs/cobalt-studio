@@ -92,7 +92,9 @@ export function useProject() {
     if (pending.current) return false;
     pending.current = true;
     if (action === 'save') saving.current = payload;
-    const message = action === 'chat' ? (payload.edited ? 'Applying the script edit…' : 'Saving the conversation…') : '';
+    let message = '';
+    if (action === 'chat') message = payload.edited ? 'Applying the script edit…' : 'Saving the conversation…';
+    if (action === 'record') message = payload.reuseCapture ? 'Loading the script into the current take…' : 'Recording the demo…';
     setStatus({ action, message, error: false, automatic });
     try {
       setProgress(0);

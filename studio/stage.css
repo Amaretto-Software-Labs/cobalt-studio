@@ -24,3 +24,33 @@
 
 .camera-gizmo text { pointer-events: none; font-weight: 700; paint-order: stroke; stroke: var(--color-canvas); stroke-width: 2px; }
 .camera-gizmo polygon { fill: var(--axis-z); fill-opacity: .35; stroke: var(--axis-z); vector-effect: non-scaling-stroke; }
+
+.studio-stage[data-drag-mode="pan"] { cursor: move; }
+.stage-toolbar {
+  position: absolute;
+  inset: auto auto 6px 6px;
+  max-width: calc(100% - 12px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel);
+}
+.stage-toolbar .icon-button {
+  width: 26px;
+  height: 26px;
+  border-color: transparent;
+  background: transparent;
+}
+.stage-toolbar .icon-button[aria-pressed="true"] {
+  border-color: var(--accent-border);
+  background: var(--accent-low);
+  color: var(--accent);
+}
+.stage-angle .select-trigger {
+  min-height: 26px;
+  padding: 2px 4px;
+  font-size: 11px;
+}

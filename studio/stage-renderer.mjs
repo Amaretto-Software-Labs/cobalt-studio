@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { cameraFrame } from './composition.mjs';
+import { initialAzimuth } from './stage-navigation.mjs';
 
 export const WIDTH = 1000;
 export const HEIGHT = 562;
@@ -17,7 +18,7 @@ const normalize = point => scale(point, 1 / Math.hypot(...point));
 export function projection(view) {
   const horizontal = Math.hypot(4.1, 6.7);
   const distance = Math.hypot(horizontal, 2.7);
-  const yaw = Math.atan2(4.1, 6.7) + view.yaw;
+  const yaw = initialAzimuth + view.yaw;
   const pitch = Math.atan2(2.7, horizontal) + view.pitch;
   const target = [0, 0, 0.65];
   const radial = [Math.sin(yaw) * Math.cos(pitch), -Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch)];

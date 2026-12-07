@@ -51,13 +51,12 @@ export function paintEffectPreview(ctx, effect, seconds) {
 
 export function paintShaderPreview(ctx, preset, background, seconds, renderer) {
   const { width, height } = ctx.canvas;
-  const pulse = (1 - Math.cos(seconds * Math.PI)) / 2;
   backdrop(ctx);
   if (background) {
     if (preset !== 'none') ctx.drawImage(renderer.draw(preset, seconds, width, height, 'background'), 0, 0, width, height);
-    sampleWindow(ctx, width * .27 + 8 * pulse - 4, height * .28, width * .46, height * .55);
     return;
   }
+  const pulse = (1 - Math.cos(seconds * Math.PI)) / 2;
   ctx.fillStyle = '#111a2bea';
   ctx.fillRect(0, 0, width, height);
   const logicalWidth = width * 3.2;

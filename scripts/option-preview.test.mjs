@@ -41,7 +41,14 @@ test('option previews render every effect and shader with motion and release sha
     for (const id of ['plain', 'gradient', 'glow']) {
       check(id, time => paintShaderPreview(ctx, id, false, time, renderer), 0);
     }
-    check('none', time => paintShaderPreview(ctx, 'none', true, time, renderer), 0);
+    const shader = document.createElement('canvas');
+    shader.width = canvas.width;
+    shader.height = canvas.height;
+    const shaderContext = shader.getContext('2d');
+    shaderContext.fillStyle = '#00a2ff';
+    shaderContext.fillRect(0, 0, shader.width, shader.height);
+    paintShaderPreview(ctx, 'sample', true, .75, { draw: () => shader });
+    if (canvas.toDataURL() !== shader.toDataURL()) failures.push('The background preview obscured the shader.');
     for (const { id } of radiantLibrary) {
       await loadRadiantPreset(id);
       for (const background of [false, true]) {

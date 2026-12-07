@@ -16,7 +16,7 @@ export function ThemePicker() {
     const bounds = group.current.getBoundingClientRect();
     const width = Math.min(392, window.innerWidth - 16);
     const left = Math.max(8, Math.min(bounds.right - width, window.innerWidth - width - 8));
-    setPosition({ left, width, top: bounds.bottom + 6, maxHeight: window.innerHeight - bounds.bottom - 16 });
+    setPosition({ left, width, bottom: window.innerHeight - bounds.top + 6, maxHeight: Math.max(0, bounds.top - 14) });
   }
   useEffect(() => {
     if (!position) return;

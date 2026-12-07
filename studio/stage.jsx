@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { StageToolbar } from './stage-toolbar.jsx';
 import { shotAt } from './composition.mjs';
 import { cameraHandles, CameraGizmo } from './camera-gizmo.jsx';
 import { cameraGeometry, HEIGHT, projection, renderStage, WIDTH } from './stage-renderer.mjs';
@@ -14,13 +15,14 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
   const canvas = useRef(null);
   const surface = useRef(null);
   const overlay = useRef(null);
+  const [dragMode, setDragMode] = useState('orbit');
   const [size, setSize] = useState({ width: WIDTH, height: HEIGHT });
   const pose = capture && cut ? shotAt(capture, cut, time) : null;
   const geometry = cameraGeometry(capture, cut, pose ?? neutralCamera);
   const { project, pointOnPlane } = projection(view);
   const scale = Math.min(size.width / WIDTH, size.height / HEIGHT);
   const handles = cameraHandles(project, pointOnPlane, geometry.camera, scale);
-  const { events, grab } = useStageGestures({ surface, overlay, view, setView, shot, updateShot, busy, pause, scope: (capture?.id ?? '') + '/' + cut.id });
+  const { events, grab } = useStageGestures({ surface, overlay, view, setView, dragMode, shot, updateShot, busy, pause, scope: (capture?.id ?? '') + '/' + cut.id });
 
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
@@ -47,13 +49,16 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
   }, [visible, size, scale, source, capture, pose, time, project, geometry, theme]);
 
   return (
-    <div className="studio-stage" ref={surface} tabIndex={0} role="group" aria-label="Stage viewport"
-      title="Drag to orbit · Shift-drag or right-drag to pan · Scroll to zoom · Double-click to frame" {...events}>
-      <canvas ref={canvas} width={size.width} height={size.height} role="img"
-        aria-label="3D stage overview showing the film camera, view frustum, focus point and recording plane" />
-      <svg ref={overlay} className="stage-overlay" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden="true">
-        {shot && !busy && <CameraGizmo handles={handles} grab={grab} />}
-      </svg>
-    </div>
+    <>
+      <div className="studio-stage" ref={surface} data-drag-mode={dragMode} tabIndex={0} role="group" aria-label="Stage viewport"
+        title="Drag to navigate · Shift-drag or right-drag to pan · Scroll to zoom · Double-click to frame" {...events}>
+        <canvas ref={canvas} width={size.width} height={size.height} role="img"
+          aria-label="3D stage overview showing the film camera, view frustum, focus point and recording plane" />
+        <svg ref={overlay} className="stage-overlay" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden="true">
+          {shot && !busy && <CameraGizmo handles={handles} grab={grab} />}
+        </svg>
+      </div>
+      <StageToolbar dragMode={dragMode} setDragMode={setDragMode} view={view} setView={setView} />
+    </>
   );
 }

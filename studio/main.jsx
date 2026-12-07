@@ -20,14 +20,17 @@ import { usePlayback } from './use-playback.js';
 import { beatAt, parseStoryboard, useProject } from './project.js';
 import { BeatList, Timeline } from './timeline.jsx';
 import { usePanelLayout, Workbench } from './workbench.jsx';
-import { ThemePicker } from './theme-picker.jsx';
+import { StudioStatusBar } from './status-bar.jsx';
 import './styles.css';
 
-const actionStatus = {
-  record: 'Recording the demo…',
-  save: 'Saving project…',
-  export: 'Rendering the MP4…',
-};
+function scriptTitle(script, savedTitle) {
+  try {
+    const title = parseStoryboard(script).title;
+    return typeof title === 'string' && title.trim() ? title : savedTitle;
+  } catch {
+    return savedTitle;
+  }
+}
 
 function Header({ children, busy, record, edit, save, saving, canSave, exportCut, download, capture, dirty }) {
   return (
@@ -41,7 +44,6 @@ function Header({ children, busy, record, edit, save, saving, canSave, exportCut
       </div>
       {children}
       <div className="header-actions">
-        <ThemePicker />
         <button type="button" className="button" aria-haspopup="dialog" onClick={edit} disabled={busy}><FolderOpen size={16} /> Load / save scripts</button>
         <button type="button" className="button record-button" onClick={record} disabled={busy}><Circle size={10} fill="currentColor" /> Record demo</button>
         <span className="header-divider" />
@@ -66,6 +68,8 @@ function App() {
   const [videoId, setVideoId] = useState(null);
   const [scriptOpen, setScriptOpen] = useState(false);
   const { project, drafts, status } = state;
+  const projectTitle = project?.scriptDraft?.title ?? project?.storyboard.title;
+  const titleInEditor = useMemo(() => scriptTitle(state.script, projectTitle), [state.script, projectTitle]);
   const capture = project?.capture;
   const cut = drafts[selected]?.cut ?? project?.cuts[selected];
   const editedCapture = useMemo(() => captureForCut(capture, cut), [capture, cut]);
@@ -119,6 +123,7 @@ function App() {
           {status.error ? <p>{status.message}</p> : <p><LoaderCircle className="spin" size={18} /> Loading the studio…</p>}
           {status.error && <button className="button primary" onClick={state.reload}>Retry</button>}
         </div>
+        <StudioStatusBar />
       </div>
     );
   }
@@ -152,6 +157,7 @@ function App() {
     history.editCut({ ...cut, backgroundShader });
   }
   const galleryStyle = title?.style ?? captionShot?.captionStyle ?? cut.captionStyle ?? defaultTextStyle();
+  const shaderTarget = title ? 'Title shader' : captionShot ? 'Beat subtitle shader' : captionSelection ? 'Cut subtitle shader' : 'Background shader';
   function chooseShader(preset) {
     if (title) history.editTitle(title, { ...title, style: { ...title.style, preset } });
     else if (captionShot) updateSubtitleShot(captionShot, { captionStyle: { ...galleryStyle, preset } });
@@ -288,17 +294,6 @@ function App() {
           ))}
         </div>
       </Header>
-      {(status.message || (busy && !status.automatic)) && <div className="studio-feedback">
-        <p className={'operation-status' + (status.error ? ' operation-error' : '')} role={status.error ? 'alert' : 'status'}>
-          {busy && <LoaderCircle size={14} className="spin" />}
-          {actionStatus[status.action] || status.message}
-          {status.action === 'export' && <>
-            <progress aria-label="Export progress" max="1" value={state.progress} />
-            <span className="mono">{Math.round(state.progress * 100)}%</span>
-          </>}
-        </p>
-        {status.conflict && <button type="button" className="button" onClick={reloadProject}>Reload project</button>}
-      </div>}
       <Workbench layout={layout} busy={busy}
         timeline={<Timeline addTitle={addTitle} selectedTitle={title?.id} selectTitle={selectTitle} captionId={captionSelection?.beatId} selectCaption={selectCaption} addVideo={() => { playback.pause(); setVideoOpen(true); }} selectedVideo={title || captionSelection ? undefined : selectedClip?.id} selectVideo={selectClip} history={history} effectId={effect?.id} selectEffect={selectEffect} key={state.reloadCount + '/' + capture?.id} timeline={timeline} currentBeat={currentBeat} select={selectBeat} playback={playback} cut={cut} capture={capture} busy={editingLocked} />}
         beats={<ScriptPanel layout={layout} count={timeline.length || project.storyboard.beats.length} script={state.script} cutId={selected} cutDrafts={drafts} disabled={editingLocked}
@@ -315,13 +310,16 @@ function App() {
           selectedClip ? <VideoInspector key={selectedClip.id} item={selectedClip} cut={cut} beatIndex={beatIndex} time={playback.time}
           edit={history.editVideo} busy={editingLocked} /> : <Inspector updateSubtitleCut={updateSubtitleCut}
             updateSubtitleShot={patch => updateSubtitleShot(shot, patch)} effect={effect} effectTime={playback.time} selectEffect={item => selectEffect(currentBeat, item)} editEffect={editEffect} shot={shot} updateShot={updateShot} beat={currentBeat} cut={cut} capture={editedCapture} disabled={editingLocked} onFocus={playback.pauseAtDisplayedTime} />}>
-        <Preview openCutSettings={openCutSettings} openShaders={() => {
+        <Preview openCutSettings={openCutSettings} shaderTarget={shaderTarget} openShaders={() => {
           if (!title && !captionSelection) openCutSettings();
           else { playback.pause(); openInspector(); }
           setShaderGallery(true);
         }} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} updateCut={history.editCut} busy={editingLocked} />
       </Workbench>
-      {shaderGallery && <GalleryDialog label={title ? 'Title style' : captionSelection ? 'Subtitle style' : 'Background shader'}
+      <StudioStatusBar title={titleInEditor} cut={selected} view={playback.view}
+        beat={beatIndex + 1} beats={timeline.length} dirty={unsaved} status={status}
+        progress={state.progress} reload={reloadProject} />
+      {shaderGallery && <GalleryDialog label={shaderTarget}
         background={!title && !captionSelection} selected={title || captionSelection ? galleryStyle.preset : cut.backgroundShader?.preset ?? 'none'}
         choose={chooseShader} dismiss={() => setShaderGallery(false)} />}
       {videoOpen && <VideoImport key={selected + '/' + capture?.id} cut={cut} beatIndex={beatIndex} time={playback.time}

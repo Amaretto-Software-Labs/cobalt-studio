@@ -429,6 +429,7 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   await dialog.getByRole('button', { name: 'Load to Timeline' }).click();
   await expect(script).toBeDisabled();
   await expect(dialog.getByRole('button', { name: 'Loading to timeline…' })).toBeDisabled();
+  await expect(page.locator('.studio-status-bar .studio-operation')).toContainText('Recording the demo…');
   const response = await savedTake;
   assert.ok(response.ok(), await response.text());
   await expect(dialog).toBeHidden();
@@ -613,6 +614,75 @@ test('the blue Z arrow raises and lowers the camera without panning after orbiti
   }
 });
 
+test('stage view controls and the status bar track the active edit without changing the shot', async t => {
+  const { origin, page } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+
+  const status = page.getByRole('contentinfo', { name: 'Studio status' });
+  await expect(status.getByText('Inspect the sample', { exact: true })).toBeVisible();
+  await expect(status.getByText('Split view')).toBeVisible();
+  await expect(status.getByText('Beat 1 / ' + timeline.length)).toBeVisible();
+  await expect(status.getByRole('link', { name: 'Cobalt Code Inc.' })).toHaveAttribute('href', 'https://cobaltcode.ai/');
+  await expect(status.getByRole('button', { name: 'Choose a theme' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next beat' }).click();
+  await expect(status.getByText('Beat 2 / ' + timeline.length)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Stage', exact: true }).click();
+  await expect(status.getByText('Stage view')).toBeVisible();
+  const surface = page.getByRole('group', { name: 'Stage viewport' });
+  const controls = page.getByRole('group', { name: 'Stage view controls' });
+  const angle = controls.getByRole('combobox', { name: 'Stage angle' });
+  const camera = page.locator('[data-handle="aim"]');
+  const startingX = await camera.getAttribute('cx');
+  await controls.getByRole('button', { name: 'Pan stage' }).press('Space');
+  await expect(controls.getByRole('button', { name: 'Pan stage' })).toHaveAttribute('aria-pressed', 'true');
+  await surface.press('ArrowRight');
+  await expect.poll(async () => Number(await camera.getAttribute('cx'))).not.toBe(Number(startingX));
+  await expect(angle).toHaveText('Custom view');
+  await angle.press('ArrowDown');
+  await expect(controls.getByRole('listbox', { name: 'Stage angle' })).toBeVisible();
+  await angle.press('End');
+  await angle.press('Enter');
+  await expect(angle).toHaveText('Overhead');
+  await controls.getByRole('button', { name: 'Zoom in stage' }).click();
+  await expect(angle).toHaveText('Custom view');
+  await controls.getByRole('button', { name: 'Reset stage view' }).click();
+  await expect(angle).toHaveText('Perspective');
+  await expect(camera).toHaveAttribute('cx', startingX);
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+});
+
+test('status bar shows a valid draft title and the live export progress and failure', async t => {
+  const { origin, page } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+
+  await page.getByRole('button', { name: 'Load / save scripts' }).click();
+  const script = page.getByLabel('Storyboard JSON', { exact: true });
+  const draft = { ...JSON.parse(await script.inputValue()), title: 'Revised demo title' };
+  await script.fill(JSON.stringify(draft));
+  const status = page.locator('.studio-status-bar');
+  await expect(status.locator('.studio-status-title')).toHaveText(draft.title);
+  await script.fill('{');
+  await expect(status.locator('.studio-status-title')).toHaveText('Inspect the sample');
+  await script.fill(JSON.stringify(draft));
+  await page.getByRole('button', { name: 'Close script', exact: true }).click();
+
+  await page.route('**/api/export', route => route.fulfill({ status: 202, json: {} }));
+  let fail = false;
+  await page.route('**/api/exports/*', route => fail
+    ? route.fulfill({ status: 500, json: { error: 'Test renderer failed.' } })
+    : route.fulfill({ json: { state: 'rendering', progress: 0.42 } }));
+  const exportButton = page.getByRole('button', { name: 'Export MP4', exact: true });
+  await exportButton.click();
+  await expect(status.getByRole('status')).toHaveText('Rendering the MP4…');
+  await expect(status.getByRole('progressbar', { name: 'Export progress' })).toHaveAttribute('value', '0.42');
+  await expect(status.getByText('42%')).toBeVisible();
+  await expect(exportButton).toBeDisabled();
+  fail = true;
+  await expect(status.getByRole('alert')).toHaveText('Test renderer failed.');
+  await expect(exportButton).toBeEnabled();
+});
+
 test('navigate the stage independently and save camera drags to the selected beat', async t => {
   const { origin, page } = await openStudio(t, { duration, timeline });
   await page.goto(origin);
@@ -723,14 +793,16 @@ test('resize and collapse both panels while switching synchronized preview views
   await expect.poll(() => width(stage)).toBeCloseTo(left.width + 100, 0);
   await expect.poll(() => width(film)).toBeCloseTo(right.width - 100, 0);
   const dock = page.locator('.timeline-dock');
+  const statusBar = await page.getByRole('contentinfo', { name: 'Studio status' }).boundingBox();
+  assert.equal(statusBar.y + statusBar.height, page.viewportSize().height);
   const initialDock = await dock.boundingBox();
-  assert.equal(initialDock.y + initialDock.height, page.viewportSize().height);
+  assert.equal(initialDock.y + initialDock.height, statusBar.y);
   await dragDivider('Timeline', 0, -70);
   await expect.poll(async () => (await dock.boundingBox()).height).toBe(initialDock.height + 70);
   const resizedDock = await dock.boundingBox();
-  assert.equal(resizedDock.y + resizedDock.height, page.viewportSize().height);
+  assert.equal(resizedDock.y + resizedDock.height, statusBar.y);
   const subtitles = await page.locator('.subtitle-track').boundingBox();
-  assert.ok(page.viewportSize().height - subtitles.y - subtitles.height <= 6);
+  assert.ok(statusBar.y - subtitles.y - subtitles.height <= 6);
   await separator('Timeline').press('ArrowDown');
   await expect.poll(async () => (await dock.boundingBox()).height).toBe(initialDock.height + 54);
   assert.equal(await page.locator('video').count(), 1);
@@ -1524,10 +1596,15 @@ test('edit and trim text on the timeline, position it in Film, and render over a
   await page.mouse.move(x + 24, y - 15, {steps: 3});
   await page.mouse.up();
   await expect.poll(async () => (await title()).x).toBeGreaterThan(original.x);
+  await button('Edit cut subtitles').click();
+  await button('Cut subtitle shader').click();
+  const cutShaderGallery = page.getByRole('dialog', {name:'Cut subtitle shader gallery'});
+  await cutShaderGallery.getByRole('button', {name:'Close shader gallery'}).click();
   await button('Edit subtitle: Review the result').click();
   await page.getByLabel('Subtitle text', {exact:true}).fill('Ready for release');
-  await page.getByLabel('Override subtitle style').check();
-  await chooseShader(page, 'Subtitle style', 'Soft glow');
+  await button('Beat subtitle shader').click();
+  await page.getByRole('dialog', {name:'Beat subtitle shader gallery'}).getByRole('button', {name:'Soft glow', exact:true}).click();
+  await expect(page.getByLabel('Override subtitle style')).toBeChecked();
   await expect.poll(async () => (await state()).cuts.tutorial.shots[1].captionStyle?.preset).toBe('glow');
   await button('Jump to beat 2').press('Alt+ArrowLeft');
   await expect.poll(async () => (await state()).cuts.tutorial.shots[0].caption).toBe('Ready for release');
@@ -1572,8 +1649,9 @@ test('Radiant gallery renders repeatable film backgrounds and title fills throug
   const button = name => page.getByRole('button', {name, exact:true});
   await button('Add title').click();
   await expect(button('Background shader')).toHaveCount(0);
-  await button('Shaders').click();
-  const titleGallery = page.getByRole('dialog', {name:'Title style gallery'});
+  await button('Title shader').click();
+  const titleGallery = page.getByRole('dialog', {name:'Title shader gallery'});
+  await expect(titleGallery.getByRole('link', {name:'Radiant', exact:true})).toHaveAttribute('href', 'https://github.com/pbakaus/radiant');
   const plain = titleGallery.getByRole('button', {name:'Plain', exact:true});
   await titleGallery.getByRole('searchbox').press('Tab');
   await expect(plain).toBeFocused();
@@ -1584,9 +1662,10 @@ test('Radiant gallery renders repeatable film backgrounds and title fills throug
   await button('Appearance').click();
   await button('Cut settings').click();
   await expect(page.getByLabel('Title text', {exact:true})).toHaveCount(0);
-  await button('Shaders').click();
+  await page.getByRole('region', {name:'Video preview'}).getByRole('button', {name:'Background shader', exact:true}).click();
   const gallery = page.getByRole('dialog', {name:'Background shader gallery'});
   await expect(gallery.locator('.shader-tile')).toHaveCount(89);
+  await expect(gallery.getByRole('link', {name:'Open-source libraries'})).toHaveAttribute('href', 'https://studio.cobaltcode.ai/docs/libraries/');
   const tile = gallery.getByRole('button', {name:'Liquid Gold', exact:true});
   assert.ok(await tile.evaluate(el => el.lastElementChild.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom),
     'Each thumbnail and its name fit inside the tile.');

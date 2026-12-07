@@ -10,7 +10,7 @@ function touchPair(points) {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
 }
 
-export function useStageGestures({ surface, overlay, view, setView, shot, updateShot, busy, pause, scope }) {
+export function useStageGestures({ surface, overlay, view, setView, dragMode, shot, updateShot, busy, pause, scope }) {
   const gesture = useRef(null);
   const contacts = useRef(new Map());
   useEffect(() => {
@@ -43,7 +43,7 @@ export function useStageGestures({ surface, overlay, view, setView, shot, update
     if (handle) pause();
     const pan = event.shiftKey || event.button === 1 || event.button === 2;
     gesture.current = { pointer: event.pointerId, start, origin: handle ? shot : view, scope, handle, planeStart: handle?.intersect?.(start),
-      kind: handle ? 'camera' : pan ? 'pan' : 'orbit', group: handle && Symbol(), ring: handle?.points && ringDrag(handle, start) };
+      kind: handle ? 'camera' : pan ? 'pan' : dragMode, group: handle && Symbol(), ring: handle?.points && ringDrag(handle, start) };
   }
   function move(event) {
     const drag = gesture.current;
@@ -84,7 +84,7 @@ export function useStageGestures({ surface, overlay, view, setView, shot, update
   }
   function keyboard(event) {
     const arrows = { ArrowLeft: [-0.05, 0], ArrowRight: [0.05, 0], ArrowUp: [0, -0.05], ArrowDown: [0, 0.05] };
-    if (arrows[event.key]) setView(v => moveView(v, event.shiftKey ? 'pan' : 'orbit', ...arrows[event.key]));
+    if (arrows[event.key]) setView(v => moveView(v, event.shiftKey ? 'pan' : dragMode, ...arrows[event.key]));
     else if (['=', '+', '-'].includes(event.key)) setView(v => ({ ...v, zoom: zoomBy(v.zoom, event.key === '-' ? 1/1.15 : 1.15, false) }));
     else if (event.key === 'Home') setView(defaultView);
     else return;

@@ -11,7 +11,7 @@ import { visibleTitles } from './text-layers.mjs';
 import { Stage } from './stage.jsx';
 import { defaultView } from './stage-navigation.mjs';
 
-export function Preview({ openCutSettings, openShaders, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, updateCut, busy, title, editTitle, previewTitle }) {
+export function Preview({ openCutSettings, openShaders, shaderTarget, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, updateCut, busy, title, editTitle, previewTitle }) {
   const screen = useRef(null);
   const filmSize = outputSize(cut);
   const [panes, { width }] = useElementSize();
@@ -38,7 +38,7 @@ export function Preview({ openCutSettings, openShaders, effect, editEffect, prev
       <div className="viewer-bar">
         <div className="viewer-heading">
           <h2><i className="indicator" /> Program</h2>
-          <button type="button" className="shader-shortcut" disabled={busy} aria-haspopup="dialog" onClick={openShaders}><Palette size={14} /> Shaders</button>
+          <button type="button" className="shader-shortcut" disabled={busy} aria-haspopup="dialog" onClick={openShaders}><Palette size={14} /> {shaderTarget}</button>
           <button type="button" className="icon-button" title="Cut settings" aria-label="Cut settings" onClick={openCutSettings}><Settings2 size={15} /></button>
         </div>
         <div className="view-switcher" role="group" aria-label="Preview view">
