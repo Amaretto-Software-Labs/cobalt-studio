@@ -36,8 +36,6 @@ export async function loadRadiantPreset(id) {
 }
 
 const sources = new Map();
-const instances = new Map();
-const activeKeys = new Set();
 
 function start(entry, width, height) {
   const html = sources.get(entry.id);
@@ -85,35 +83,44 @@ function start(entry, width, height) {
   } };
 }
 
-export function releaseRadiant() {
-  for (const instance of instances.values()) instance.close();
-  instances.clear();
-  activeKeys.clear();
+export function createRadiantRenderer() {
+  const instances = new Map();
+  const activeKeys = new Set();
+
+  function release() {
+    for (const instance of instances.values()) instance.close();
+    instances.clear();
+    activeKeys.clear();
+  }
+
+  function draw(id, seconds, width, height, layerKey) {
+    const entry = entries.get(id);
+    activeKeys.add(layerKey);
+    const frame = Math.max(0, Math.floor(seconds * 24 + 1e-7));
+    const signature = [id, width, height].join('/');
+    let instance = instances.get(layerKey);
+    if (!instance || instance.signature !== signature || (entry.stateful && frame < instance.frame)) {
+      instance?.close();
+      instance = start(entry, width, height);
+      instance.step(0);
+      instance.signature = signature;
+      instances.set(layerKey, instance);
+    }
+    if (entry.stateful) {
+      for (let i = instance.frame + 1; i <= frame; i++) instance.step(i);
+    } else if (frame !== instance.frame) instance.step(frame);
+    return instance.canvas;
+  }
+
+  // Remove documents for layers that ended while retaining simulations on active layers.
+  function finish() {
+    for (const [key, instance] of instances) {
+      if (!activeKeys.has(key)) { instance.close(); instances.delete(key); }
+    }
+    activeKeys.clear();
+  }
+
+  return { draw, finish, release };
 }
 
-export function radiantFrame(id, seconds, width, height, layerKey) {
-  const entry = entries.get(id);
-  activeKeys.add(layerKey);
-  const frame = Math.max(0, Math.floor(seconds * 24 + 1e-7));
-  const signature = [id, width, height].join('/');
-  let instance = instances.get(layerKey);
-  if (!instance || instance.signature !== signature || (entry.stateful && frame < instance.frame)) {
-    instance?.close();
-    instance = start(entry, width, height);
-    instance.step(0);
-    instance.signature = signature;
-    instances.set(layerKey, instance);
-  }
-  if (entry.stateful) {
-    for (let i = instance.frame + 1; i <= frame; i++) instance.step(i);
-  } else if (frame !== instance.frame) instance.step(frame);
-  return instance.canvas;
-}
-
-// Remove documents for layers that ended while retaining simulations on active layers.
-export function finishRadiantFrame() {
-  for (const [key, instance] of instances) {
-    if (!activeKeys.has(key)) { instance.close(); instances.delete(key); }
-  }
-  activeKeys.clear();
-}
+export const { draw: radiantFrame, finish: finishRadiantFrame, release: releaseRadiant } = createRadiantRenderer();

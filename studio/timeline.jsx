@@ -4,7 +4,7 @@ import { BeatTrack } from './beat-track.jsx';
 import { VideoLanes } from './video-lanes.jsx';
 import { TitleTracks, titleLanes } from './text-track.jsx';
 import { EffectTrack } from './effect-track.jsx';
-import { Film, Undo2, Redo2 } from 'lucide-react';
+import { Captions, Clapperboard, Film, Redo2, Sparkles, Type, Undo2, Video } from 'lucide-react';
 import { timecode } from './project.js';
 
 export function BeatList({ timeline, currentBeat, select, storyboard }) {
@@ -63,12 +63,12 @@ export function Timeline({ timeline, currentBeat, select, playback, cut, history
         <h2><Film size={15} /> Timeline</h2>
         <div className="timeline-history">
           <button type="button" className="quiet-button" disabled={!history.canUndo} onClick={history.undo}
-            aria-label="Undo timeline edit" aria-keyshortcuts="Meta+Z Control+Z" title="Undo timeline edit (⌘Z / Ctrl+Z)"><Undo2 size={15} /></button>
+            aria-label="Undo edit" aria-keyshortcuts="Meta+Z Control+Z" title="Undo edit (⌘Z / Ctrl+Z)"><Undo2 size={15} /></button>
           <button type="button" className="quiet-button" disabled={!history.canRedo} onClick={history.redo}
-            aria-label="Redo timeline edit" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z" title="Redo timeline edit (⌘⇧Z / Ctrl+Shift+Z)"><Redo2 size={15} /></button>
+            aria-label="Redo edit" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y" title="Redo edit (⌘⇧Z / Ctrl+Shift+Z / Ctrl+Y)"><Redo2 size={15} /></button>
         </div>
-        <button type="button" className="button add-video" disabled={busy} onClick={addVideo}>Add video</button>
-        <button type="button" className="button add-video" disabled={busy} onClick={addTitle}>Add title</button>
+        <button type="button" className="button add-video" disabled={busy} onClick={addVideo}><Video size={13} aria-hidden="true" />Add video</button>
+        <button type="button" className="button add-video" disabled={busy} onClick={addTitle}><Type size={13} aria-hidden="true" />Add title</button>
         <span className="mono timeline-meta">{cut.title}{duration > 0 && ' · ' + timecode(duration)}</span>
       </div>
       <div className="timeline-grid" style={{gridTemplateRows: ['26px', ...(cut.videoLanes ?? []).map(() => '24px'), 'minmax(22px, 2fr) auto', ...titleLanes(titles).map(() => '24px'), 'minmax(24px, 1fr)'].join(' ')}}>
@@ -81,16 +81,16 @@ export function Timeline({ timeline, currentBeat, select, playback, cut, history
         </div>
         <VideoLanes cut={cut} scale={scale} position={position} selected={selectedVideo} select={selectVideo}
           edit={history.editVideo} busy={busy} />
-        <span className="timeline-label">Picture</span>
+        <span className="timeline-label"><Clapperboard size={13} aria-hidden="true" />Picture</span>
         <BeatTrack timeline={timeline} currentBeat={currentBeat} select={select} playback={playback} cut={cut}
           commit={history.commit} capture={capture} busy={busy} scale={scale} />
-        <span className="timeline-label">Effects</span>
+        <span className="timeline-label"><Sparkles size={13} aria-hidden="true" />Effects</span>
         <EffectTrack timeline={timeline} cut={cut} scale={scale} position={position} selectedId={effectId}
           select={selectEffect} commit={history.editEffect} busy={busy} />
         <TitleTracks titles={titles} scale={scale} position={position} selected={selectedTitle}
           select={selectTitle} edit={history.editTitle} busy={busy} />
         <button type="button" className="timeline-label subtitle-label" onClick={() => selectCaption(null)}
-          aria-label="Edit cut subtitles" disabled={busy}>Subtitles</button>
+          aria-label="Edit cut subtitles" disabled={busy}><Captions size={13} aria-hidden="true" />Subtitles</button>
         <div className="subtitle-track" style={{ '--playhead': position + '%' }}>
           {timeline.map(beat => {
             const shot = cut.shots.find(shot => shot.beatId === beat.id);

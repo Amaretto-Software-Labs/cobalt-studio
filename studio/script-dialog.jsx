@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React, { useEffect, useRef, useState } from 'react';
+import { SelectMenu } from './select-menu.jsx';
 import { Circle, FolderOpen, LoaderCircle, X } from 'lucide-react';
 import { parseStoryboard, printStoryboard, requestProject } from './project.js';
 
@@ -115,16 +116,15 @@ export function ScriptDialog({ save, dirty, script: editorScript, setScript, sto
           <button type="button" className="icon-button" aria-label="Close script" onClick={close}><X size={20} /></button>
         </div>
         <div className="script-library">
-          <select aria-label="Script library" value="" disabled={busy} onChange={event => {
-            const entry = [...library.saved, ...library.samples].find(item => item.id === event.target.value);
-            if (entry) editScript(printStoryboard(entry.storyboard));
-          }}>
-            <option value="" disabled>Load from library…</option>
-            <optgroup label="Saved in this project">{library.saved.map(item =>
-              <option key={item.id} value={item.id}>{item.storyboard.title} · {new Date(item.savedAt).toLocaleString()}</option>)}</optgroup>
-            <optgroup label="Sample scripts">{library.samples.map(item =>
-              <option key={item.id} value={item.id}>{item.storyboard.title}</option>)}</optgroup>
-          </select>
+          <SelectMenu label="Script library" value="" disabled={busy} placeholder="Load from library…"
+            options={[
+              ...library.saved.map(item => ({ value: item.id, group: 'Saved in this project',
+                label: item.storyboard.title + ' · ' + new Date(item.savedAt).toLocaleString() })),
+              ...library.samples.map(item => ({ value: item.id, group: 'Sample scripts', label: item.storyboard.title })),
+            ]} onChange={id => {
+              const entry = [...library.saved, ...library.samples].find(item => item.id === id);
+              if (entry) editScript(printStoryboard(entry.storyboard));
+            }} />
           <button type="button" className="button" disabled={busy || savingProject} onClick={saveToLibrary}>Save to library</button>
         </div>
         <div className="script-files" role="group" aria-label="Script files">

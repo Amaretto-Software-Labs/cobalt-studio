@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect } from '@playwright/test';
-import { beatCaption, validate } from './storyboard.mjs';
+import { beatCaption, playBeat, validate } from './storyboard.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const packagedStage = path.join(root, 'stage');
@@ -237,10 +237,16 @@ test('theme previews include imported Cobalt palettes and survive reload', async
   await expect(page.locator('.header')).toHaveCSS('background-color', 'rgb(9, 9, 11)');
 });
 
-async function submitAndWait(page, action, button) {
+async function chooseOption(scope, menu, name) {
+  await scope.getByRole('combobox', { name: menu, exact: true }).click();
+  await scope.getByRole('listbox', { name: menu, exact: true })
+    .getByRole('option', { name, exact: typeof name === 'string' }).click();
+}
+
+async function submitAndWait(scope, action, button, page = scope) {
   const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/' + action &&
     response.request().method() === 'POST', { timeout: 95000 });
-  await page.getByRole('button', { name: button, exact: true }).click();
+  await scope.getByRole('button', { name: button, exact: true }).click();
   const response = await submitted;
   assert.ok(response.ok(), await response.text());
 }
@@ -386,8 +392,7 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   await page.getByRole('button', { name: 'Restore script' }).click();
   await expect(script).toHaveValue(JSON.stringify(template, null, 2));
 
-  const library = dialog.getByLabel('Script library');
-  await library.selectOption('timeline-title');
+  await chooseOption(dialog, 'Script library', 'Trim a title and export an MP4');
   const sample = JSON.parse(await script.inputValue());
   const custom = { ...sample, title: 'Saved script library test' };
   await script.fill(JSON.stringify(custom));
@@ -397,7 +402,7 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   assert.deepEqual(stored[0].storyboard, custom);
   await page.reload();
   await page.getByRole('button', { name: 'Load / save scripts' }).click();
-  await library.selectOption(stored[0].id);
+  await chooseOption(dialog, 'Script library', /^Saved script library test · /);
   await expect(script).toHaveValue(JSON.stringify(custom, null, 2));
   const downloading = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Download JSON' }).click();
@@ -442,8 +447,15 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   await page.getByLabel('Subtitle text').fill('Keep this edited caption in the previous take.');
   await submitAndWait(page, 'save', 'Save');
   const previous = await fetch(origin + '/api/project').then(result => result.json());
-  page.once('dialog', confirmation => confirmation.accept());
-  await submitAndWait(page, 'record', 'Record demo');
+  const recordButton = page.getByRole('button', { name: 'Record demo' });
+  await recordButton.click();
+  const confirmation = page.getByRole('alertdialog', { name: 'Record a new take?' });
+  await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await confirmation.getByRole('button', { name: 'Cancel' }).press('Escape');
+  await expect(confirmation).toBeHidden();
+  await expect(recordButton).toBeFocused();
+  await recordButton.click();
+  await submitAndWait(confirmation, 'record', 'Record new take', page);
   const active = await fetch(origin + '/api/project').then(result => result.json());
   assert.notEqual(active.capture.id, previous.capture.id);
   const snapshot = path.join(directory, 'project', 'takes', previous.capture.id, 'project.json');
@@ -465,11 +477,10 @@ test('protect in-progress edits and reject stale edits to the same cut', { timeo
   const save = context => context.getByRole('button', { name: 'Save', exact: true }).click();
 
   // An existing take needs confirmation even before a local edit.
-  page.once('dialog', async confirmation => {
-    assert.match(confirmation.message(), /replaces the active capture and resets both cuts/);
-    await confirmation.dismiss();
-  });
   await page.getByRole('button', { name: 'Record demo' }).click();
+  const confirmation = page.getByRole('alertdialog', { name: 'Record a new take?' });
+  await expect(confirmation).toContainText('This replaces the active capture and resets both cuts.');
+  await confirmation.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('button', { name: 'Export MP4' })).toBeEnabled();
 
   // A pause during caption editing keeps the underlying cut from moving to another beat.
@@ -507,8 +518,8 @@ test('protect in-progress edits and reject stale edits to the same cut', { timeo
   const reload = page.getByRole('button', { name: 'Reload project' });
   await expect(reload).toBeVisible();
   await expect(caption).toHaveValue('My conflicting edit');
-  page.once('dialog', async confirmation => { await confirmation.accept(); });
   await reload.click();
+  await page.getByRole('alertdialog', { name: 'Reload the project?' }).getByRole('button', { name: 'Reload project' }).click();
   await expect(caption).toHaveValue('Edited in another tab');
 
   // Server-side script validation leaves the edited JSON visible.
@@ -516,8 +527,8 @@ test('protect in-progress edits and reject stale edits to the same cut', { timeo
   const scriptDialog = page.getByRole('dialog', { name: 'Demo script' });
   const invalid = JSON.stringify({ ...JSON.parse(await scriptDialog.getByLabel('Storyboard JSON', { exact: true }).inputValue()), version: 99 });
   await scriptDialog.getByLabel('Storyboard JSON', { exact: true }).fill(invalid);
-  page.once('dialog', async confirmation => { await confirmation.accept(); });
   await scriptDialog.getByRole('button', { name: 'Load to Timeline' }).click();
+  await page.getByRole('alertdialog', { name: 'Record a new take?' }).getByRole('button', { name: 'Record new take' }).click();
   await expect(scriptDialog.getByRole('alert')).toBeVisible();
   await expect(scriptDialog.getByLabel('Storyboard JSON', { exact: true })).toHaveValue(invalid);
 });
@@ -649,10 +660,20 @@ test('resize and collapse both panels while switching synchronized preview views
   await page.goto(origin);
   await expect(page.getByRole('button', { name: 'Split', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const resolution = page.getByRole('combobox', { name: 'Export resolution' });
-  await resolution.selectOption('1080');
+  await resolution.press('ArrowDown');
+  await expect(page.getByRole('listbox', { name: 'Export resolution' })).toBeVisible();
+  await resolution.press('Escape');
+  await expect(resolution).toBeFocused();
+  await expect(resolution).toHaveAttribute('aria-expanded', 'false');
+  await chooseOption(page, 'Export resolution', '1920 × 1080');
+  await expect(resolution).toHaveText('1920 × 1080');
+  await page.getByRole('button', { name: 'Undo edit' }).click();
+  await expect(resolution).toHaveText('1280 × 720');
+  await page.getByRole('button', { name: 'Redo edit' }).click();
+  await expect(resolution).toHaveText('1920 × 1080');
   await submitAndWait(page, 'save', 'Save');
   await page.reload();
-  await expect(resolution).toHaveValue('1080');
+  await expect(resolution).toHaveText('1920 × 1080');
   const button = name => page.getByRole('button', { name, exact: true });
   const separator = name => page.getByRole('separator', { name: 'Resize ' + name });
   const width = async locator => (await locator.boundingBox()).width;
@@ -670,8 +691,10 @@ test('resize and collapse both panels while switching synchronized preview views
     assert.equal(await width(panel), before + 46);
     await handle.press(delta > 0 ? 'ArrowRight' : 'ArrowLeft');
     assert.equal(await width(panel), before + 62);
+    const toggleBefore = await button('Collapse ' + label).boundingBox();
     await button('Collapse ' + label).click();
     await expect(panel.locator('.panel-content')).toBeHidden();
+    assert.deepEqual(await button('Expand ' + label).boundingBox(), toggleBefore);
     await button('Expand ' + label).click();
     assert.equal(await width(panel), before + 62);
   }
@@ -726,6 +749,9 @@ test('resize and collapse both panels while switching synchronized preview views
 
   await page.setViewportSize({ width: 390, height: 840 });
   await button('Split').click();
+  const mobileResolution = await resolution.boundingBox();
+  const rightToggle = await button('Expand Inspector').boundingBox();
+  assert.ok(mobileResolution.x + mobileResolution.width <= rightToggle.x);
   await button('Expand Beats').click();
   const mobileHandle = separator('Beats');
   await expect(mobileHandle).toHaveAttribute('aria-orientation', 'horizontal');
@@ -790,9 +816,13 @@ test('script library and JSON restore manual text layers on the existing take', 
   assert.equal(imported.capture.id, initial.capture.id);
   assert.equal(imported.cuts.showcase.shots[0].caption, 'Imported caption');
   assert.deepEqual(imported.cuts.tutorial, initial.cuts.tutorial);
+  await button('Undo edit').click();
+  await expect.poll(async () => (await getProject()).cuts.showcase.shots[0].caption).toBe('Edit the title');
+  await button('Redo edit').click();
+  await expect.poll(async () => (await getProject()).cuts.showcase.shots[0].caption).toBe('Imported caption');
 
   await button('Load / save scripts').click();
-  await page.getByLabel('Script library').selectOption(saved.id);
+  await chooseOption(page, 'Script library', new RegExp('^' + saved.storyboard.title + ' · '));
   await expect(script).toHaveValue(JSON.stringify(projected, null, 2));
   await button('Load to Timeline').click();
   await expect(page.getByRole('dialog')).toBeHidden();
@@ -804,6 +834,40 @@ test('script library and JSON restore manual text layers on the existing take', 
   assert.equal(restored.cuts.showcase.pictureStartFrame, 24);
   assert.equal(restored.cuts.showcase.subtitles, true);
   assert.deepEqual(restored.cuts.tutorial, initial.cuts.tutorial);
+});
+
+test('a recorded select beat can choose a Studio menu option by value or label', async t => {
+  const { page, origin } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const sample = JSON.parse(await readFile(path.join(root, 'examples/timeline-title.json'), 'utf8'));
+  const beat = sample.beats.find(beat => beat.action === 'select');
+  const menu = page.getByRole('combobox', { name: beat.name });
+  await playBeat(page, { ...beat, text: '1920 × 1080' });
+  await expect(menu).toHaveText('1920 × 1080');
+  await playBeat(page, beat);
+  await expect(menu).toHaveText('1280 × 720');
+});
+
+test('a failed chat message clears the composer and can be retried without losing a new draft', async t => {
+  const { page, origin } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const prompt = page.getByRole('textbox', { name: 'Message Codex' });
+  const instructions = [];
+  await page.route('**/api/script-agent', async route => {
+    instructions.push(route.request().postDataJSON().instruction);
+    await route.fulfill({ status: 400, json: { error: 'Agent unavailable' } });
+  });
+  await prompt.fill('Inspect this cut');
+  await prompt.press('Enter');
+  const log = page.getByRole('log', { name: 'Script conversation' });
+  await expect(log).toContainText('Agent unavailable');
+  await expect(log).toContainText('Inspect this cut');
+  await expect(prompt).toHaveValue('');
+  await prompt.fill('My next question');
+  await log.getByRole('button', { name: 'Retry message' }).click();
+  await expect(log).toContainText('Agent unavailable');
+  await expect(prompt).toHaveValue('My next question');
+  assert.deepEqual(instructions, ['Inspect this cut', 'Inspect this cut']);
 });
 
 test('Chat automatically records revisions and restores the script conversation across reloads and imports', { timeout: 95000 }, async t => {
@@ -849,7 +913,7 @@ test('Chat automatically records revisions and restores the script conversation 
   await button('Collapse Chat').click();
   await button('Expand Chat').click();
   await expect(log).toContainText('Rename this demo');
-  await page.getByRole('combobox', { name: 'Agent', exact: true }).selectOption('claude');
+  await chooseOption(page, 'Agent', 'Claude Code');
   await page.getByRole('textbox', { name: 'Message Claude Code' }).fill('What did we change?');
   const saved = page.waitForResponse(r => r.url().endsWith('/api/chat'));
   await button('Send').click();
@@ -871,7 +935,7 @@ test('Chat automatically records revisions and restores the script conversation 
   assert.deepEqual(copy, (await getProject()).storyboard);
   const library = await fetch(origin + '/api/scripts').then(r => r.json());
   assert.deepEqual(library.saved[0].storyboard, copy);
-  await page.getByLabel('Script library').selectOption(library.samples[0].id);
+  await chooseOption(page, 'Script library', library.samples[0].storyboard.title);
   await button('Close script').click();
   await expect(log).not.toContainText('Rename this demo');
   await button('Load / save scripts').click();
@@ -916,7 +980,7 @@ test('dragging beat durations and order updates preview, saved cut and exported 
   await expect(edge(1)).toHaveAttribute('aria-valuenow', '1.5');
   await page.keyboard.press('Meta+z');
   await expect(edge(1)).toHaveAttribute('aria-valuenow', '1');
-  await expect(page.getByRole('button', { name: 'Undo timeline edit' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Undo edit' })).toBeDisabled();
   await page.keyboard.press('Meta+Shift+z');
   await expect(edge(1)).toHaveAttribute('aria-valuenow', '1.5');
   const to = await clip(2).boundingBox();
@@ -948,13 +1012,13 @@ test('dragging beat durations and order updates preview, saved cut and exported 
   assert.ok(difference(54, 58) < 120);
 });
 
-test('timeline undo and redo follow each cut and preserve inspector and text edits', { timeout: 60000 }, async t => {
+test('undo and redo follow each cut and include timeline and text edits', { timeout: 60000 }, async t => {
   const { origin, page } = await openStudio(t, { duration, timeline });
   await page.goto(origin);
   const clip = n => page.getByRole('button', { name: 'Jump to beat ' + n, exact: true });
   const edge = n => page.getByRole('slider', { name: 'Duration of beat ' + n, exact: true });
-  const undo = page.getByRole('button', { name: 'Undo timeline edit' });
-  const redo = page.getByRole('button', { name: 'Redo timeline edit' });
+  const undo = page.getByRole('button', { name: 'Undo edit' });
+  const redo = page.getByRole('button', { name: 'Redo edit' });
   const save = page.getByRole('button', { name: 'Save', exact: true });
 
   await expect(undo).toBeDisabled();
@@ -986,17 +1050,22 @@ test('timeline undo and redo follow each cut and preserve inspector and text edi
   await expect(save).toBeEnabled();
 
   const caption = page.getByLabel('Subtitle text');
+  const originalCaption = await caption.inputValue();
   await caption.fill('Edited caption');
   await caption.press('End');
   await caption.pressSequentially('!');
+  await expect(redo).toBeDisabled();
   await caption.press('Meta+z');
+  await expect(caption).toHaveValue(originalCaption);
   await expect(edge(1)).toHaveAttribute('aria-valuenow', '2');
   await expect(redo).toBeEnabled();
-  await caption.fill('Keep this caption');
+  await caption.press('Control+y');
+  await expect(caption).toHaveValue('Edited caption!');
+  await undo.click();
   await undo.click();
   await expect(edge(1)).toHaveAttribute('aria-valuenow', '1');
-  await expect(caption).toHaveValue('Keep this caption');
-  await edge(1).press('ArrowLeft');
+  await expect(caption).toHaveValue(originalCaption);
+  await caption.fill('Keep this caption');
   await expect(redo).toBeDisabled();
 
   await page.getByRole('button', { name: 'Showcase', exact: true }).click();
@@ -1004,6 +1073,93 @@ test('timeline undo and redo follow each cut and preserve inspector and text edi
   await expect(edge(1)).toHaveAttribute('aria-valuenow', '1');
   await expect.poll(async () => (await (await page.request.get(origin + '/api/project')).json()).cuts.tutorial.shots[0].caption).toBe('Keep this caption');
   await expect(save).toBeDisabled();
+});
+
+test('camera drags and sliders each undo as one edit and save the restored values', { timeout: 60000 }, async t => {
+  const { origin, page } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const zoom = page.getByRole('slider', { name: 'Zoom', exact: true });
+  const undo = page.getByRole('button', { name: 'Undo edit' });
+  const redo = page.getByRole('button', { name: 'Redo edit' });
+  const original = await zoom.inputValue();
+
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  await dragCameraHandle(page, 'zoom', 30);
+  const dragged = await zoom.inputValue();
+  assert.notEqual(dragged, original);
+  await page.keyboard.press('Meta+z');
+  await expect(zoom).toHaveValue(original);
+  await expect(undo).toBeDisabled();
+  await page.keyboard.press('Meta+Shift+z');
+  await expect(zoom).toHaveValue(dragged);
+  await expect(redo).toBeDisabled();
+
+  const { x, y, width, height } = await zoom.boundingBox();
+  await page.mouse.move(x + width * .35, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width * .7, y + height / 2, { steps: 6 });
+  await page.mouse.up();
+  const adjusted = await zoom.inputValue();
+  assert.notEqual(adjusted, dragged);
+  await undo.click();
+  await expect(zoom).toHaveValue(dragged);
+  await expect.poll(async () => (await (await page.request.get(origin + '/api/project')).json()).cuts.tutorial.shots[0].zoom).toBe(Number(dragged));
+  await redo.click();
+  await expect(zoom).toHaveValue(adjusted);
+  await expect.poll(async () => (await (await page.request.get(origin + '/api/project')).json()).cuts.tutorial.shots[0].zoom).toBe(Number(adjusted));
+});
+
+test('recovers unsaved cuts and scripts across browser reload and close without a native dialog', async t => {
+  const { origin, page } = await openStudio(t, { duration, timeline });
+  const context = page.context();
+  await context.route('**/api/save', route => route.abort());
+  const nativeDialogs = [];
+  function watchDialogs(tab) {
+    tab.on('dialog', async dialog => {
+      nativeDialogs.push(dialog.type());
+      await dialog.accept();
+    });
+  }
+  async function scriptEditor(tab) {
+    await tab.getByRole('button', { name: 'Load / save scripts' }).click();
+    return tab.getByRole('textbox', { name: 'Storyboard JSON', exact: true });
+  }
+  watchDialogs(page);
+  await page.goto(origin);
+  const caption = 'Unsent subtitle';
+  const script = '{ "unfinished draft":';
+  await page.getByLabel('Subtitle text').fill(caption);
+  await (await scriptEditor(page)).fill(script);
+  await page.reload();
+  await expect(page.getByLabel('Subtitle text')).toHaveValue(caption);
+  await expect(await scriptEditor(page)).toHaveValue(script);
+
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => page.isClosed()).toBe(true);
+  const reopened = await context.newPage();
+  watchDialogs(reopened);
+  await reopened.goto(origin);
+  await expect(reopened.getByLabel('Subtitle text')).toHaveValue(caption);
+  await expect(await scriptEditor(reopened)).toHaveValue(script);
+
+  const saved = await fetch(origin + '/api/project').then(result => result.json());
+  const competing = JSON.stringify({ ...saved.storyboard, title: 'Saved by another editor' }, null, 2);
+  const response = await fetch(origin + '/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ edits: [], captureId: saved.capture.id, script: competing,
+      baseScript: JSON.stringify(saved.storyboard, null, 2) }) });
+  assert.equal(response.status, 200);
+  for (let reload = 0; reload < 2; reload++) {
+    await reopened.reload();
+    await expect(reopened.getByText('Your recovered edits conflict with changes saved in another editor.')).toBeVisible();
+    await expect(await scriptEditor(reopened)).toHaveValue(script);
+  }
+  await reopened.getByRole('button', { name: 'Close script' }).click();
+  await reopened.getByRole('button', { name: 'Reload project' }).click();
+  await reopened.getByRole('alertdialog').getByRole('button', { name: 'Reload project' }).click();
+  await expect(await scriptEditor(reopened)).toHaveValue(competing);
+  await reopened.reload();
+  await expect(reopened.getByLabel('Subtitle text')).toHaveValue(saved.cuts.tutorial.shots[0].caption);
+  assert.deepEqual(nativeDialogs, []);
 });
 
 test('autosave preserves later edits and background images survive reload and MP4 export', { timeout: 95000 }, async t => {
@@ -1054,8 +1210,16 @@ test('autosave preserves later edits and background images survive reload and MP
   const corner = () => canvas.evaluate(el => [...el.getContext('2d').getImageData(1, 1, 1, 1).data].slice(0, 3));
   await expect.poll(corner).toEqual([255, 0, 255]);
   await expect.poll(async () => (await project()).cuts.tutorial.backgroundImage).toMatch(/\.png$/);
+  const background = (await project()).cuts.tutorial.backgroundImage;
   assert.equal((await project()).cuts.showcase.backgroundImage, undefined);
+  await button('Undo edit').click();
+  await expect.poll(corner).not.toEqual([255, 0, 255]);
+  await expect.poll(async () => (await project()).cuts.tutorial.backgroundImage).toBeUndefined();
+  await button('Redo edit').click();
+  await expect.poll(corner).toEqual([255, 0, 255]);
+  await expect.poll(async () => (await project()).cuts.tutorial.backgroundImage).toBe(background);
   await page.reload();
+  await expect(button('Undo edit')).toBeDisabled();
   await expect.poll(corner).toEqual([255, 0, 255]);
   await submitAndWait(page, 'export', 'Export MP4');
   await expect(page.getByRole('link', { name: 'Download MP4' })).toBeVisible({ timeout: 30000 });
@@ -1081,13 +1245,25 @@ test('edit anchored Film effects, trim their track, and export the same layers',
   await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2 && !document.querySelector('video').seeking);
   await expect.poll(async () => Math.max(...await pixel(900, 200))).toBeGreaterThan(100);
   const original = await pixel(900, 200);
-  const type = page.getByLabel('Effect type', {exact:true});
-  async function add(value) {
-    if (!await type.isVisible()) await page.getByLabel('Selected effect').selectOption('');
-    await type.selectOption(value);
+  const type = page.getByRole('combobox', { name: 'Effect type', exact: true });
+  async function add(name) {
+    if (!await type.isVisible()) await chooseOption(page, 'Selected effect', 'None');
+    await chooseOption(page, 'Effect type', name);
     await button('Add effect').click();
   }
-  await add('spotlight');
+  await type.press('ArrowDown');
+  const menu = page.getByRole('listbox', { name: 'Effect type' });
+  await type.press('ArrowDown');
+  const blur = menu.getByRole('option', { name: 'Region blur', exact: true });
+  await expect(blur).toHaveAttribute('data-active', 'true');
+  const demo = blur.locator('.option-preview-canvas');
+  await expect(demo).toBeVisible();
+  const firstFrame = await demo.evaluate(canvas => canvas.toDataURL());
+  await expect.poll(() => demo.evaluate(canvas => canvas.toDataURL())).not.toBe(firstFrame);
+  await type.press('Escape');
+  await expect(menu).toBeHidden();
+
+  await add('Spotlight');
   await slider('Outside dimming').fill('1');
   await slider('Edge softness').fill('0');
   await expect.poll(() => pixel(900, 200)).toEqual([0, 0, 0]);
@@ -1117,17 +1293,17 @@ test('edit anchored Film effects, trim their track, and export the same layers',
   await slider('Playhead').fill('0');
   await expect.poll(() => pixel(900, 200)).toEqual(original);
 
-  await add('tint');
+  await add('Background tint');
   await page.getByLabel('Color', {exact:true}).fill('#ff00ff');
   await slider('Effect strength').fill('1');
   await expect.poll(() => pixel(1, 1)).toEqual([255, 0, 255]);
   await expect.poll(() => pixel(900, 200)).toEqual(original);
-  await add('callout');
+  await add('Callout');
   await page.getByRole('textbox', {name:'Label',exact:true}).fill('Choose a title');
-  await add('backgroundBlur');
-  await add('vignette');
+  await add('Background blur');
+  await add('Background vignette');
   await slider('Effect strength').fill('0');
-  await add('blur');
+  await add('Region blur');
   await expect.poll(async () => (await state()).cuts.tutorial.shots[0].effects?.length).toBe(6);
   await page.reload();
   await expect(button('Spotlight on beat 1')).toBeVisible();
@@ -1167,7 +1343,7 @@ test('import video beats and stack timed video lanes with a dissolve in Film and
     await button('Add video').click();
     const dialog = page.getByRole('dialog', { name: 'Add video' });
     await dialog.getByLabel('Video file').setInputFiles(file);
-    await dialog.getByLabel('Placement').selectOption(placement);
+    await chooseOption(dialog, 'Placement', placement);
     await dialog.getByRole('button', { name: 'Insert video' }).click();
     await expect(dialog).toBeHidden();
   }
@@ -1176,19 +1352,19 @@ test('import video beats and stack timed video lanes with a dissolve in Film and
     await field.fill(String(value));
     await field.press('Enter');
   }
-  await importClip('red', 'after');
+  await importClip('red', 'Picture · after selected beat');
   await expect(button('Jump to beat 2')).toContainText('red.mp4');
   await expect(scrub).toHaveAttribute('max', '3');
   await scrub.fill('1.25');
   await expect.poll(async () => (await sample())[0]).toBeGreaterThan(240);
   await scrub.fill('1');
-  await importClip('blue', '1');
+  await importClip('blue', 'New video lane · at playhead');
   await setSeconds('Fade in (s)', .5);
   await scrub.fill('1.25');
   await expect.poll(async () => { const [r, g, b] = await sample(); return r > 110 && r < 145 && g < 12 && b > 110 && b < 145; }).toBe(true);
   await scrub.fill('1.75');
   await expect.poll(async () => (await sample())[2]).toBeGreaterThan(240);
-  await importClip('yellow', '2');
+  await importClip('yellow', 'New video lane · at playhead');
   await scrub.fill('1.8');
   await expect.poll(async () => (await sample())[1]).toBeGreaterThan(240);
   await setSeconds('Timeline start (s)', 3);
@@ -1271,7 +1447,7 @@ test('shader title frames in Film match 1080p and 4K exports of a title-only seq
       await new Promise(resolve => { acknowledgeSave = resolve; });
       await route.fulfill({ response });
     }, { times: 1 });
-    await page.getByLabel('Export resolution').selectOption(String(height));
+    await chooseOption(page, 'Export resolution', height * 16 / 9 + ' × ' + height);
     await expect.poll(() => canvas.evaluate(c => c.height)).toBe(height);
     const empty = await filmPixels(0);
     const frames = [2, 3, 8, 12];
@@ -1321,7 +1497,7 @@ test('edit and trim text on the timeline, position it in Film, and render over a
   await button('Add video').click();
   const dialog = page.getByRole('dialog', { name: 'Add video' });
   await dialog.getByLabel('Video file').setInputFiles(videoFile);
-  await dialog.getByLabel('Placement').selectOption('1');
+  await chooseOption(dialog, 'Placement', 'New video lane · at playhead');
   await dialog.getByRole('button', { name: 'Insert video' }).click();
   await expect(dialog).toBeHidden();
 
@@ -1333,7 +1509,7 @@ test('edit and trim text on the timeline, position it in Film, and render over a
   const edge = page.getByRole('button', {name:/^Trim title end: Spring/});
   await edge.press('ArrowLeft');
   await expect.poll(async () => (await title()).durationFrames).toBe(original.durationFrames - 1);
-  await button('Undo timeline edit').click();
+  await button('Undo edit').click();
   await expect.poll(async () => (await title()).durationFrames).toBe(original.durationFrames);
   await page.getByRole('button', {name:/^Select title: Spring/}).press('ArrowRight');
   await expect.poll(async () => (await title()).startFrame).toBe(original.startFrame + 1);
@@ -1395,7 +1571,12 @@ test('Radiant gallery renders repeatable film backgrounds and title fills throug
   await button('Add title').click();
   await expect(button('Background shader')).toHaveCount(0);
   await button('Shaders').click();
-  await page.getByRole('dialog', {name:'Title style gallery'}).getByRole('button', {name:'Liquid Gold', exact:true}).click();
+  const titleGallery = page.getByRole('dialog', {name:'Title style gallery'});
+  const plain = titleGallery.getByRole('button', {name:'Plain', exact:true});
+  await titleGallery.getByRole('searchbox').press('Tab');
+  await expect(plain).toBeFocused();
+  await expect(plain.locator('.option-preview-canvas')).toBeVisible();
+  await titleGallery.getByRole('button', {name:'Liquid Gold', exact:true}).click();
   await button('Appearance').click();
   await expect(button('Title style')).toBeHidden();
   await button('Appearance').click();
@@ -1407,7 +1588,15 @@ test('Radiant gallery renders repeatable film backgrounds and title fills throug
   const tile = gallery.getByRole('button', {name:'Liquid Gold', exact:true});
   assert.ok(await tile.evaluate(el => el.lastElementChild.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom),
     'Each thumbnail and its name fit inside the tile.');
-  await gallery.getByRole('searchbox').fill('Flow Field');
+  await tile.hover();
+  const demo = tile.locator('.option-preview-canvas');
+  await expect(demo).toBeVisible();
+  const firstDemo = await demo.evaluate(canvas => canvas.toDataURL());
+  await expect.poll(() => demo.evaluate(canvas => canvas.toDataURL())).not.toBe(firstDemo);
+  const search = gallery.getByRole('searchbox');
+  await search.hover();
+  await expect(demo).toHaveCount(0);
+  await search.fill('Flow Field');
   await gallery.getByRole('button', {name:'Flow Field with Particle Trails'}).click();
   const slider = page.getByRole('slider', {name:'Playhead'});
   const canvas = page.getByRole('img', {name:'Tutorial preview'});

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React, { useRef, useState } from 'react';
+import { Type } from 'lucide-react';
 import { VIDEO_FPS } from './video-clips.mjs';
 
 export const titleLanes = titles => [...new Set([0, ...titles.map(title => title.lane)])].sort((a, b) => b - a);
@@ -75,7 +76,7 @@ function TitleClip({ title, titles, scale, selected, select, edit, busy }) {
 
 export function TitleTracks({ titles, scale, position, selected, select, edit, busy }) {
   return titleLanes(titles).map(lane => <React.Fragment key={lane}>
-    <span className="timeline-label">{lane ? 'Titles ' + (lane + 1) : 'Titles'}</span>
+    <span className="timeline-label"><Type size={13} aria-hidden="true" />{lane ? 'Titles ' + (lane + 1) : 'Titles'}</span>
     <div className="title-track" style={{ '--playhead': position + '%' }}>
       {titles.filter(title => title.lane === lane).map(title => <TitleClip key={title.id} title={title}
         titles={titles} scale={scale} selected={selected === title.id} select={select} edit={edit} busy={busy} />)}

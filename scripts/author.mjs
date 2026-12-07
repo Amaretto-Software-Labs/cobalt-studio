@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, stat } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'vite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +25,7 @@ const { values } = parseArgs({ options: {
 } });
 const dir = path.resolve(values.project);
 const file = path.join(dir, 'project.json');
+const draftScope = createHash('sha256').update(dir).digest('hex');
 const port = Number(values.port);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Port must be an integer from 0 to 65535.');
 // The studio owns this project until its process exits. Other studio windows can use the same server.
@@ -287,6 +288,7 @@ async function middleware(req, res, next) {
   if (url.pathname === '/api/project' && req.method === 'GET') {
     // A window reopened during a chat recording should load the resulting timeline.
     if (chatUpdate) await Promise.allSettled([chatUpdate]);
+    res.setHeader('X-Studio-Draft-Scope', draftScope);
     return json(res, 200, project);
   }
   if (url.pathname === '/api/scripts' && req.method === 'GET') {

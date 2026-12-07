@@ -76,7 +76,7 @@ export function Inspector({ effect, effectTime, selectEffect, editEffect, shot, 
             </InspectorSection>
           </>
         )}
-        {shot && <EffectInspector shot={shot} beat={beat} capture={capture} cut={cut} time={effectTime}
+        {shot && <EffectInspector shot={shot} beat={beat} capture={capture} cut={cut} time={effectTime} disabled={disabled}
           effect={effect} select={selectEffect} change={editEffect} />}
         {!effect && shot && <SubtitleFields cut={cut} shot={shot} updateCut={updateSubtitleCut} updateShot={updateSubtitleShot} />}
       </fieldset>

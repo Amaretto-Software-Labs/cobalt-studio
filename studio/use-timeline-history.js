@@ -1,61 +1,79 @@
 // SPDX-License-Identifier: MIT
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { captureForCut } from './composition.mjs';
 
 import { filmDuration, placeVideo, trimVideo, videoPlacement, VIDEO_FPS } from './video-clips.mjs';
 
-function applyEdit(cut, edit, forward) {
-  const target = forward ? edit.after : edit.before;
-  const previous = forward ? edit.before : edit.after;
-  if (edit.type === 'video') return placeVideo(cut, previous, target);
+function applyTimelineEdit(cut, edit) {
+  const { after, before } = edit;
+  if (edit.type === 'video') return placeVideo(cut, before, after);
   if (edit.type === 'title') {
-    const titles = (cut.titles ?? []).filter(title => title.id !== previous?.id);
-    if (target) titles.splice(edit.index, 0, target);
+    const titles = (cut.titles ?? []).filter(title => title.id !== before?.id);
+    if (after) titles.splice(edit.index, 0, after);
     return { ...cut, titles };
-  }
-  if (edit.type === 'text') {
-    const next = { ...cut, ...target.settings };
-    if (target.shots) next.shots = cut.shots.map(shot => ({ ...shot, ...target.shots[shot.beatId] }));
-    return next;
   }
   const shots = [...cut.shots];
   const index = shots.findIndex(shot => shot.beatId === edit.beatId);
   if (edit.type === 'effect') {
     const shot = { ...shots[index] };
-    const effects = (shot.effects ?? []).filter(e => e.id !== (edit.before ?? edit.after).id);
-    if (target) effects.splice(edit.index, 0, target);
+    const effects = (shot.effects ?? []).filter(effect => effect.id !== (before ?? after).id);
+    if (after) effects.splice(edit.index, 0, after);
     if (effects.length) shot.effects = effects;
     else delete shot.effects;
     shots[index] = shot;
   } else if (edit.type === 'move') {
     const [shot] = shots.splice(index, 1);
-    shots.splice(target, 0, shot);
+    shots.splice(after, 0, shot);
   } else {
-    const shot = { ...shots[index], durationSeconds: target.duration };
-    if (target.duration === undefined) delete shot.durationSeconds;
-    // Restore a transition shortened by the trim, preserving subsequent inspector edits.
-    if (previous.transition !== target.transition && shot.transitionSeconds === previous.transition) {
-      shot.transitionSeconds = target.transition;
-    }
-    const limit = target.duration ?? target.length;
-    if (shot.transitionSeconds > limit) shot.transitionSeconds = limit;
-    shots[index] = shot;
+    shots[index] = { ...shots[index], durationSeconds: after.duration, transitionSeconds: after.transition };
   }
   return { ...cut, shots };
 }
 
+const emptyHistory = { entries: [], position: 0 };
+const equal = (before, after) => JSON.stringify(before) === JSON.stringify(after);
+const textField = 'textarea, input:not([type]), input[type="text"]';
+const continuousField = textField + ', input[type="color"]';
+
+function append(history, entry) {
+  const { entries, position } = history;
+  const previous = entries[position - 1];
+  if (entry.group && previous?.group === entry.group && position === entries.length) {
+    return equal(previous.before, entry.after)
+      ? { entries: entries.slice(0, -1), position: position - 1 }
+      : { entries: [...entries.slice(0, -1), { ...entry, before: previous.before }], position };
+  }
+  return { entries: [...entries.slice(0, position), entry], position: position + 1 };
+}
+
 export function useTimelineHistory({ cut, updateCut, capture, playback, busy, scope, selectEffectId, selectVideoId, selectTitleId }) {
-  const [cuts, setCuts] = useState({});
-  useLayoutEffect(() => setCuts({}), [scope]);
-  const history = cuts[cut?.id] ?? { entries: [], position: 0 };
+  const histories = useRef({ scope, cuts: {} });
+  const [, refresh] = useState(0);
+  const latestCut = useRef(cut);
+  const inputGroup = useRef(null);
+  const focused = useRef(null);
+  const range = useRef(null);
+  useLayoutEffect(() => {
+    latestCut.current = cut;
+    if (histories.current.scope !== scope) {
+      histories.current = { scope, cuts: {} };
+      focused.current = null;
+      range.current = null;
+    }
+  }, [scope, cut]);
+  const history = histories.current.scope === scope ? histories.current.cuts[cut?.id] ?? emptyHistory : emptyHistory;
   const canUndo = !busy && history.position > 0;
   const canRedo = !busy && history.position < history.entries.length;
 
-  function apply(edit, forward, nextHistory) {
-    const next = applyEdit(cut, edit, forward);
+  function setHistory(id, next) {
+    histories.current.cuts[id] = next;
+    refresh(count => count + 1);
+  }
+
+  function apply(next, edit, forward) {
+    const cut = latestCut.current;
     const presentation = captureForCut(capture, next);
     const beat = presentation?.timeline.find(item => item.id === edit.beatId);
-    const oldBeat = captureForCut(capture, cut)?.timeline.find(item => item.id === edit.beatId);
     playback.pause();
     if (edit.type === 'video') {
       const item = forward ? edit.after : edit.before;
@@ -74,20 +92,47 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
       selectTitleId(null);
       const effect = forward ? edit.after : edit.before;
       selectEffectId(effect?.id);
-      if (effect) {
+      if (effect && beat) {
         const length = beat.end - beat.start;
         if (playback.time < beat.start + effect.from * length || playback.time >= beat.start + effect.to * length) {
           playback.seek(beat.start + (effect.from + effect.to) / 2 * length);
         }
       }
-    } else if (edit.type === 'move' || edit.type === 'resize') {
-      playback.seek(beat.start + Math.max(0, Math.min(playback.time - oldBeat.start, (beat.end - beat.start) / 2)));
+    } else if ((edit.type === 'move' || edit.type === 'resize') && beat) {
+      const oldBeat = captureForCut(capture, cut)?.timeline.find(item => item.id === edit.beatId);
+      playback.seek(beat.start + Math.max(0, Math.min(playback.time - (oldBeat?.start ?? beat.start), (beat.end - beat.start) / 2)));
+    } else if (edit.type === 'shot' && beat && (playback.time < beat.start || playback.time >= beat.end)) {
+      playback.seek((beat.start + beat.end) / 2);
     }
+    latestCut.current = next;
     updateCut(next);
-    setCuts(current => ({ ...current, [cut.id]: nextHistory }));
+  }
+
+  // Store the cut as edited, including fields the server returns on the next save.
+  function record(next, edit, group = inputGroup.current) {
+    const before = latestCut.current;
+    if (busy || !before || next.id !== before.id || equal(before, next)) return;
+    apply(next, edit, true);
+    setHistory(next.id, append(histories.current.cuts[next.id] ?? emptyHistory, { before, after: next, edit, group }));
+  }
+
+  function editCut(next) {
+    record(next, { type: 'cut' });
+  }
+
+  function editShot(beatId, patch, group) {
+    const cut = latestCut.current;
+    if (!cut) return;
+    record({ ...cut, shots: cut.shots.map(shot => shot.beatId === beatId ? { ...shot, ...patch } : shot) },
+      { type: 'shot', beatId }, group);
+  }
+
+  function recordEdit(edit) {
+    record(applyTimelineEdit(latestCut.current, edit), edit);
   }
   function commit({ beat, length, to }) {
     if (busy) return;
+    const cut = latestCut.current;
     const index = cut.shots.findIndex(shot => shot.beatId === beat.id);
     let edit;
     if (length !== undefined) {
@@ -99,82 +144,112 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
         editVideo(previous, { ...previous, video: trimVideo(shot.video, shot.video.inFrame, shot.video.inFrame + Math.round(length * VIDEO_FPS)) });
         return;
       }
-      const before = { duration: shot.durationSeconds, length: currentLength, transition: shot.transitionSeconds };
       const after = { duration: length, transition: shot.transitionSeconds > length ? length : shot.transitionSeconds };
-      edit = { type: 'resize', beatId: beat.id, before, after };
+      edit = { type: 'resize', beatId: beat.id, after };
     } else {
       if (to === index) return;
-      edit = { type: 'move', beatId: beat.id, before: index, after: to };
+      edit = { type: 'move', beatId: beat.id, after: to };
     }
-    apply(edit, true, { entries: [...history.entries.slice(0, history.position), edit], position: history.position + 1 });
+    recordEdit(edit);
   }
   function editVideo(before, after) {
-    if (busy || JSON.stringify(before) === JSON.stringify(after)) return;
+    if (busy || equal(before, after)) return;
     const edit = { type: 'video', beatId: (before ?? after).id, before, after };
-    apply(edit, true, { entries: [...history.entries.slice(0, history.position), edit], position: history.position + 1 });
+    recordEdit(edit);
   }
   function editEffect(beat, before, after) {
-    if (busy || JSON.stringify(before) === JSON.stringify(after)) return;
-    const effects = cut.shots.find(shot => shot.beatId === beat.id).effects ?? [];
+    if (busy || !beat || equal(before, after)) return;
+    const effects = latestCut.current.shots.find(shot => shot.beatId === beat.id)?.effects ?? [];
     const index = before ? effects.findIndex(e => e.id === before.id) : effects.length;
     if (index < 0) return;
     const edit = { type: 'effect', beatId: beat.id, index, before, after };
-    apply(edit, true, { entries: [...history.entries.slice(0, history.position), edit], position: history.position + 1 });
-  }
-  function append(history, edit) {
-    return { entries: [...history.entries.slice(0, history.position), edit], position: history.position + 1 };
+    recordEdit(edit);
   }
   function editTitle(before, after) {
-    if (busy || JSON.stringify(before) === JSON.stringify(after)) return;
-    const titles = cut.titles ?? [];
+    if (busy || equal(before, after)) return;
+    const titles = latestCut.current.titles ?? [];
     const index = before ? titles.findIndex(title => title.id === before.id) : titles.length;
     if (index < 0) return;
     const edit = { type: 'title', before, after, index };
-    apply(edit, true, append(history, edit));
-  }
-  function editText(before, after) {
-    if (busy || JSON.stringify(before) === JSON.stringify(after)) return;
-    const edit = { type: 'text', before, after };
-    apply(edit, true, append(history, edit));
+    recordEdit(edit);
   }
   function recordEditorialEdit({ before, after }) {
-    function fields(cut) {
-      return {
-        settings: { backgroundShader: cut.backgroundShader, titles: cut.titles, subtitles: cut.subtitles, captionStyle: cut.captionStyle, pictureStartFrame: cut.pictureStartFrame },
-        shots: Object.fromEntries(cut.shots.map(shot => [shot.beatId, {
-          caption: shot.caption, captionStyle: shot.captionStyle,
-        }])),
-      };
+    if (histories.current.scope !== scope) return;
+    for (const [id, updated] of Object.entries(after)) {
+      if (!before[id] || equal(before[id], updated)) continue;
+      setHistory(id, append(histories.current.cuts[id] ?? emptyHistory, {
+        before: before[id], after: updated, edit: { type: 'cut' },
+      }));
     }
-    setCuts(current => {
-      const next = { ...current };
-      for (const [id, updated] of Object.entries(after)) {
-        if (!before[id]) continue;
-        const previous = fields(before[id]);
-        const target = fields(updated);
-        if (JSON.stringify(previous) === JSON.stringify(target)) continue;
-        next[id] = append(current[id] ?? { entries: [], position: 0 }, { type: 'text', before: previous, after: target });
+  }
+
+  function step(forward) {
+    if (busy || histories.current.scope !== scope) return false;
+    const id = latestCut.current?.id;
+    const current = histories.current.cuts[id] ?? emptyHistory;
+    const entry = current.entries[current.position - (forward ? 0 : 1)];
+    if (!entry) return false;
+    focused.current = null;
+    range.current = null;
+    apply(forward ? entry.after : entry.before, entry.edit, forward);
+    setHistory(id, { ...current, position: current.position + (forward ? 1 : -1) });
+    return true;
+  }
+
+  useLayoutEffect(() => {
+    function startRange(event) {
+      range.current = event.target.matches?.('.inspector input[type="range"]') && event.button === 0
+        ? { target: event.target, pointerId: event.pointerId, group: Symbol() } : null;
+    }
+    function endRange(event) {
+      if (range.current?.pointerId === event.pointerId) range.current = null;
+    }
+    function clearFocus() {
+      focused.current = null;
+    }
+    function groupInput(event) {
+      const field = event.target;
+      if (!field.closest?.('.inspector')) return;
+      if (field.matches(continuousField)) {
+        if (focused.current?.target !== field) focused.current = { target: field, group: Symbol() };
+        inputGroup.current = focused.current.group;
+      } else if (range.current?.target === field) {
+        inputGroup.current = range.current.group;
       }
-      return next;
-    });
-  }
-  function undo() {
-    if (canUndo) apply(history.entries[history.position - 1], false, { ...history, position: history.position - 1 });
-  }
-  function redo() {
-    if (canRedo) apply(history.entries[history.position], true, { ...history, position: history.position + 1 });
-  }
+    }
+    function clearInput() {
+      inputGroup.current = null;
+    }
+    document.addEventListener('pointerdown', startRange, true);
+    document.addEventListener('pointerup', endRange);
+    document.addEventListener('pointercancel', endRange);
+    document.addEventListener('focusout', clearFocus, true);
+    // React handles the input between document capture and window bubbling.
+    document.addEventListener('input', groupInput, true);
+    window.addEventListener('input', clearInput);
+    return () => {
+      document.removeEventListener('pointerdown', startRange, true);
+      document.removeEventListener('pointerup', endRange);
+      document.removeEventListener('pointercancel', endRange);
+      document.removeEventListener('focusout', clearFocus, true);
+      document.removeEventListener('input', groupInput, true);
+      window.removeEventListener('input', clearInput);
+    };
+  }, []);
+
   useLayoutEffect(() => {
     function keyboard(event) {
       if (event.defaultPrevented || event.isComposing || event.altKey || !(event.metaKey || event.ctrlKey) ||
-          event.key.toLowerCase() !== 'z' || event.target.closest?.('dialog, textarea, select, [contenteditable], input:not([type="range"])')) return;
-      if (event.shiftKey ? !canRedo : !canUndo) return;
-      event.preventDefault();
-      if (event.shiftKey) redo();
-      else undo();
+          event.target.closest?.('dialog, [contenteditable]')) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'z' && (key !== 'y' || !event.ctrlKey || event.shiftKey)) return;
+      const field = event.target.closest?.('textarea, select, input:not([type="range"])');
+      if (field && !(field.matches(textField) && field.closest('.inspector'))) return;
+      if (step(key === 'y' || event.shiftKey) || field) event.preventDefault();
     }
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
   });
-  return { commit, editEffect, editVideo, editTitle, editText, recordEditorialEdit, undo, redo, canUndo, canRedo };
+  return { commit, editCut, editShot, editEffect, editVideo, editTitle, recordEditorialEdit,
+    undo: () => { step(false); }, redo: () => { step(true); }, canUndo, canRedo };
 }

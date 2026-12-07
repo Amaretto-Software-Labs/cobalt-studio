@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React from 'react';
+import { SelectMenu } from './select-menu.jsx';
 import { VIDEO_FPS } from './video-clips.mjs';
 import { Captions, Type } from 'lucide-react';
 import { InspectorSection } from './inspector-section.jsx';
@@ -48,13 +49,11 @@ export function TitleInspector({ title, edit, disabled }) {
         <label>Title text
           <textarea aria-label="Title text" rows="3" maxLength="300" value={title.text} onChange={event => change({ text: event.target.value })} />
         </label>
-        <label>Alignment
-          <select value={title.align} onChange={event => change({ align: event.target.value })}>
-            <option value="left">Left</option>
-            <option value="center">Center</option>
-            <option value="right">Right</option>
-          </select>
-        </label>
+        <div className="select-field">Alignment
+          <SelectMenu label="Alignment" value={title.align} disabled={disabled}
+            options={[{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }]}
+            onChange={align => change({ align })} />
+        </div>
       </InspectorSection>
       <InspectorSection title="Appearance">
         <TextStyleFields label="Title style" value={title.style} change={style => change({ style })} />

@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: MIT
 import React, { useRef, useState } from 'react';
+import { SelectMenu } from './select-menu.jsx';
 import { Clapperboard, Palette, Settings2, Maximize, Pause, Play, SkipBack, SkipForward, VolumeX } from 'lucide-react';
 import { timecode } from './project.js';
 import { HEIGHT, OUTPUT_HEIGHTS, outputSize } from './composition.mjs';
 import { clamp, ResizeDivider, useElementSize } from './resize-divider.jsx';
-import { PanelToggle } from './workbench.jsx';
 import { EffectOverlay } from './effect-overlay.jsx';
 import { TitleOverlay } from './title-overlay.jsx';
 import { visibleTitles } from './text-layers.mjs';
 import { Stage } from './stage.jsx';
 import { defaultView } from './stage-navigation.mjs';
 
-export function Preview({ openCutSettings, openShaders, effect, editEffect, previewEffect, layout, playback, capture, cut, shot, updateShot, updateCut, busy, title, editTitle, previewTitle }) {
+export function Preview({ openCutSettings, openShaders, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, updateCut, busy, title, editTitle, previewTitle }) {
   const screen = useRef(null);
   const filmSize = outputSize(cut);
   const [panes, { width }] = useElementSize();
@@ -37,7 +37,6 @@ export function Preview({ openCutSettings, openShaders, effect, editEffect, prev
     <section ref={screen} className="viewer" aria-label="Video preview">
       <div className="viewer-bar">
         <div className="viewer-heading">
-          {!layout.panels.beats.open && <PanelToggle id="beats" layout={layout} />}
           <h2><i className="indicator" /> Program</h2>
           <button type="button" className="shader-shortcut" disabled={busy} aria-haspopup="dialog" onClick={openShaders}><Palette size={14} /> Shaders</button>
           <button type="button" className="icon-button" title="Cut settings" aria-label="Cut settings" onClick={openCutSettings}><Settings2 size={15} /></button>
@@ -49,11 +48,9 @@ export function Preview({ openCutSettings, openShaders, effect, editEffect, prev
           ))}
         </div>
         <div className="viewer-settings">
-          <select className="mono viewer-format" aria-label="Export resolution" title="Export resolution" disabled={busy || !capture}
-            value={cut.outputHeight ?? HEIGHT} onChange={event => updateCut({ ...cut, outputHeight: Number(event.target.value) })}>
-            {OUTPUT_HEIGHTS.map(height => <option key={height} value={height}>{height * 16 / 9} × {height}</option>)}
-          </select>
-          {!layout.panels.inspector.open && <PanelToggle id="inspector" layout={layout} />}
+          <SelectMenu className="mono viewer-format" label="Export resolution" disabled={busy || !capture}
+            value={cut.outputHeight ?? HEIGHT} options={OUTPUT_HEIGHTS.map(height => ({ value: height, label: height * 16 / 9 + ' × ' + height }))}
+            onChange={outputHeight => updateCut({ ...cut, outputHeight })} />
         </div>
       </div>
       <div className={'preview-deck' + (view === 'split' ? ' split-view' : '')}>

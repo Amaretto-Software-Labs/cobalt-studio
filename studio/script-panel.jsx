@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React from 'react';
+import { ListVideo, MessagesSquare } from 'lucide-react';
 import { ScriptChat } from './script-agent.jsx';
 
 const tabs = ['Chat', 'Beats'];
@@ -18,7 +19,7 @@ export function ScriptPanel({ layout, beats, count, ...chat }) {
     <div role="tablist" aria-label="Script workspace" className="panel-title script-tabs">
       {tabs.map((tab, index) => <button key={tab} type="button" role="tab" id={'tab-' + tab}
         aria-controls={'pane-' + tab} aria-selected={selected === tab} tabIndex={selected === tab ? 0 : -1}
-        onClick={() => select(tab)} onKeyDown={event => navigate(event, index)}>{tab}
+        onClick={() => select(tab)} onKeyDown={event => navigate(event, index)}>{tab === 'Chat' ? <MessagesSquare size={14} aria-hidden="true" /> : <ListVideo size={14} aria-hidden="true" />}{tab}
         {tab === 'Beats' && <span className="tab-count mono" aria-hidden="true">{count}</span>}
       </button>)}
     </div>

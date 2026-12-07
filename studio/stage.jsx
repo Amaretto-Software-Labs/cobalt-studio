@@ -20,7 +20,7 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
   const { project, pointOnPlane } = projection(view);
   const scale = Math.min(size.width / WIDTH, size.height / HEIGHT);
   const handles = cameraHandles(project, pointOnPlane, geometry.camera, scale);
-  const { events, grab } = useStageGestures({ surface, overlay, view, setView, shot, updateShot, busy, pause, cutId: cut?.id });
+  const { events, grab } = useStageGestures({ surface, overlay, view, setView, shot, updateShot, busy, pause, scope: (capture?.id ?? '') + '/' + cut.id });
 
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {

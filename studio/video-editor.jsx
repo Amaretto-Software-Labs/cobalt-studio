@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React, { useEffect, useRef, useState } from 'react';
+import { SelectMenu } from './select-menu.jsx';
 import { InspectorSection } from './inspector-section.jsx';
 import { Film, Trash2 } from 'lucide-react';
 import { clipFrames, fitsLane, trimVideo, VIDEO_FPS } from './video-clips.mjs';
@@ -38,11 +39,14 @@ export function VideoImport({ cut, beatIndex, time, close, insert }) {
     <form onSubmit={submit}><h2>Add video</h2>
       <label>Video file<input type="file" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" disabled={loading}
         onChange={e => setFile(e.target.files[0])} /></label>
-      <label>Placement<select value={place} disabled={loading} onChange={e => { setPlace(e.target.value); setError(''); }}>
-        <option value="after">Picture · after selected beat</option><option value="before">Picture · before selected beat</option>
-        {(cut.videoLanes ?? []).map((_, i) => <option key={i} value={i + 1}>Video {i + 1} · at playhead</option>)}
-        <option value={(cut.videoLanes?.length ?? 0) + 1}>New video lane · at playhead</option>
-      </select></label>
+      <div className="select-field">Placement
+        <SelectMenu label="Placement" value={place} disabled={loading} options={[
+          { value: 'after', label: 'Picture · after selected beat' },
+          { value: 'before', label: 'Picture · before selected beat' },
+          ...(cut.videoLanes ?? []).map((_, i) => ({ value: i + 1, label: 'Video ' + (i + 1) + ' · at playhead' })),
+          { value: (cut.videoLanes?.length ?? 0) + 1, label: 'New video lane · at playhead' },
+        ]} onChange={value => { setPlace(value); setError(''); }} />
+      </div>
       <p className="timing-note">Studio imports the picture at 24 fps. Film playback and MP4 export are silent.</p>
       {error && <p role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button" onClick={close}>Cancel</button>
@@ -82,11 +86,15 @@ export function VideoInspector({ item, cut, beatIndex, time, edit, busy }) {
   return <aside className="inspector"><div className="panel-title"><h2><Film size={15} />Video clip</h2></div>
     <fieldset className="inspector-fields" disabled={busy}><InspectorSection title="Placement">
       <strong>{video.name}</strong>
-      <label className="clip-field">Lane<select value={item.lane} onChange={e => {
-        const lane = Number(e.target.value);
-        change(lane ? { lane, startFrame: item.startFrame ?? Math.round(time * VIDEO_FPS) } : { lane, index: Math.max(0, beatIndex) });
-      }}><option value={0}>Picture</option>{Array.from({ length: (cut.videoLanes?.length ?? 0) + 1 }, (_, i) =>
-        <option key={i} value={i + 1}>{i === (cut.videoLanes?.length ?? 0) ? 'New video lane' : 'Video ' + (i + 1)}</option>)}</select></label>
+      <div className="clip-field">Lane
+        <SelectMenu label="Lane" value={item.lane} disabled={busy} options={[
+          { value: 0, label: 'Picture' },
+          ...(cut.videoLanes ?? []).map((_, i) => ({ value: i + 1, label: 'Video ' + (i + 1) })),
+          { value: (cut.videoLanes?.length ?? 0) + 1, label: 'New video lane' },
+        ]} onChange={lane => change(lane
+          ? { lane, startFrame: item.startFrame ?? Math.round(time * VIDEO_FPS) }
+          : { lane, index: Math.max(0, beatIndex) })} />
+      </div>
       {item.lane > 0 && <Seconds label="Timeline start (s)" frames={item.startFrame} min={0} max={Number.MAX_SAFE_INTEGER}
         change={startFrame => change({ startFrame })} />}
     </InspectorSection><InspectorSection title="Trim">

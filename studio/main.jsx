@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Circle, FolderOpen, Download, Film, LoaderCircle, Save } from 'lucide-react';
+import { Circle, FolderOpen, Download, Film, LoaderCircle, RotateCw, Save } from 'lucide-react';
 import { sameRecording, withCutEditorial } from './script-editorial.mjs';
+import { useConfirmation } from './confirmation-dialog.jsx';
 import { ScriptDialog } from './script-dialog.jsx';
 import { ScriptPanel } from './script-panel.jsx';
 import { captureForCut } from './composition.mjs';
@@ -55,6 +56,7 @@ function Header({ children, busy, record, edit, save, saving, canSave, exportCut
 }
 
 function App() {
+  const [confirm, confirmation] = useConfirmation();
   const state = useProject();
   const layout = usePanelLayout();
   const [selected, setSelected] = useState('tutorial');
@@ -92,20 +94,9 @@ function App() {
         setEffectId(null);
       }
     } });
-  const mutating = busy && status.action !== 'project';
   const dirty = Boolean(drafts[selected]);
   const hasDrafts = Object.keys(drafts).length > 0;
   const unsaved = hasDrafts || state.scriptDirty;
-
-  useEffect(() => {
-    if (!unsaved && !mutating) return;
-    function protectChanges(event) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-    window.addEventListener('beforeunload', protectChanges);
-    return () => window.removeEventListener('beforeunload', protectChanges);
-  }, [unsaved, mutating]);
 
   useEffect(() => {
     function keyboard(event) {
@@ -140,9 +131,9 @@ function App() {
   const selectedClip = selectedVideo?.lane > 0 ? selectedVideo : (currentBeat?.video ? videoPlacement(cut, currentBeat.id) : null);
   const beatIndex = currentBeat ? timeline.indexOf(currentBeat) : -1;
   const shot = !currentBeat?.video && cut.shots.find(item => item.beatId === currentBeat?.id);
-  function updateShot(patch) {
+  function updateShot(patch, group) {
     if (editingLocked || !shot) return;
-    state.updateCut({ ...cut, shots: cut.shots.map(item => item === shot ? { ...item, ...patch } : item) });
+    history.editShot(shot.beatId, patch, group);
   }
 
   function openInspector() {
@@ -158,7 +149,7 @@ function App() {
     openInspector();
   }
   function changeBackgroundShader(backgroundShader) {
-    history.editText({ settings: { backgroundShader: cut.backgroundShader } }, { settings: { backgroundShader } });
+    history.editCut({ ...cut, backgroundShader });
   }
   const galleryStyle = title?.style ?? captionShot?.captionStyle ?? cut.captionStyle ?? defaultTextStyle();
   function chooseShader(preset) {
@@ -198,18 +189,13 @@ function App() {
     playback.pause();
     if (beat && (playback.time < beat.start || playback.time >= beat.end)) playback.seek((beat.start + beat.end) / 2);
   }
-  function updateSubtitleCut(next) {
-    const { subtitles, captionStyle } = cut;
-    history.editText({ settings: { subtitles, captionStyle } },
-      { settings: { subtitles: next.subtitles, captionStyle: next.captionStyle } });
-  }
+  const updateSubtitleCut = history.editCut;
   function updateSubtitleShot(shot, patch) {
     if (!shot) return;
-    const before = Object.fromEntries(Object.keys(patch).map(key => [key, shot[key]]));
-    history.editText({ shots: { [shot.beatId]: before } }, { shots: { [shot.beatId]: patch } });
+    history.editShot(shot.beatId, patch);
   }
   function changePictureStart(pictureStartFrame) {
-    history.editText({ settings: { pictureStartFrame: cut.pictureStartFrame } }, { settings: { pictureStartFrame } });
+    history.editCut({ ...cut, pictureStartFrame });
   }
 
   function selectClip(clip) {
@@ -255,10 +241,14 @@ function App() {
       if (!await state.save()) return false;
       return state.record(storyboard, { reuseCapture: true, onEditorialEdit: history.recordEditorialEdit });
     }
-    const warning = hasDrafts
-      ? 'Record a new take? This replaces the active capture and discards unsaved cut edits.'
-      : 'Record a new take? This replaces the active capture and resets both cuts.';
-    if (editedCapture && !window.confirm(warning)) return false;
+    if (editedCapture && !await confirm({
+      title: 'Record a new take?',
+      message: hasDrafts
+        ? 'This replaces the active capture and discards unsaved cut edits.'
+        : 'This replaces the active capture and resets both cuts.',
+      confirmLabel: 'Record new take',
+      icon: Circle,
+    })) return false;
     playback.pause();
     return state.record(storyboard);
   }
@@ -271,13 +261,19 @@ function App() {
     }
   }
 
-  function reloadProject() {
-    if (unsaved && !window.confirm('Reload the project and discard your unsaved edits?')) return;
+  async function reloadProject() {
+    if (unsaved && !await confirm({
+      title: 'Reload the project?',
+      message: 'Your unsaved edits will be discarded.',
+      confirmLabel: 'Reload project',
+      icon: RotateCw,
+    })) return;
     void state.reload();
   }
 
   return (
     <div className="studio">
+      {confirmation}
       <Header busy={busy} capture={editedCapture} dirty={unsaved} canSave={unsaved} saving={status.action === 'save'}
         edit={() => { playback.pause(); setScriptOpen(true); }} record={recordDraft} save={() => state.save()}
         exportCut={() => { playback.pause(); void state.exportCut(cut); }}
@@ -312,18 +308,18 @@ function App() {
           }}
           beats={<BeatList timeline={timeline} currentBeat={currentBeat} select={selectBeat} storyboard={project.storyboard} />} />}
         inspector={(cutSettings || (!shot && !title && !captionSelection && !selectedClip)) ? <CutInspector
-          cut={cut} capture={capture} updateCut={state.updateCut} changeBackgroundShader={changeBackgroundShader} updateSubtitleCut={updateSubtitleCut}
+          cut={cut} capture={capture} updateCut={history.editCut} changeBackgroundShader={changeBackgroundShader} updateSubtitleCut={updateSubtitleCut}
           changePictureStart={changePictureStart} disabled={editingLocked} /> : title ? <TitleInspector title={title} edit={history.editTitle} disabled={editingLocked} /> :
           captionSelection ? <SubtitleInspector cut={cut} shot={captionShot} updateCut={updateSubtitleCut}
             updateShot={patch => updateSubtitleShot(captionShot, patch)} disabled={editingLocked} /> :
           selectedClip ? <VideoInspector key={selectedClip.id} item={selectedClip} cut={cut} beatIndex={beatIndex} time={playback.time}
           edit={history.editVideo} busy={editingLocked} /> : <Inspector updateSubtitleCut={updateSubtitleCut}
-            updateSubtitleShot={patch => patch.caption !== undefined ? updateShot(patch) : updateSubtitleShot(shot, patch)} effect={effect} effectTime={playback.time} selectEffect={item => selectEffect(currentBeat, item)} editEffect={editEffect} shot={shot} updateShot={updateShot} beat={currentBeat} cut={cut} capture={editedCapture} disabled={editingLocked} onFocus={playback.pauseAtDisplayedTime} />}>
+            updateSubtitleShot={patch => updateSubtitleShot(shot, patch)} effect={effect} effectTime={playback.time} selectEffect={item => selectEffect(currentBeat, item)} editEffect={editEffect} shot={shot} updateShot={updateShot} beat={currentBeat} cut={cut} capture={editedCapture} disabled={editingLocked} onFocus={playback.pauseAtDisplayedTime} />}>
         <Preview openCutSettings={openCutSettings} openShaders={() => {
           if (!title && !captionSelection) openCutSettings();
           else { playback.pause(); openInspector(); }
           setShaderGallery(true);
-        }} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} layout={layout} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} updateCut={state.updateCut} busy={editingLocked} />
+        }} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} updateCut={history.editCut} busy={editingLocked} />
       </Workbench>
       {shaderGallery && <GalleryDialog label={title ? 'Title style' : captionSelection ? 'Subtitle style' : 'Background shader'}
         background={!title && !captionSelection} selected={title || captionSelection ? galleryStyle.preset : cut.backgroundShader?.preset ?? 'none'}

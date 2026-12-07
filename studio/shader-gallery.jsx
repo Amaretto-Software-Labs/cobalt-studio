@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, X } from 'lucide-react';
 import { radiantLibrary } from './radiant-library.mjs';
+import { LiveOptionPreview } from './option-preview.jsx';
 
 const native = [{ id:'plain', name:'Plain' }, { id:'gradient', name:'Gradient sweep' }, { id:'glow', name:'Soft glow' }];
 const none = { id:'none', name:'No shader' };
@@ -22,6 +23,9 @@ export function GalleryDialog({ label, background = false, selected, choose, dis
   const items = background ? [none, ...library] : [...native, ...library];
   const dialog = useRef(null);
   const [query, setQuery] = useState('');
+  const [hovered, setHovered] = useState(null);
+  const [focused, setFocused] = useState(null);
+  const active = hovered ?? focused;
   useEffect(() => { dialog.current.showModal(); }, []);
   const matches = items.filter(item => (item.name + ' ' + (item.slug ?? '').replaceAll('-', ' ') + ' ' + (item.technique ?? '')).toLowerCase().includes(query.trim().toLowerCase()));
   return <dialog className="shader-dialog" ref={dialog} aria-label={label + ' gallery'} onClose={dismiss}>
@@ -29,8 +33,10 @@ export function GalleryDialog({ label, background = false, selected, choose, dis
     <input type="search" autoFocus aria-label="Search shaders" placeholder="Search shaders…" value={query} onChange={event => setQuery(event.target.value)} />
     <div className="shader-grid">
       {matches.map(item => <button key={item.id} type="button" className="shader-tile" aria-pressed={selected === item.id}
+        onPointerEnter={event => { if (event.pointerType !== 'touch') setHovered(item.id); }}
+        onPointerLeave={() => setHovered(null)} onFocus={() => setFocused(item.id)} onBlur={() => setFocused(null)}
         onClick={() => { choose(item.id); dialog.current.close(); }}>
-        <Swatch item={item} /><span>{item.name}{item.id === selected && <Check size={14} />}</span>
+        <LiveOptionPreview active={active === item.id} background={background} preset={item.id}><Swatch item={item} /></LiveOptionPreview><span>{item.name}{item.id === selected && <Check size={14} />}</span>
       </button>)}
       {!matches.length && <p>No matching shaders.</p>}
     </div>

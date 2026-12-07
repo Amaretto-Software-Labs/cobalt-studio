@@ -79,6 +79,23 @@ function validateCutEditorial(cuts, beatIds) {
   }
 }
 
+async function selectOption(page, target, value) {
+  if (await target.evaluate(element => element.tagName === 'SELECT')) {
+    await target.selectOption(value);
+    return;
+  }
+  await target.click();
+  const selectors = await target.evaluate((element, value) => ({
+    list: element.getAttribute('aria-controls')?.split(/\s+/).filter(Boolean).map(id => '#' + CSS.escape(id)).join(', '),
+    value: '[role="option"][data-value="' + CSS.escape(value) + '"]',
+  }), value);
+  const list = selectors.list ? page.locator(selectors.list) : page.getByRole('listbox');
+  await list.getByRole('option').first().waitFor();
+  const byValue = list.locator(selectors.value);
+  const option = await byValue.count() ? byValue : list.getByRole('option', { name: value, exact: true });
+  await option.click();
+}
+
 export async function playBeat(page, beat, typingDelay = 32, { measureTarget = false, onAction } = {}) {
   const target = beat.action === 'expectText' ? page.getByText(beat.text, { exact: true })
     : page.getByRole(beat.role, { name: beat.name, exact: true });
@@ -92,7 +109,7 @@ export async function playBeat(page, beat, typingDelay = 32, { measureTarget = f
     case 'click': await target.click(); break;
     case 'type': await target.fill(''); await target.pressSequentially(beat.text, { delay: typingDelay }); break;
     case 'press': await target.press(beat.text); break;
-    case 'select': await target.selectOption(beat.text); break;
+    case 'select': await selectOption(page, target, beat.text); break;
     default: await target.waitFor();
   }
   if (beat.contains) await expect(target).toContainText(beat.contains);

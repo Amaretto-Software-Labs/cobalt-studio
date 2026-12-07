@@ -35,7 +35,7 @@ Every beat has an `action`. Place its arguments directly on the beat object.
 | `click` | `role`, `name` | Clicks the named control. |
 | `type` | `role`, `name`, `text` | Clears the input and types the string character by character. |
 | `press` | `role`, `name`, `text` | Sends a Playwright key or chord, such as `"Enter"` or `"Shift+Tab"`, to the control. |
-| `select` | `role`, `name`, `text` | Selects a matching option in a native select. For a custom picker, click its trigger and then the visible option. |
+| `select` | `role`, `name`, `text` | Selects a native option or opens a combobox and chooses a listbox option. Use the option label or its Studio value. For other custom pickers, click the trigger and then the visible option. |
 | `expect` | `role`, `name` | Waits for that named element to become visible. |
 | `expectText` | `text` | Waits for an element whose visible text matches the string exactly. |
 
