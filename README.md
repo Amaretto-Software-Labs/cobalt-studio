@@ -1,8 +1,8 @@
-# Walkthrough Studio
+# Cobalt Studio
 
 Record a web app, frame the moments you want to show, and export a captioned MP4. The editor runs locally. Its sample scripts operate a second copy of Studio, so you can see exactly how each tutorial was made.
 
-[![The Studio editor showing camera placement, Film preview and the recorded timeline](docs/editor.jpg)](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.1.0/first-recording.mp4)
+[![The Studio editor showing camera placement, Film preview and the recorded timeline](docs/editor.jpg)](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.2.0/first-recording.mp4)
 
 ## Run locally
 
@@ -24,9 +24,9 @@ Click **Record demo**. Studio opens a temporary copy of the editor, adds a title
 
 | Watch the finished walkthrough | Reproduce it |
 | --- | --- |
-| [Make your first recording](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.1.0/first-recording.mp4) | [Storyboard](examples/first-recording.json) |
-| [Give a title an animated fill](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.1.0/style-title.mp4) | [Storyboard](examples/style-title.json) |
-| [Trim a title and export an MP4](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.1.0/timeline-title.mp4) | [Storyboard](examples/timeline-title.json) |
+| [Make your first recording](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.2.0/first-recording.mp4) | [Storyboard](examples/first-recording.json) |
+| [Give a title an animated fill](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.2.0/style-title.mp4) | [Storyboard](examples/style-title.json) |
+| [Trim a title and export an MP4](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.2.0/timeline-title.mp4) | [Storyboard](examples/timeline-title.json) |
 
 Choose a sample under **Load / save scripts → Script library → Sample scripts**, then **Load to Timeline**. Tutorial and Showcase are two editable cuts of the same recording. Stage shows camera placement and Film shows the exported composition. Use the picture, video, title and subtitle lanes to edit the cut.
 

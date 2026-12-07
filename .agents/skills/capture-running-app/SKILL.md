@@ -1,6 +1,6 @@
 ---
 name: capture-running-app
-description: Record a walkthrough of an existing local web app in Walkthrough Studio. Use when the app can run locally and the user wants its real interactions captured and exported.
+description: Record a walkthrough of an existing local web app in Cobalt Studio. Use when the app can run locally and the user wants its real interactions captured and exported.
 ---
 
 # Capture a running app

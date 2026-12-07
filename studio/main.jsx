@@ -32,7 +32,7 @@ function Header({ children, busy, record, edit, save, saving, canSave, exportCut
     <header className="header">
       <div className="brand">
         <span className="brand-icon"><Clapperboard size={20} strokeWidth={2.15} /></span>
-        <span className="brand-name">Walkthrough Studio</span>
+        <span className="brand-name">Cobalt Studio</span>
       </div>
       {children}
       <div className="header-actions">

@@ -1,6 +1,6 @@
 ---
 name: create-digital-twin
-description: Build a local, deterministic UI replica for a Walkthrough Studio recording when a product, account, or remote service is unavailable for capture.
+description: Build a local, deterministic UI replica for a Cobalt Studio recording when a product, account, or remote service is unavailable for capture.
 ---
 
 # Create a digital twin for a walkthrough

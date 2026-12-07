@@ -389,4 +389,4 @@ const server = await createServer({
   } }],
 });
 await server.listen();
-console.log('Walkthrough Studio: ' + server.resolvedUrls.local[0].replace(/\/$/, ''));
+console.log('Cobalt Studio: ' + server.resolvedUrls.local[0].replace(/\/$/, ''));

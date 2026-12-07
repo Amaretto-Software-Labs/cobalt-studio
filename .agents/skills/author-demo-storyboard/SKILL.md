@@ -1,6 +1,6 @@
 ---
 name: author-demo-storyboard
-description: Write or revise Walkthrough Studio storyboards, edit timeline titles and beat captions with animated shader fills and backgrounds, verify walkthrough actions, and record takes when requested.
+description: Write or revise Cobalt Studio storyboards, edit timeline titles and beat captions with animated shader fills and backgrounds, verify walkthrough actions, and record takes when requested.
 ---
 
 # Author a Demo Studio storyboard

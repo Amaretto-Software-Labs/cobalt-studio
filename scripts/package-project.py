@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Package an editable Walkthrough Studio project and its active media."""
+"""Package an editable Cobalt Studio project and its active media."""
 import argparse
 import json
 import re
@@ -27,6 +27,7 @@ for directory in ("studio", "scripts", "examples", "licenses", ".agents/skills")
             files[source.relative_to(root)] = source
 for name in ("package-lock.json", "LICENSE"):
     files[Path(name)] = root / name
+files[Path("docs/portable.md")] = root / "docs/portable.md"
 files[Path("README.md")] = root / "docs/portable.md"
 if args.stage:
     if not (args.stage / "index.html").is_file():

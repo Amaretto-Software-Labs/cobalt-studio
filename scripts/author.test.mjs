@@ -111,7 +111,7 @@ async function startAuthor(projectDir, fixtureDir, registerCleanup) {
     child.stderr.on('data', chunk => { output += chunk; });
     child.stdout.on('data', chunk => {
       output += chunk;
-      const match = output.match(/Walkthrough Studio: (http:\/\/127\.0\.0\.1:\d+)/);
+      const match = output.match(/Cobalt Studio: (http:\/\/127\.0\.0\.1:\d+)/);
       if (match) {
         clearTimeout(timeout);
         resolve(match[1]);

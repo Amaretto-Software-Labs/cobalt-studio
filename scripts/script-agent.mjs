@@ -20,7 +20,7 @@ export async function proposeScript({ storyboard, instruction, history = [], cut
   }
   const guide = await readFile(skill, 'utf8');
   const prompt = [
-    'You edit Walkthrough Studio storyboards. Answer questions and edit the current draft. Use prior turns to resolve follow-up requests. The supplied draft is authoritative.',
+    'You edit Cobalt Studio storyboards. Answer questions and edit the current draft. Use prior turns to resolve follow-up requests. The supplied draft is authoritative.',
     'Use the authoring guide as the format reference. Preserve unrelated content, title IDs and beat IDs. For title and subtitle requests where no cut is named, edit only the selected cut. Use that cut’s beatCaptions for caption text and beatCaptionStyles for a single beat’s caption style.',
     'Reply only with a JSON object with summary (your conversational reply) and storyboard (the complete revised v1 object for an edit, or null for a question).',
     'If the change cannot be expressed by the storyboard, return null for storyboard and explain why in summary.',
