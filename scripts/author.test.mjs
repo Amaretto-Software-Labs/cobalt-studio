@@ -943,6 +943,8 @@ test('Chat automatically records revisions and restores the script conversation 
   await button('Close script').click();
   await expect(log).toContainText('Rename this demo');
   await expect(log).toContainText('We changed the title.');
+  // Finish autosaving the import before a second client revises the saved storyboard.
+  await expect.poll(async () => (await getProject()).editorText).toBe(await readFile(file, 'utf8'));
   const stale = await fetch(origin + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ storyboard: copy, edited: false, captureId: revised.capture.id, chatRevision: revised.chatRevision }) });
   assert.equal(stale.status, 409);
