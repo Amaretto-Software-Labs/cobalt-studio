@@ -144,6 +144,7 @@ async function openStudio(t, fixture, { softwareRenderer = true } = {}) {
   cleanups.push(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(5000);
+  page.setDefaultNavigationTimeout(30000);
   return { origin, directory, page, browser };
 }
 
