@@ -543,6 +543,40 @@ async function dragCameraHandle(page, field, pixels = 12) {
   await page.mouse.up();
 }
 
+test('dragging the XY square tracks the pointer across the recording at fixed zoom and tilt', async t => {
+  const { origin, page } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const surface = page.getByRole('group', { name: 'Stage viewport' });
+  const slider = name => page.getByRole('slider', { name, exact: true }).inputValue();
+  const fixed = () => Promise.all(['Zoom', 'Tilt X', 'Tilt Y', 'Focus X', 'Focus Y'].map(slider));
+  const pan = () => Promise.all(['Pan X', 'Pan Y'].map(slider));
+  const original = await fixed();
+  for (const [field, axis] of [['panX', 'X'], ['panY', 'Y'], ['zoom', 'Z']]) {
+    const label = page.locator(`[data-handle="${field}"] text`);
+    await expect(label).toHaveText(axis);
+    await expect(label).toHaveAttribute('fill', `var(--axis-${axis.toLowerCase()})`);
+  }
+  for (const orbit of [false, true]) {
+    if (orbit) await surface.press('ArrowDown');
+    const before = await pan();
+    const grip = page.locator('[data-handle="panXY"]');
+    const center = await grip.evaluate(polygon => {
+      const corners = Array.from(polygon.points, p => p.matrixTransform(polygon.getScreenCTM()));
+      return { x: corners.reduce((sum, p) => sum + p.x / 4, 0), y: corners.reduce((sum, p) => sum + p.y / 4, 0) };
+    });
+    assert.ok(await grip.evaluate((el, p) => document.elementFromPoint(p.x, p.y) === el, center));
+    await page.mouse.move(center.x, center.y);
+    await page.mouse.down();
+    await page.mouse.move(center.x + 14, center.y - 5, { steps: 4 });
+    await page.mouse.up();
+    const after = await pan();
+    assert.notEqual(after[0], before[0]);
+    assert.notEqual(after[1], before[1]);
+    assert.deepEqual(await fixed(), original);
+    assert.ok(await grip.evaluate((el, p) => document.elementFromPoint(p.x + 14, p.y - 5) === el, center));
+  }
+});
+
 test('the blue Z arrow raises and lowers the camera without panning after orbiting', async t => {
   const { origin, page } = await openStudio(t, { duration, timeline });
   await page.goto(origin);

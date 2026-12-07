@@ -25,11 +25,36 @@ test('changing camera height follows projected Z at off-center targets and tilte
     assert.deepEqual(high.slice(0, 2), low.slice(0, 2));
     assert.ok(high[2] > low[2]);
     for (const yaw of [0, -1.2, 1.7]) {
-      const project = projection({ ...defaultView, yaw });
+      const { project } = projection({ ...defaultView, yaw });
       const from = project(low), to = project(high), axis = project([low[0], low[1], low[2] + 1]);
       const dx = to[0] - from[0], dy = to[1] - from[1];
       assert.ok(dy < 0);
       assert.ok(Math.abs(dx * (axis[1] - from[1]) - dy * (axis[0] - from[0])) < 1e-8);
     }
+  }
+});
+
+test('XY dragging unprojects to the camera height at different stage angles and magnifications', () => {
+  for (const [yaw, pitch, zoom] of [[0, 0, 1], [-1, 0.45, 2], [1.4, -0.75, 0.7]]) {
+    const { project, pointOnPlane } = projection({ yaw, pitch, zoom, panX: 97, panY: -41 });
+    for (const world of [[-1.6, 0.3, 1.8], [0.9, -1.7, 1.2]]) {
+      const [x, y] = project(world);
+      const hit = pointOnPlane({ x, y }, world[2]);
+      assert.ok(hit.every((coordinate, i) => Math.abs(coordinate - world[i]) < 1e-8));
+    }
+  }
+});
+
+test('panning translates the rig and the film crop together on the recording plane', () => {
+  const capture = { width: 1440, height: 900 };
+  const cut = { id: 'tutorial' };
+  const shot = { focusX: 0.1, focusY: 0.9, tiltX: 25, tiltY: -30, zoom: 2 };
+  const start = cameraGeometry(capture, cut, shot);
+  const end = cameraGeometry(capture, cut, { ...shot, panX: 0.2, panY: -0.3 });
+  const delta = end.camera.map((coordinate, i) => coordinate - start.camera[i]);
+  assert.ok(delta[0] > 0 && delta[1] > 0);
+  assert.equal(delta[2], 0);
+  for (const [i, corner] of start.frame.entries()) {
+    assert.ok(corner.every((value, axis) => Math.abs(end.frame[i][axis] - value - delta[axis]) < 1e-8));
   }
 });

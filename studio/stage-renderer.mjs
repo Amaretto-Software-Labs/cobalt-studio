@@ -3,8 +3,8 @@ import { cameraFrame } from './composition.mjs';
 
 export const WIDTH = 1000;
 export const HEIGHT = 562;
-const planeWidth = 3.7;
-const planeLength = 2.3;
+export const planeWidth = 3.7;
+export const planeLength = 2.3;
 const screenHeight = 0.045;
 
 const add = (a, b) => a.map((n, i) => n + b[i]);
@@ -25,11 +25,20 @@ export function projection(view) {
   const forward = scale(radial, -1);
   const right = normalize(cross(forward, [0, 0, 1]));
   const up = cross(right, forward);
-  return point => {
+  const cx = 476 + view.panX, cy = 286 + view.panY;
+  const focalLength = 1110 * view.zoom;
+  function project(point) {
     const relative = subtract(point, observer);
-    const perspective = 1110 * view.zoom / dot(relative, forward);
-    return [476 + view.panX + dot(relative, right) * perspective, 286 + view.panY - dot(relative, up) * perspective];
-  };
+    const perspective = focalLength / dot(relative, forward);
+    return [cx + dot(relative, right) * perspective, cy - dot(relative, up) * perspective];
+  }
+  function pointOnPlane({ x, y }, z) {
+    const direction = add(forward, add(scale(right, (x - cx) / focalLength), scale(up, (cy - y) / focalLength)));
+    if (Math.abs(direction[2]) < 1e-6) return null;
+    const distance = (z - observer[2]) / direction[2];
+    return distance > 0 ? add(observer, scale(direction, distance)) : null;
+  }
+  return { project, pointOnPlane };
 }
 
 const screenPoint = (u, v) => [(u - 0.5) * planeWidth, (0.5 - v) * planeLength, screenHeight];

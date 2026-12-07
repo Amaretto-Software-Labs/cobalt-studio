@@ -21,3 +21,6 @@
 .camera-gizmo [data-handle]:hover { filter: brightness(1.45); }
 
 .camera-gizmo line, .camera-gizmo polyline { vector-effect: non-scaling-stroke; }
+
+.camera-gizmo text { pointer-events: none; font-weight: 700; paint-order: stroke; stroke: var(--color-canvas); stroke-width: 2px; }
+.camera-gizmo polygon { fill: var(--axis-z); fill-opacity: .35; stroke: var(--axis-z); vector-effect: non-scaling-stroke; }
