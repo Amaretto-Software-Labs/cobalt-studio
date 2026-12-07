@@ -42,7 +42,7 @@ Click **Record demo**. Studio opens a temporary copy of the editor, adds a title
 | [Give a title an animated fill](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.2.0/style-title.mp4) | [Storyboard](examples/style-title.json) |
 | [Trim a title and export an MP4](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.2.0/timeline-title.mp4) | [Storyboard](examples/timeline-title.json) |
 
-Choose a sample under **Load / save scripts → Script library → Sample scripts**, then **Load to Timeline**. Tutorial and Showcase are two editable cuts of the same recording. Stage shows camera placement and Film shows the exported composition. Use the picture, video, title and subtitle lanes to edit the cut.
+Choose a sample under **Load / save scripts → Script library → Sample scripts**, then **Load to Timeline**. Tutorial and Showcase are two editable cuts of the same recording. Stage shows camera placement and Film shows the exported composition. Use the Clips, video, title and subtitle lanes to edit the cut.
 
 Rebuild all three films and their editable projects with `npm run walkthroughs -- artifacts/my-walkthroughs`. Use a fresh output directory for each run.
 
@@ -54,7 +54,7 @@ Start your app locally, then point Studio at its origin:
 STUDIO_APP_URL=http://127.0.0.1:3000 npm start -- --project projects/my-app
 ```
 
-Import a storyboard for that app through **Load / save scripts** and click **Load to Timeline**. The storyboard supplies the starting path and the actions to perform. Each recording uses a fresh browser session. Serve assets and APIs from the app's origin, using a local proxy if necessary. For canvas, WebGL or video content, start Studio with `STUDIO_CAPTURE_MODE=video` to capture the displayed pixels. Single-document HTML can use DOM replay for sharp zooms.
+Import a storyboard for that app through **Load / save scripts** and click **Load to Timeline**. The storyboard supplies the starting path and an ordered `clips` array of actions to perform. Each recording uses a fresh browser session. Serve assets and APIs from the app's origin, using a local proxy if necessary. For canvas, WebGL or video content, start Studio with `STUDIO_CAPTURE_MODE=video` to capture the displayed pixels. Single-document HTML can use DOM replay for sharp zooms.
 
 To capture a static digital twin, set `STUDIO_STAGE_DIR` to its built directory instead of setting `STUDIO_APP_URL`. With both variables unset, Studio records its own sample workflows. Set `CHROMIUM_PATH` to use an installed Chromium-compatible browser. [Create a digital twin](https://studio.cobaltcode.ai/docs/digital-twin/)
 
@@ -70,7 +70,7 @@ npm run --silent headless -- examples/style-title.json artifacts/title-film --cu
 
 This example captures Studio itself. To capture a running app, set `STUDIO_APP_URL` to its loopback origin and supply a storyboard written for that app. For a built digital twin, set `STUDIO_STAGE_DIR` to its directory. Each run needs a fresh output directory. The command prints a JSON object with paths to the project, raw MP4, WebVTT captions and finished film. Reopen the result with `npm start -- --project artifacts/title-film`. Tutorial is the default cut.
 
-**Capture with [Enclave](https://enclavehq.io/) in a [Cobalt](https://cobaltcode.ai/) task.** For an app running on the task computer, start its server, call `register_preview` with its port, and use `list_previews` to obtain the preview ID. Open the app in that preview. The Enclave browser reaches the app through Cobalt’s authenticated preview URL. Its `localhost` belongs to the browser host. An external app can also be the target if the selected browser can open it. Studio’s `--preview-id` connector runs inside a Cobalt task in either case. The same storyboard runs through Playwright on the selected page with its existing sign-in, theme and viewport. Enclave records the pixels and supplies beat timings. Final export runs on the task computer with Studio’s Film renderer.
+**Capture with [Enclave](https://enclavehq.io/) in a [Cobalt](https://cobaltcode.ai/) task.** For an app running on the task computer, start its server, call `register_preview` with its port, and use `list_previews` to obtain the preview ID. Open the app in that preview. The Enclave browser reaches the app through Cobalt’s authenticated preview URL. Its `localhost` belongs to the browser host. An external app can also be the target if the selected browser can open it. Studio’s `--preview-id` connector runs inside a Cobalt task in either case. The same storyboard runs through Playwright on the selected page with its existing sign-in, theme and viewport. Enclave records the pixels and supplies clip timings. Final export runs on the task computer with Studio’s Film renderer.
 
 ```sh
 npm run --silent headless -- walkthrough.json artifacts/preview-film --preview-id "$PREVIEW_ID" --cut showcase

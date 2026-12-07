@@ -90,32 +90,32 @@ function captureMetadata(storyboard, manifest, trim) {
   const height = manifest.height ?? storyboard.viewport.height;
   const duration = Number(manifest.duration ?? manifest.metadata?.format?.duration);
   if (width !== storyboard.viewport.width || height !== storyboard.viewport.height || !Number.isFinite(duration) || duration <= 0 ||
-      !Array.isArray(manifest.timeline) || manifest.timeline.length !== storyboard.beats.length) {
-    throw new Error('The capture manifest must contain dimensions, a duration and one timeline entry per storyboard beat.');
+      !Array.isArray(manifest.timeline) || manifest.timeline.length !== storyboard.clips.length) {
+    throw new Error('The capture manifest must contain dimensions, a duration and one timeline entry per storyboard clip.');
   }
   let previousEnd = 0;
   const ids = new Set();
   const timeline = manifest.timeline.map((row, i) => {
-    const expectedId = beatId(storyboard.beats[i], i);
+    const expectedId = beatId(storyboard.clips[i], i);
     const id = row.id ?? expectedId;
-    if (row.id != null && row.id !== expectedId) throw new Error('The storyboard and manifest disagree on beat ' + (i + 1));
+    if (row.id != null && row.id !== expectedId) throw new Error('The storyboard and manifest disagree on clip ' + (i + 1));
     if (row.target && (!['x','y','width','height'].every(key => Number.isFinite(row.target[key])) ||
-        row.target.width <= 0 || row.target.height <= 0)) throw new Error('Invalid target bounds at beat ' + (i + 1));
+        row.target.width <= 0 || row.target.height <= 0)) throw new Error('Invalid target bounds at clip ' + (i + 1));
     if (typeof id !== 'string' || ids.has(id) || !Number.isFinite(row.start) || row.start < 0 || !Number.isFinite(row.end) ||
         row.start < previousEnd - 0.001 || row.end <= row.start || row.end > duration + 0.15) {
-      throw new Error('Invalid capture timing or beat ID at beat ' + (i + 1));
+      throw new Error('Invalid capture timing or clip ID at clip ' + (i + 1));
     }
     ids.add(id);
     previousEnd = row.end;
-    const caption = row.caption ?? storyboard.beats[i].caption ?? '';
+    const caption = row.caption ?? storyboard.clips[i].caption ?? '';
     const actionAt = row.actionAt ?? row.start;
     const point = row.point ?? null;
     if (typeof caption !== 'string' || caption.length > 300 ||
         !Number.isFinite(actionAt) || actionAt < row.start || actionAt > row.end ||
         (point !== null && (!Number.isFinite(point.x) || !Number.isFinite(point.y)))) {
-      throw new Error('Invalid capture caption, action time or cursor position at beat ' + (i + 1));
+      throw new Error('Invalid capture caption, action time or cursor position at clip ' + (i + 1));
     }
-    return { id, caption, start: row.start, end: row.end, action: storyboard.beats[i].action,
+    return { id, caption, start: row.start, end: row.end, action: storyboard.clips[i].action,
       actionAt, point, target: row.target ?? null };
   });
   const trimTop = Number(trim ?? manifest.trimTop ?? 0);

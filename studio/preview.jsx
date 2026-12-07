@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import React, { useRef, useState } from 'react';
 import { SelectMenu } from './select-menu.jsx';
-import { Clapperboard, Palette, Settings2, Maximize, Pause, Play, SkipBack, SkipForward, VolumeX } from 'lucide-react';
+import { Clapperboard, Settings2, Maximize, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import { timecode } from './project.js';
 import { HEIGHT, OUTPUT_HEIGHTS, outputSize } from './composition.mjs';
 import { clamp, ResizeDivider, useElementSize } from './resize-divider.jsx';
@@ -11,7 +11,7 @@ import { visibleTitles } from './text-layers.mjs';
 import { Stage } from './stage.jsx';
 import { defaultView } from './stage-navigation.mjs';
 
-export function Preview({ openCutSettings, openShaders, shaderTarget, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, updateCut, busy, title, editTitle, previewTitle }) {
+export function Preview({ openCutSettings, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, updateCut, busy, title, editTitle, previewTitle }) {
   const screen = useRef(null);
   const filmSize = outputSize(cut);
   const [panes, { width }] = useElementSize();
@@ -20,7 +20,7 @@ export function Preview({ openCutSettings, openShaders, shaderTarget, effect, ed
   const minimum = Math.min(100, Math.floor(available / 4));
   const stageWidth = clamp(Math.round(available * stageRatio), minimum, available - minimum);
   const [stageView, setStageView] = useState(defaultView);
-  const { video, canvas, duration, time, playing, mediaError, setMediaError, playPause, step, view, setView } = playback;
+  const { video, canvas, duration, time, playing, mediaError, setMediaError, playPause, step, view, setView, muted, toggleMute } = playback;
 
   const shownTitle = title && visibleTitles(cut, Math.min(time, Math.max(0, duration - 1e-7))).find(item => item.id === title.id);
 
@@ -38,7 +38,6 @@ export function Preview({ openCutSettings, openShaders, shaderTarget, effect, ed
       <div className="viewer-bar">
         <div className="viewer-heading">
           <h2><i className="indicator" /> Program</h2>
-          <button type="button" className="shader-shortcut" disabled={busy} aria-haspopup="dialog" onClick={openShaders}><Palette size={14} /> {shaderTarget}</button>
           <button type="button" className="icon-button" title="Cut settings" aria-label="Cut settings" onClick={openCutSettings}><Settings2 size={15} /></button>
         </div>
         <div className="view-switcher" role="group" aria-label="Preview view">
@@ -99,18 +98,21 @@ export function Preview({ openCutSettings, openShaders, shaderTarget, effect, ed
           <span className="transport-total"> / {timecode(duration)}</span>
         </div>
         <div className="transport-buttons">
-          <button type="button" className="icon-button" disabled={!capture} onClick={() => step(-1)} aria-label="Previous beat" title="Previous beat">
+          <button type="button" className="icon-button" disabled={!capture} onClick={() => step(-1)} aria-label="Previous clip" title="Previous clip">
             <SkipBack size={16} />
           </button>
           <button type="button" className="play-button icon-button" disabled={!capture} onClick={playPause} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause' : 'Play'}>
             {playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
           </button>
-          <button type="button" className="icon-button" disabled={!capture} onClick={() => step(1)} aria-label="Next beat" title="Next beat">
+          <button type="button" className="icon-button" disabled={!capture} onClick={() => step(1)} aria-label="Next clip" title="Next clip">
             <SkipForward size={16} />
           </button>
         </div>
         <div className="transport-options">
-          <span className="silent-indicator" title="Silent preview"><VolumeX size={15} /></span>
+          {cut.audioClips?.length ? <button type="button" className="icon-button" onClick={toggleMute}
+            aria-label="Mute preview audio" title={muted ? 'Unmute preview audio' : 'Mute preview audio'} aria-pressed={muted}>
+            {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+          </button> : <span className="silent-indicator" title="Silent preview"><VolumeX size={15} /></span>}
           <button type="button" className="icon-button" onClick={fullscreen} disabled={!capture} aria-label="Fullscreen preview" title="Fullscreen preview">
             <Maximize size={16} />
           </button>

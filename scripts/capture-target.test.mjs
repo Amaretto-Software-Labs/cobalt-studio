@@ -28,7 +28,7 @@ test('capture an independently running app across a document navigation', async 
   await writeFile(script, JSON.stringify({
     version: 1, title: 'Finish a draft', viewport: { width: 640, height: 360 },
     start: '/start', ready: { role: 'heading', name: 'Draft' },
-    beats: [
+    clips: [
       { action: 'click', role: 'link', name: 'Finish' },
       { action: 'expect', role: 'heading', name: 'Finished' },
     ],

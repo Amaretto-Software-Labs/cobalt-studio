@@ -46,7 +46,7 @@ function vttText(caption) {
 const plan = JSON.parse(fs.readFileSync(process.argv.slice(2).find(arg => arg !== '--check') || process.env.STUDIO_DEFAULT_SCRIPT || path.join(root, 'examples/style-title.json'), 'utf8'));
 validate(plan);
 if (process.argv.includes('--check')) {
-  console.log(plan.title + '\n' + plan.beats.map((beat, i) => (i + 1) + '. ' + beatCaption(beat) + ' (' + beat.action + ')').join('\n'));
+  console.log(plan.title + '\n' + plan.clips.map((beat, i) => (i + 1) + '. ' + beatCaption(beat) + ' (' + beat.action + ')').join('\n'));
   process.exit(0);
 }
 const out = path.resolve(process.argv[3] || path.join(os.tmpdir(), 'studio-demo-' + Date.now()));
@@ -121,7 +121,7 @@ try {
     times.push(time);
   } });
   const timeline = [];
-  for (const [index, beat] of plan.beats.entries()) {
+  for (const [index, beat] of plan.clips.entries()) {
     currentBeat = beatCaption(beat);
     const began = elapsed();
     latestClick = undefined;

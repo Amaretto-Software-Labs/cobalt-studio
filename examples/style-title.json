@@ -4,7 +4,7 @@
   "viewport": { "width": 1440, "height": 810 },
   "start": "/",
   "ready": { "role": "button", "name": "Add title" },
-  "beats": [
+  "clips": [
     { "id": "film", "zoom": 1, "action": "click", "role": "button", "name": "Film", "caption": "Open Film to see the finished frame.", "hold": 850 },
     { "id": "add", "zoom": 1.32, "action": "click", "role": "button", "name": "Add title", "caption": "Add a title at the playhead.", "hold": 1000 },
     { "id": "write", "zoom": 1.13, "action": "type", "role": "textbox", "name": "Title text", "text": "Opening night", "caption": "Type the words that should appear on screen.", "hold": 1250 },

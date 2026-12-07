@@ -33,7 +33,6 @@ function applyTimelineEdit(cut, edit) {
 const emptyHistory = { entries: [], position: 0 };
 const equal = (before, after) => JSON.stringify(before) === JSON.stringify(after);
 const textField = 'textarea, input:not([type]), input[type="text"]';
-const continuousField = textField + ', input[type="color"]';
 
 function append(history, entry) {
   const { entries, position } = history;
@@ -116,8 +115,8 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
     setHistory(next.id, append(histories.current.cuts[next.id] ?? emptyHistory, { before, after: next, edit, group }));
   }
 
-  function editCut(next) {
-    record(next, { type: 'cut' });
+  function editCut(next, group) {
+    record(next, { type: 'cut' }, group);
   }
 
   function editShot(beatId, patch, group) {
@@ -127,8 +126,8 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
       { type: 'shot', beatId }, group);
   }
 
-  function recordEdit(edit) {
-    record(applyTimelineEdit(latestCut.current, edit), edit);
+  function recordEdit(edit, group) {
+    record(applyTimelineEdit(latestCut.current, edit), edit, group);
   }
   function commit({ beat, length, to }) {
     if (busy) return;
@@ -157,21 +156,21 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
     const edit = { type: 'video', beatId: (before ?? after).id, before, after };
     recordEdit(edit);
   }
-  function editEffect(beat, before, after) {
+  function editEffect(beat, before, after, group) {
     if (busy || !beat || equal(before, after)) return;
     const effects = latestCut.current.shots.find(shot => shot.beatId === beat.id)?.effects ?? [];
     const index = before ? effects.findIndex(e => e.id === before.id) : effects.length;
     if (index < 0) return;
     const edit = { type: 'effect', beatId: beat.id, index, before, after };
-    recordEdit(edit);
+    recordEdit(edit, group);
   }
-  function editTitle(before, after) {
+  function editTitle(before, after, group) {
     if (busy || equal(before, after)) return;
     const titles = latestCut.current.titles ?? [];
     const index = before ? titles.findIndex(title => title.id === before.id) : titles.length;
     if (index < 0) return;
     const edit = { type: 'title', before, after, index };
-    recordEdit(edit);
+    recordEdit(edit, group);
   }
   function recordEditorialEdit({ before, after }) {
     if (histories.current.scope !== scope) return;
@@ -210,7 +209,7 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
     function groupInput(event) {
       const field = event.target;
       if (!field.closest?.('.inspector')) return;
-      if (field.matches(continuousField)) {
+      if (field.matches(textField)) {
         if (focused.current?.target !== field) focused.current = { target: field, group: Symbol() };
         inputGroup.current = focused.current.group;
       } else if (range.current?.target === field) {

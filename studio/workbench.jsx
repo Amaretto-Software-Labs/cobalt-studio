@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { clamp, ResizeDivider, useElementSize } from './resize-divider.jsx';
 
-const labels = { beats: 'Beats', inspector: 'Inspector' };
+const labels = { beats: 'Clips', inspector: 'Inspector' };
 const initial = {
   beats: { tab: 'Chat', open: true, width: 250, height: 310 },
   inspector: { open: true, width: 282, height: 360 },

@@ -17,10 +17,10 @@ function equal(left, right) {
   return canonicalJson(left) === canonicalJson(right);
 }
 
-const cutFields = ['backgroundShader', 'titles', 'captionStyle', 'pictureStartFrame', 'subtitles'];
+const cutFields = ['audioClips', 'backgroundShader', 'titles', 'captionStyle', 'pictureStartFrame', 'subtitles'];
 
-function recordingScript({ cuts, conversation, beats, ...script }) {
-  return { ...script, beats: beats.map(beat => {
+function recordingScript({ cuts, conversation, clips, ...script }) {
+  return { ...script, clips: clips.map(beat => {
     if (!beat || typeof beat !== 'object' || Array.isArray(beat)) return beat;
     const { captionStyle, ...recorded } = beat;
     return recorded;
@@ -32,7 +32,7 @@ export function sameRecording(left, right) {
 }
 
 function sharedStyles(storyboard) {
-  return new Map(storyboard.beats.map((beat, index) => [beatId(beat, index), beat.captionStyle]));
+  return new Map(storyboard.clips.map((beat, index) => [beatId(beat, index), beat.captionStyle]));
 }
 
 export function withCutEditorial(storyboard, cuts, active = storyboard, capture = null) {

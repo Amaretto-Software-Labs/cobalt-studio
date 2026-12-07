@@ -65,12 +65,12 @@ export function BeatTrack({ timeline, currentBeat, select, playback, cut, commit
       return <div key={beat.id} className={'clip-group' + (resizing ? ' resizing' : '')}
         style={{ left: beat.start / scale * 100 + '%', width: shownLength / scale * 100 + '%' }}>
         <button type="button" className={'clip' + (beat.id === currentBeat?.id ? ' active' : '')}
-          title={beat.caption + ' · Drag to reorder'} aria-label={'Jump to beat ' + (index + 1)}
+          title={beat.caption + ' · Drag to reorder'} aria-label={'Jump to clip ' + (index + 1)}
           aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" onPointerDown={e => begin(e, beat, false)} {...pointerEvents}
           onKeyDown={e => keys(e, beat, index, false)} onClick={e => { if (!e.detail || !ignoreClick.current) select(beat); }}>
           <span className="mono">{String(index + 1).padStart(2, '0')}</span><span>{beat.caption}</span>
         </button>
-        <div className="beat-edge" role="slider" aria-label={'Duration of beat ' + (index + 1)}
+        <div className="beat-edge" role="slider" aria-label={'Duration of clip ' + (index + 1)}
           aria-valuemin={1 / FPS} aria-valuemax={maxLength(beat)} aria-valuenow={shownLength}
           aria-valuetext={shownLength.toFixed(2) + ' seconds'} aria-disabled={busy} tabIndex={busy ? -1 : 0}
           title={'Drag to change duration · ' + length.toFixed(2) + ' s'}

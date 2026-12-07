@@ -4,7 +4,7 @@
   "viewport": { "width": 1440, "height": 810 },
   "start": "/",
   "ready": { "role": "button", "name": "Add title" },
-  "beats": [
+  "clips": [
     { "id": "title", "zoom": 1, "action": "click", "role": "button", "name": "Add title", "caption": "Start with a title on the timeline.", "hold": 850 },
     { "id": "text", "zoom": 1.2, "action": "type", "role": "textbox", "name": "Title text", "text": "The end", "caption": "Give the closing card a name.", "hold": 900 },
     { "id": "trim", "zoom": 1.5, "action": "press", "role": "button", "name": "Trim title end: The end", "text": "Shift+ArrowLeft", "caption": "Move the right handle left by ten frames with Shift and the left arrow.", "hold": 1400 },

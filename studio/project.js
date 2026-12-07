@@ -52,8 +52,8 @@ export function printStoryboard(storyboard) {
 
 export function parseStoryboard(script) {
   const storyboard = JSON.parse(script);
-  if (!storyboard || typeof storyboard !== 'object' || !Array.isArray(storyboard.beats)) {
-    throw new Error('The storyboard must define a beats array.');
+  if (!storyboard || typeof storyboard !== 'object' || Object.hasOwn(storyboard, 'beats') || !Array.isArray(storyboard.clips)) {
+    throw new Error('The storyboard must define a clips array.');
   }
   return storyboard;
 }

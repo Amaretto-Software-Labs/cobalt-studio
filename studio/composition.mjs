@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { validateAudioClips } from './audio-clips.mjs';
 import { drawTextLayer, validateTextStyle, validateTitles, visibleTitles } from './text-layers.mjs';
 import { drawRegionEffects, filterBackground, validateEffects } from './effects.mjs';
 
@@ -61,7 +62,7 @@ export function createCuts(capture, storyboard) {
     };
   });
   // Explicit storyboard close-ups use the recorded target in both editable cuts.
-  for (const [index, beat] of (storyboard?.beats ?? []).entries()) {
+  for (const [index, beat] of (storyboard?.clips ?? []).entries()) {
     const target = timeline[index]?.target;
     if (beat.zoom === undefined || !timeline[index]) continue;
     const framing = { zoom: beat.zoom };
@@ -79,13 +80,14 @@ export function createCuts(capture, storyboard) {
   for (const cut of Object.values(cuts)) {
     const treatment = storyboard?.cuts?.[cut.id];
     if (treatment?.subtitles !== undefined) cut.subtitles = treatment.subtitles;
+    if (treatment?.audioClips) cut.audioClips = structuredClone(treatment.audioClips);
     if (treatment?.pictureStartFrame !== undefined) cut.pictureStartFrame = treatment.pictureStartFrame;
     if (treatment?.backgroundShader) cut.backgroundShader = { ...treatment.backgroundShader };
     if (treatment?.titles !== undefined) cut.titles = structuredClone(treatment.titles);
     if (treatment?.captionStyle !== undefined) cut.captionStyle = { ...treatment.captionStyle };
     const overrides = treatment?.beatCaptionStyles ?? {};
     for (const [index, shot] of cut.shots.entries()) {
-      const style = Object.hasOwn(overrides, shot.beatId) ? overrides[shot.beatId] : storyboard?.beats?.[index]?.captionStyle;
+      const style = Object.hasOwn(overrides, shot.beatId) ? overrides[shot.beatId] : storyboard?.clips?.[index]?.captionStyle;
       if (style) shot.captionStyle = { ...style };
       if (Object.hasOwn(treatment?.beatCaptions ?? {}, shot.beatId)) shot.caption = treatment.beatCaptions[shot.beatId];
     }
@@ -101,7 +103,7 @@ export function transitionDuration(shot, beat, opening) {
 
 // Keep the recorded timeline immutable. Cut shots determine the presentation order and length.
 export function captureForCut(capture, cut) {
-  if (!capture && (cut?.shots.some(s => s.video) || cut?.videoLanes?.some(lane => lane.length) || cut?.titles?.length)) {
+  if (!capture && (cut?.shots.some(s => s.video) || cut?.videoLanes?.some(lane => lane.length) || cut?.titles?.length || cut?.audioClips?.length)) {
     capture = { width: WIDTH, height: HEIGHT, duration: 0, timeline: [] };
   }
   if (!capture || !cut) return capture;
@@ -150,6 +152,7 @@ export function validateCut(cut, capture) {
   const seen = new Set();
   const imported = new Set();
   validateVideoLanes(cut);
+  validateAudioClips(cut.audioClips);
   validateTitles(cut.titles);
   validateTextStyle(cut.captionStyle);
   for (const shot of cut.shots) {
@@ -158,16 +161,16 @@ export function validateCut(cut, capture) {
       throw new Error('Shot captions must have at most 300 characters.');
     }
     if (shot?.video) {
-      if (typeof shot.beatId !== 'string' || !shot.beatId || beats.has(shot.beatId) || imported.has(shot.beatId)) throw new Error('Invalid video beat ID.');
+      if (typeof shot.beatId !== 'string' || !shot.beatId || beats.has(shot.beatId) || imported.has(shot.beatId)) throw new Error('Invalid video clip ID.');
       imported.add(shot.beatId);
       continue;
     }
-    if (!shot || !beats.has(shot.beatId) || seen.has(shot.beatId)) throw new Error('Each cut shot needs a unique captured beat.');
+    if (!shot || !beats.has(shot.beatId) || seen.has(shot.beatId)) throw new Error('Each cut shot needs a unique captured clip.');
     seen.add(shot.beatId);
     validateEffects(shot.effects);
     const length = shot.durationSeconds;
     if (length !== undefined && (!Number.isFinite(length) || length < 1 / FPS || length > capture.duration + 30)) {
-      throw new Error('Invalid beat duration.');
+      throw new Error('Invalid clip duration.');
     }
     for (const axis of ['panX', 'panY']) {
       const offset = shot[axis] ?? 0;
@@ -185,13 +188,13 @@ export function validateCut(cut, capture) {
       }
     }
   }
-  if (seen.size !== beats.size) throw new Error('Add a shot for every captured beat.');
+  if (seen.size !== beats.size) throw new Error('Add a shot for every captured clip.');
   const presentation = captureForCut(capture, cut);
   for (const [i, shot] of cut.shots.entries()) {
     const seconds = shot.transitionSeconds;
     const beat = presentation.timeline[i];
     if (seconds !== undefined && (!Number.isFinite(seconds) || seconds < 0 || seconds > beat.end - beat.start + 1e-8)) {
-      throw new Error('Transition duration must be between zero and the length of the beat.');
+      throw new Error('Transition duration must be between zero and the length of the clip.');
     }
   }
   return cut;

@@ -4,7 +4,7 @@ import { ShaderGallery } from './shader-gallery.jsx';
 import { InspectorSection } from './inspector-section.jsx';
 import { ImagePlus, RotateCcw } from 'lucide-react';
 
-export function BackgroundPicker({ image, change, shader, changeShader }) {
+export function BackgroundPicker({ openGallery, image, change, shader, changeShader }) {
   const input = useRef(null);
   const latest = useRef(change);
   latest.current = change;
@@ -40,7 +40,7 @@ export function BackgroundPicker({ image, change, shader, changeShader }) {
       {image ? <img className="background-thumb" src={'/media/backgrounds/' + image} alt="" /> : <ImagePlus size={15} />}
       {loading ? 'Loading image…' : image ? 'Change image' : 'Choose image'}
     </button>
-    <ShaderGallery label="Background shader" background value={shader?.preset ?? 'none'} change={preset =>
+    <ShaderGallery initiallyOpen={openGallery} label="Background shader" background value={shader?.preset ?? 'none'} change={preset =>
       changeShader(preset === 'none' ? undefined : { intensity: 1, speed: 1, ...shader, preset })} />
     {shader && <div className="text-style-fields">
       <label>Shader intensity<input type="range" min="0" max="1" step=".01" value={shader.intensity}

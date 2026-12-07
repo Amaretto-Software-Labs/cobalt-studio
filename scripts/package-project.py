@@ -61,6 +61,13 @@ for cut in project["cuts"].values():
         for name in (asset, asset + ".json"):
             relative = Path("videos") / name
             files[Path("project") / relative] = args.project / relative
+    for clip in cut.get("audioClips", []):
+        asset = clip["asset"]
+        if not isinstance(asset, str) or not re.fullmatch(r"[a-f0-9]{64}\.wav", asset):
+            parser.error("Invalid imported audio asset.")
+        for name in (asset, asset + ".json"):
+            relative = Path("audio") / name
+            files[Path("project") / relative] = args.project / relative
     image = cut.get("backgroundImage")
     if image is not None:
         if not isinstance(image, str) or not re.fullmatch(r"[a-f0-9]{64}\.(jpg|png|webp)", image):

@@ -55,7 +55,7 @@ export function Inspector({ effect, effectTime, selectEffect, editEffect, shot, 
                   focusX: Math.max(0, Math.min(1, (beat.target.x + beat.target.width / 2) / capture.width)),
                   focusY: Math.max(0, Math.min(1, (beat.target.y + beat.target.height / 2) / capture.height)),
                 })}
-                title={beat.target ? 'Center on the captured element' : 'This beat has no captured element bounds'}
+                title={beat.target ? 'Center on the captured element' : 'This clip has no captured element bounds'}
               >
                 <LocateFixed size={14} /> Center on target
               </button>
@@ -84,11 +84,11 @@ export function Inspector({ effect, effectTime, selectEffect, editEffect, shot, 
   );
 }
 
-export function CutInspector({ cut, capture, updateCut, changeBackgroundShader, updateSubtitleCut, changePictureStart, disabled }) {
+export function CutInspector({ openBackgroundGallery, cut, capture, updateCut, changeBackgroundShader, updateSubtitleCut, changePictureStart, disabled }) {
   return <aside className="inspector" aria-label="Cut inspector">
     <div className="panel-title"><h2><SlidersHorizontal size={15} />Cut settings</h2></div>
     <fieldset className="inspector-fields" disabled={disabled}>
-        <BackgroundPicker key={capture?.id + '/' + cut.id} image={cut.backgroundImage} shader={cut.backgroundShader}
+        <BackgroundPicker openGallery={openBackgroundGallery} key={capture?.id + '/' + cut.id} image={cut.backgroundImage} shader={cut.backgroundShader}
           changeShader={changeBackgroundShader} change={image => {
           const next = { ...cut };
           if (image) next.backgroundImage = image;

@@ -55,7 +55,7 @@ export async function headless(args, { connectPreview } = {}) {
   const relative = 'exports/source/' + cutId + '-headless.mp4';
   const output = path.join(dir, relative);
   await exportCut({ videoPath: recording, capture: project.capture, cut: project.cuts[cutId],
-    outputPath: output, videosDir: path.join(dir, 'videos') });
+    outputPath: output, videosDir: path.join(dir, 'videos'), audioDir: path.join(dir, 'audio') });
   project.exports[cutId] = '/media/' + relative;
   await writeJson(projectFile, project);
   return { ...artifacts, film: output };

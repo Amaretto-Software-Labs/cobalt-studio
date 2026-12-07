@@ -38,8 +38,10 @@ export function validateVideoLanes(cut) {
 export function filmDuration(capture, cut) {
   const end = (cut?.videoLanes ?? []).reduce((duration, lane) => lane.reduce((last, clip) =>
     Math.max(last, (clip.startFrame + clipFrames(clip.video)) / VIDEO_FPS), duration), capture?.duration ?? 0);
+  const audioEnd = (cut?.audioClips ?? []).reduce((last, clip) =>
+    Math.max(last, (clip.startFrame + clipFrames(clip)) / VIDEO_FPS), end);
   return (cut?.titles ?? []).reduce((duration, title) =>
-    Math.max(duration, (title.startFrame + title.durationFrames) / VIDEO_FPS), end);
+    Math.max(duration, (title.startFrame + title.durationFrames) / VIDEO_FPS), audioEnd);
 }
 
 export function visibleVideos(capture, cut, time) {

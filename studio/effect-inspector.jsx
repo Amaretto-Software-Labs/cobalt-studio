@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React, { useState } from 'react';
+import { ColorPicker } from './color-picker.jsx';
 import { SelectMenu } from './select-menu.jsx';
 import { LiveOptionPreview } from './option-preview.jsx';
 import { InspectorSection } from './inspector-section.jsx';
@@ -23,7 +24,7 @@ export function EffectInspector({ shot, beat, capture, cut, time, effect, disabl
     change(null, next);
     select(next);
   }
-  const patch = value => change(effect, { ...effect, ...value });
+  const patch = (value, group) => change(effect, { ...effect, ...value }, group);
   return <InspectorSection title={effect ? effectNames[effect.type] : "Timed effects"} className="effect-inspector">
     {!effect && <div className="effect-add"><SelectMenu label="Effect type" disabled={disabled} value={type} onChange={setType}
       renderPreview={(option, active) => <LiveOptionPreview active={active} effect={option.value} />}
@@ -37,7 +38,7 @@ export function EffectInspector({ shot, beat, capture, cut, time, effect, disabl
     {effect && <>
       <Amount label={effect.type === 'spotlight' ? 'Outside dimming' : 'Effect strength'} value={effect.strength} change={strength => patch({ strength })} />
       {effect.type === 'spotlight' && <Amount label="Edge softness" value={effect.softness} change={softness => patch({ softness })} />}
-      {effect.color && <label className="effect-choice">Color <input type="color" value={effect.color} onChange={e => patch({ color: e.target.value })} /></label>}
+      {effect.color && <ColorPicker key={effect.id} label="Color" value={effect.color} change={(color, group) => patch({ color }, group)} />}
       {effect.type === 'callout' && <label className="effect-choice">Label <input maxLength="120" value={effect.text} onChange={e => patch({ text: e.target.value })} /></label>}
       {effect.rect && <p className="timing-note">Drag in Film to draw, move, or resize the region.</p>}
       <div className="effect-actions">{effect.rect && beat.target && <button className="button" type="button"

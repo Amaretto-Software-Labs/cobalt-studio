@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: MIT */
+.timeline .timeline-grid {
+  --timeline-label-width: 72px;
+  grid-template-columns: var(--timeline-label-width) calc((100% - var(--timeline-label-width)) * var(--timeline-zoom));
+  margin-inline: 15px;
+  padding-inline: 0;
+}
+
+.timeline-grid > .timeline-label,
+.timeline-ruler-label {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: var(--panel);
+}
+
+.timeline-ruler .ticks { overflow: hidden; }
+.timeline-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline-zoom { display: flex; flex: none; align-items: center; }
+.timeline-fit { font: inherit; font-size: 11px; }
+
+@media (max-width: 500px) {
+  .timeline .timeline-grid {
+    --timeline-label-width: 67px;
+    margin-inline: 8px;
+  }
+  .timeline .timeline-bar { gap: 4px; padding-inline: 8px; }
+  .timeline-bar h2 span,
+  .timeline-bar .add-video span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

@@ -15,7 +15,7 @@ export function StudioStatusBar({ title, cut, view, beat, beats, dirty, status =
         {title && <span className="studio-status-title" title={title}>{title}</span>}
         {cut && <span>{cuts[cut]}</span>}
         {view && <span>{views[view]} view</span>}
-        {beats > 0 && <span className="mono">{beat > 0 ? 'Beat ' + beat + ' / ' + beats : beats + ' beats'}</span>}
+        {beats > 0 && <span className="mono">{beat > 0 ? 'Clip ' + beat + ' / ' + beats : beats + ' clips'}</span>}
         {cut && <span className={'studio-operation' + (status.error ? ' operation-error' : '')}
           role={status.error ? 'alert' : 'status'}>
           {status.action && <LoaderCircle size={12} className="spin" aria-hidden="true" />}

@@ -22,7 +22,7 @@ test('managed capture uses the selected page and saves an editable project with 
   await page.goto(previewRoot + 'previous');
   const script = path.join(root, 'story.json');
   const plan = { version: 1, title: 'Save', start: '/', viewport: { width: 1280, height: 720 },
-    ready: { role: 'button', name: 'Save' }, beats: [
+    ready: { role: 'button', name: 'Save' }, clips: [
       { id: 'click', action: 'click', role: 'button', name: 'Save', caption: '', hold: 0 },
       { id: 'check', action: 'expectText', text: 'Saved', caption: 'Saved <on screen>', hold: 0 },
     ] };

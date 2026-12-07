@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { openProject } from '../studio/project-store.mjs';
+import { validate } from './storyboard.mjs';
 
 const run = promisify(execFile);
 
@@ -32,4 +33,10 @@ test('portable project includes the selected target, library and current media o
   assert.ok(!entries.some(entry => entry.includes('unused')));
   const starter = await readFile(path.join(temp, 'opened/library/starter.json'));
   assert.deepEqual(starter, await readFile('examples/timeline-title.json'));
+  const archived = JSON.parse(await readFile(path.join(temp, 'opened/project/project.json'), 'utf8'));
+  validate(archived.storyboard);
+  validate(JSON.parse(starter));
+  for (const entry of entries.filter(name => /^library\/(?!samples\.json$).+\.json$/.test(name))) {
+    validate(JSON.parse(await readFile(path.join(temp, 'opened', entry), 'utf8')));
+  }
 });

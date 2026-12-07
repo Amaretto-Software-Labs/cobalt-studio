@@ -1,17 +1,17 @@
 ---
 name: author-demo-storyboard
-description: Write or revise Cobalt Studio storyboards, edit timeline titles and beat captions with animated shader fills and backgrounds, verify walkthrough actions, and record takes when requested.
+description: Write or revise Cobalt Studio storyboards, edit timeline titles and clip captions with animated shader fills and backgrounds, verify walkthrough actions, and record takes when requested.
 ---
 
 # Author a Demo Studio storyboard
 
-Deliver a JSON file that Studio can open with **Load / save scripts → Load JSON**. One storyboard records the UI interactions for both Tutorial and Showcase. A beat can set an opening zoom for its shot. Both cuts remain editable in Studio, including tilt, transition duration, cursor pulse and MP4 resolution. The storyboard controls what happens on screen, what the captions say, how long each beat holds, and the titles and caption treatments in each cut.
+Deliver a JSON file that Studio can open with **Load / save scripts → Load JSON**. One storyboard records the UI interactions for both Tutorial and Showcase. A clip can set an opening zoom for its shot. Both cuts remain editable in Studio, including tilt, transition duration, cursor pulse and MP4 resolution. The storyboard controls what happens on screen, what the captions say, how long each clip holds, and the titles and caption treatments in each cut.
 
-## Translate the workflow into beats
+## Translate the workflow into clips
 
 Identify the starting page, the actions the viewer needs to follow and the visible outcome. Inspect the running app’s accessibility tree at the requested viewport. Local capture starts in a fresh browser context. Managed capture uses the selected Enclave preview, including its current session and viewport. Initialize the starting state on the capture target and select a unique role and accessible name for each action.
 
-Give each beat one action. Follow an action that starts background work with an assertion on the resulting UI. Use the hold to give the viewer time to read a result. For revisions, preserve the IDs of beats that still represent the same steps.
+Give each clip one action. Follow an action that starts background work with an assertion on the resulting UI. Use the hold to give the viewer time to read a result. For revisions, preserve the IDs of clips that still represent the same steps.
 
 ## V1 JSON contract
 
@@ -22,13 +22,13 @@ Give each beat one action. Follow an action that starts background work with an 
 | `start` | Required local route starting with a single slash. It can include query parameters. |
 | `viewport` | Required object with integer `width` and `height`. Both must be even, between 200 and 4096 inclusive. These dimensions determine browser layout during recording. |
 | `ready` | Required object with `role` and `name`. Recording starts after this named element is visible. |
-| `beats` | Required array of 1–100 beats, executed in order. |
+| `clips` | Required array of 1–100 clips, executed in order. |
 | `cuts` | Optional object with `tutorial` and/or `showcase` settings for title and caption layers. |
 | `conversation` | Optional Studio chat history. Each completed turn has string fields `instruction` and `reply`. Preserve existing turns when revising an exported script. |
 | `theme` | Optional browser color scheme. Use `"light"` or `"dark"` for a themed recording. Defaults to dark. |
 | `showActionLabels` | Optional boolean. Defaults to false. Enables recorder action labels in the source video. |
 
-Every beat has an `action`. Place its arguments directly on the beat object.
+Every clip has an `action`. Place its arguments directly on the clip object.
 
 | Action | Required arguments | What appears on screen |
 | --- | --- | --- |
@@ -39,19 +39,19 @@ Every beat has an `action`. Place its arguments directly on the beat object.
 | `expect` | `role`, `name` | Waits for that named element to become visible. |
 | `expectText` | `text` | Waits for an element whose visible text matches the string exactly. |
 
-All role and name fields are nonblank strings. Additional beat fields are optional.
+All role and name fields are nonblank strings. Additional clip fields are optional.
 
-- `id` gives the beat a stable, unique identifier. Use 1–80 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. The default is `beat-1`, `beat-2` and so on.
-- `caption` supplies up to 300 characters of subtitle text. An empty string suppresses that beat’s caption. When omitted, Studio uses the target name or the expected text, truncated to 300 characters.
-- `captionStyle` styles this beat’s subtitle in both cuts, unless that cut has a style for this beat in `beatCaptionStyles`.
+- `id` gives the clip a stable, unique identifier. Use 1–80 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. The default is `beat-1`, `beat-2` and so on.
+- `caption` supplies up to 300 characters of subtitle text. An empty string suppresses that clip’s caption. When omitted, Studio uses the target name or the expected text, truncated to 300 characters.
+- `captionStyle` styles this clip’s subtitle in both cuts, unless that cut has a style for this clip in `beatCaptionStyles`.
 - `hold` is an integer from 0 to 30000 milliseconds after the action, its checks and focus measurement. The default is 500.
-- `contains` is a string to check within the same target after the action. If clicking dismisses that target, put the assertion on the newly visible element in a subsequent beat.
-- `zoom` sets the initial magnification for this beat in both cuts (0.65–16). Studio centers it on the measured action target or the supplied focus region.
+- `contains` is a string to check within the same target after the action. If clicking dismisses that target, put the assertion on the newly visible element in a subsequent clip.
+- `zoom` sets the initial magnification for this clip in both cuts (0.65–16). Studio centers it on the measured action target or the supplied focus region.
 - `focus` identifies the region whose bounds the recorder measures for framing. Supply `role` and `name` and optionally a `selector` for a descendant. This lets a click on a small button frame the dialog it opens.
 
 ## Script titles and caption styles
 
-Each cut may define `backgroundShader`, `titles`, `captionStyle`, `beatCaptions`, `beatCaptionStyles`, `subtitles` and `pictureStartFrame`. The boolean `subtitles` defaults to true for Tutorial and false for Showcase. `beatCaptions` maps storyboard beat IDs to subtitle text in that cut. Use an empty string to suppress the caption on a beat. The cut-wide `captionStyle` applies to beats without a style. `beatCaptionStyles` maps storyboard beat IDs to a style for that cut. Use `null` for a beat to inherit the cut style even when the storyboard beat has a shared `captionStyle`. Styles take effect when subtitles are enabled on that cut. Independent titles remain visible when subtitles are off.
+Each cut may define `backgroundShader`, `titles`, `captionStyle`, `beatCaptions`, `beatCaptionStyles`, `subtitles` and `pictureStartFrame`. The boolean `subtitles` defaults to true for Tutorial and false for Showcase. `beatCaptions` maps storyboard clip IDs to subtitle text in that cut. Use an empty string to suppress the caption on a clip. The cut-wide `captionStyle` applies to clips without a style. `beatCaptionStyles` maps storyboard clip IDs to a style for that cut. Use `null` for a clip to inherit the cut style even when the storyboard clip has a shared `captionStyle`. Styles take effect when subtitles are enabled on that cut. Independent titles remain visible when subtitles are off.
 
 Each title has a unique, stable `id` within its cut, `text` of up to 300 characters, a nonnegative integer `startFrame`, a positive integer `durationFrames`, and a zero-based integer `lane`. Start is inclusive and end is exclusive. Use separate lanes when titles overlap. Use `x` and `y` in the range 0–1 to set the center of the text box in the output frame. `align` sets the alignment of the lines to `left`, `center` or `right`. Use a JSON newline escape to force a line break. Every title has a `style`.
 
@@ -67,7 +67,7 @@ Every style object includes these fields.
 | `speed` | Number from 0 to 4, with 0 freezing the animation. |
 | `entranceFrames` | Integer from 0 to 240. A one-second fade uses 24. |
 
-Use a Radiant preset as an animated glyph fill on a title or a beat caption. Its intensity blends the gallery palette over the fill color. For a background, set the selected cut’s `backgroundShader` to an object such as `{"preset":"radiant-aurora-veil","intensity":0.65,"speed":0.8}`. Backgrounds use film time and draw over the default backdrop or uploaded image. Titles and captions use time since the text appeared. Speed zero freezes the pattern. Remove `backgroundShader` to restore the underlying image. These edits reuse the existing take.
+Use a Radiant preset as an animated glyph fill on a title or a clip caption. Its intensity blends the gallery palette over the fill color. For a background, set the selected cut’s `backgroundShader` to an object such as `{"preset":"radiant-aurora-veil","intensity":0.65,"speed":0.8}`. Backgrounds use film time and draw over the default backdrop or uploaded image. Titles and captions use time since the text appeared. Speed zero freezes the pattern. Remove `backgroundShader` to restore the underlying image. These edits reuse the existing take.
 
 Use a preset ID from the Studio catalog (`studio/radiant-library.mjs`, or the list included in the Studio agent prompt). The gallery includes both Canvas 2D and WebGL pieces.
 
@@ -100,7 +100,7 @@ This fragment adds a title only to Showcase.
 }
 ```
 
-For a follow-up such as “make the opening title glow,” find the existing title in the selected cut by its text and timing, reuse its ID, and change its style. Keep its placement and duration unless the user asks to move or trim it. For “make this caption glow,” look up the storyboard beat ID and set its entry in the selected cut’s `beatCaptionStyles`. Set `subtitles` to true when the user asks to show captions on a cut where they are hidden.
+For a follow-up such as “make the opening title glow,” find the existing title in the selected cut by its text and timing, reuse its ID, and change its style. Keep its placement and duration unless the user asks to move or trim it. For “make this caption glow,” look up the storyboard clip ID and set its entry in the selected cut’s `beatCaptionStyles`. Set `subtitles` to true when the user asks to show captions on a cut where they are hidden.
 
 For a chat edit, preserve other cuts and existing title IDs. A text-layer edit applies to the current take. Keep action, locator, camera and recording fields intact unless the request calls for changes there.
 
@@ -112,13 +112,13 @@ Run commands from the Studio folder. For example, with the storyboard saved as `
 node scripts/record.mjs --check walkthrough.json
 ```
 
-This checks structure and prints the beat list. A browser run verifies that the route, controls and expected outcomes actually exist. When recording or testing the journey, use a fresh output directory so existing takes and camera edits stay intact. From the Studio folder, run:
+This checks structure and prints the clip list. A browser run verifies that the route, controls and expected outcomes actually exist. When recording or testing the journey, use a fresh output directory so existing takes and camera edits stay intact. From the Studio folder, run:
 
 ```sh
 npm run record -- walkthrough.json artifacts/walkthrough-take-1
 ```
 
-Inspect the take’s `manifest.json` for completed beats and their timings, and `result.png` for the final state. A failed recording reports the beat and saves `failure.png` when the page is available. Correct the locator, precondition or expected result and retry in a fresh directory.
+Inspect the take’s `manifest.json` for completed clips and their timings, and `result.png` for the final state. A failed recording reports the clip and saves `failure.png` when the page is available. Correct the locator, precondition or expected result and retry in a fresh directory.
 
 For script-only delivery, give the file path and say which checks ran. In Studio, **Save to library** keeps a script version in the open project. **Load to Timeline** applies text layers to the current take when the walkthrough matches. A changed walkthrough records a new take and starts fresh cuts.
 

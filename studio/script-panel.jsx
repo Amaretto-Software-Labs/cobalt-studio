@@ -3,7 +3,7 @@ import React from 'react';
 import { ListVideo, MessagesSquare } from 'lucide-react';
 import { ScriptChat } from './script-agent.jsx';
 
-const tabs = ['Chat', 'Beats'];
+const tabs = ['Chat', 'Clips'];
 
 export function ScriptPanel({ layout, beats, count, ...chat }) {
   const selected = layout.panels.beats.tab;
@@ -20,10 +20,10 @@ export function ScriptPanel({ layout, beats, count, ...chat }) {
       {tabs.map((tab, index) => <button key={tab} type="button" role="tab" id={'tab-' + tab}
         aria-controls={'pane-' + tab} aria-selected={selected === tab} tabIndex={selected === tab ? 0 : -1}
         onClick={() => select(tab)} onKeyDown={event => navigate(event, index)}>{tab === 'Chat' ? <MessagesSquare size={14} aria-hidden="true" /> : <ListVideo size={14} aria-hidden="true" />}{tab}
-        {tab === 'Beats' && <span className="tab-count mono" aria-hidden="true">{count}</span>}
+        {tab === 'Clips' && <span className="tab-count mono" aria-hidden="true">{count}</span>}
       </button>)}
     </div>
-    <div role="tabpanel" id="pane-Beats" aria-labelledby="tab-Beats" hidden={selected !== 'Beats'}>{beats}</div>
+    <div role="tabpanel" id="pane-Clips" aria-labelledby="tab-Clips" hidden={selected !== 'Clips'}>{beats}</div>
     <div role="tabpanel" id="pane-Chat" aria-labelledby="tab-Chat" hidden={selected !== 'Chat'}>
       <ScriptChat {...chat} visible={selected === 'Chat' && layout.panels.beats.open} />
     </div>

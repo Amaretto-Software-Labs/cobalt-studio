@@ -19,7 +19,7 @@ function Swatch({ item }) {
   </span>;
 }
 
-export function GalleryDialog({ label, background = false, selected, choose, dismiss }) {
+function GalleryDialog({ label, background = false, selected, choose, dismiss }) {
   const items = background ? [none, ...library] : [...native, ...library];
   const dialog = useRef(null);
   const [query, setQuery] = useState('');
@@ -47,8 +47,8 @@ export function GalleryDialog({ label, background = false, selected, choose, dis
   </dialog>;
 }
 
-export function ShaderGallery({ label, value, change, background = false }) {
-  const [open, setOpen] = useState(false);
+export function ShaderGallery({ label, value, change, background = false, initiallyOpen = false }) {
+  const [open, setOpen] = useState(initiallyOpen);
   const items = [...(background ? [none] : native), ...library];
   const current = items.find(item => item.id === value) ?? items[0];
   return <div className="shader-picker">

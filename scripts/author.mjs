@@ -13,6 +13,7 @@ import { validate } from './storyboard.mjs';
 import { applyCutEditorial, sameRecording, withCutEditorial } from '../studio/script-editorial.mjs';
 import { validateCut } from '../studio/composition.mjs';
 import { allVideos } from '../studio/video-clips.mjs';
+import { uploadAudio, verifyAudio } from '../studio/audio-store.mjs';
 import { uploadVideo, verifyVideos } from '../studio/video-store.mjs';
 import { uploadBackground, readBackground } from '../studio/background-store.mjs';
 import { openProject, projectFromTake, readJson, savedScripts, saveScript, verifySource, writeJson } from '../studio/project-store.mjs';
@@ -60,6 +61,7 @@ async function requestJson(req, limit = 1024 * 1024) {
 
 async function record(storyboard) {
   validate(storyboard);
+  for (const cut of Object.values(storyboard.cuts ?? {})) await verifyAudio(dir, cut);
   const inputs = path.join(dir, 'scripts');
   await mkdir(inputs, { recursive: true });
   const request = await mkdtemp(path.join(inputs, 'script-'));
@@ -85,7 +87,7 @@ async function persistProject(updated) {
 }
 
 function hasTimelineMedia(cut) {
-  return Boolean(cut.titles?.length || allVideos(cut).length);
+  return Boolean(cut.audioClips?.length || cut.titles?.length || allVideos(cut).length);
 }
 
 async function archiveCutProject(previous) {
@@ -104,7 +106,7 @@ async function saveChanges(body, res) {
       return json(res, 409, { code: 'stale_project', error: 'This cut changed in another editor. Reload the project to continue.' });
     }
     if (cut.backgroundImage && cut.backgroundImage !== project.cuts[cut.id].backgroundImage) await readBackground(dir, cut.backgroundImage);
-    await verifyVideos(dir, cut);
+    await Promise.all([verifyVideos(dir, cut), verifyAudio(dir, cut)]);
     updated.cuts[cut.id] = cut;
     if (!isDeepStrictEqual(project.cuts[cut.id], cut)) delete updated.exports[cut.id];
   }
@@ -156,7 +158,7 @@ async function applyChat(body, res) {
       }
       validateCut(edit.cut, project.capture);
       if (edit.cut.id !== id) throw new Error('Cut drafts must match their cut ID.');
-      await verifyVideos(dir, edit.cut);
+      await Promise.all([verifyVideos(dir, edit.cut), verifyAudio(dir, edit.cut)]);
       snapshot.cuts[id] = edit.cut;
       delete snapshot.exports[id];
     }
@@ -169,6 +171,7 @@ async function applyChat(body, res) {
     const before = {};
     for (const [id, cut] of Object.entries(after)) {
       validateCut(cut, project.capture);
+      await verifyAudio(dir, cut);
       before[id] = snapshot.cuts[id];
       delete snapshot.exports[id];
     }
@@ -211,6 +214,7 @@ async function reuseTake(body, res) {
   const exports = { ...project.exports };
   for (const [id, cut] of Object.entries(after)) {
     validateCut(cut, project.capture);
+    await verifyAudio(dir, cut);
     before[id] = project.cuts[id];
     delete exports[id];
   }
@@ -223,12 +227,12 @@ async function reuseTake(body, res) {
 }
 
 async function serveMedia(req, res, url) {
-  const match = /^\/media\/(videos\/[a-f0-9]{64}\.mp4|takes\/[\w-]+\/(?:demo|preview)\.mp4|exports\/[\w-]+\/(tutorial|showcase)-[\w-]+\.mp4)$/.exec(url.pathname);
+  const match = /^\/media\/(audio\/[a-f0-9]{64}\.wav|videos\/[a-f0-9]{64}\.mp4|takes\/[\w-]+\/(?:demo|preview)\.mp4|exports\/[\w-]+\/(tutorial|showcase)-[\w-]+\.mp4)$/.exec(url.pathname);
   if (!match) return json(res, 404, { error: 'Media not found.' });
   const media = path.join(dir, match[1]);
   const { size } = await stat(media);
   let start = 0, end = size - 1;
-  const headers = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes' };
+  const headers = { 'Content-Type': media.endsWith('.wav') ? 'audio/wav' : 'video/mp4', 'Accept-Ranges': 'bytes' };
   const range = req.headers.range;
   if (range) {
     const parts = /^bytes=(\d*)-(\d*)$/.exec(range);
@@ -255,7 +259,7 @@ async function finishExport(job, updated, cut, videoPath) {
     const { exportCut } = await import('./export-cut.mjs');
     const relative = `exports/${updated.capture?.id ?? 'sequence'}/${cut.id}-${job.id}.mp4`;
     const background = cut.backgroundImage ? await readBackground(dir, cut.backgroundImage) : null;
-    await exportCut({ videoPath, background, videosDir: path.join(dir, 'videos'), capture: updated.capture, cut, outputPath: path.join(dir, relative),
+    await exportCut({ videoPath, background, videosDir: path.join(dir, 'videos'), audioDir: path.join(dir, 'audio'), capture: updated.capture, cut, outputPath: path.join(dir, relative),
       onProgress: progress => { job.progress = progress; } });
     updated.exports[cut.id] = '/media/' + relative;
     await writeJson(file, updated);
@@ -299,10 +303,11 @@ async function middleware(req, res, next) {
     })));
     return json(res, 200, { saved: await savedScripts(dir), samples });
   }
-  if (req.method !== 'POST' || !['/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
+  if (req.method !== 'POST' || !['/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
     return json(res, 404, { error: 'Unknown authoring operation.' });
   }
   if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { error: 'Origin mismatch.' });
+  if (url.pathname === '/api/audio') return json(res, 200, await uploadAudio(req, dir));
   if (url.pathname === '/api/videos') return json(res, 200, await uploadVideo(req, dir));
   if (url.pathname === '/api/backgrounds') return json(res, 200, { id: await uploadBackground(req, dir) });
   if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Send a JSON request.' });
@@ -362,7 +367,7 @@ async function middleware(req, res, next) {
       updated = { ...project, cuts: { ...project.cuts, [cut.id]: cut }, exports: { ...project.exports } };
       if (!isDeepStrictEqual(project.cuts[cut.id], cut)) delete updated.exports[cut.id];
       if (url.pathname === '/api/export') {
-        await verifyVideos(dir, cut);
+        await Promise.all([verifyVideos(dir, cut), verifyAudio(dir, cut)]);
         const videoPath = project.capture ? await verifySource(dir, project.capture) : null;
         const id = body.jobId;
         if (typeof id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) || exportsById.has(id)) {

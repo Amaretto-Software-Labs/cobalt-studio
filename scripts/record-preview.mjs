@@ -35,7 +35,7 @@ async function materialize(take, plan, measured, media) {
   validate(capturedPlan);
   const vtt = await readFile(media.captionsPath, 'utf8');
   const cues = [...vtt.replaceAll('\r', '').matchAll(/^(\d+:\d\d:\d\d\.\d{3}) --> (\d+:\d\d:\d\d\.\d{3})\n([^\n]+)/gm)];
-  if (cues.length !== measured.length) throw new Error('Enclave caption timings do not cover every storyboard beat.');
+  if (cues.length !== measured.length) throw new Error('Enclave caption timings do not cover every storyboard clip.');
   const captions = [];
   let previousEnd = 0;
   const timeline = cues.map(([, from, to, label], index) => {
@@ -87,7 +87,7 @@ export async function recordPreview(plan, take, previewId, connect = connectPrev
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const measured = [];
     const result = await session.run(async () => {
-      for (const [index, beat] of plan.beats.entries()) {
+      for (const [index, beat] of plan.clips.entries()) {
         const id = beatId(beat, index);
         await session.step(id, async activePage => {
           const began = performance.now();

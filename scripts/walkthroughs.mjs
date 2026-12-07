@@ -31,7 +31,7 @@ for (const name of names) {
   const output = path.join(projectDir, relative);
   await exportCut({
     capture: project.capture, cut, videoPath: path.join(projectDir, 'takes', id, 'demo.mp4'),
-    outputPath: output, videosDir: path.join(projectDir, 'videos'),
+    outputPath: output, videosDir: path.join(projectDir, 'videos'), audioDir: path.join(projectDir, 'audio'),
   });
   project.exports.tutorial = '/media/' + relative;
   await writeJson(path.join(projectDir, 'project.json'), project);

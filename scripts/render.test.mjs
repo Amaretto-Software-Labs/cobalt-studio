@@ -16,7 +16,7 @@ const capture = {
 test('storyboard zoom follows the recorded target in both cuts', () => {
   const recorded = structuredClone(capture);
   recorded.timeline[0].target = { x: 800, y: 120, width: 320, height: 120 };
-  const cuts = createCuts(recorded, { beats: [{ zoom: 3.5 }, { zoom: 2.8 }] });
+  const cuts = createCuts(recorded, { clips: [{ zoom: 3.5 }, { zoom: 2.8 }] });
   for (const cut of Object.values(cuts)) {
     assert.equal(cut.shots[0].zoom, 3.5);
     assert.equal(cut.shots[0].focusX, 0.75);
