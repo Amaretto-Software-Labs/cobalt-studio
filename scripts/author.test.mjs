@@ -149,27 +149,35 @@ async function openStudio(t, fixture, { softwareRenderer = true } = {}) {
   return { origin, directory, page, browser };
 }
 
-test('editor theme follows the system and remembers an explicit choice', async t => {
+test('expanded theme picker remembers separate palettes and follows the system', async t => {
   const { page, origin } = await openStudio(t);
-  const theme = page.getByRole('combobox', { name: 'Editor theme' });
-  const header = page.locator('.header');
+  const trigger = page.getByRole('button', { name: 'Choose a theme' });
+  const gallery = page.getByRole('dialog', { name: 'Choose a theme' });
+  const root = page.locator('html');
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto(origin);
-  await expect(theme).toHaveValue('system');
-  await expect(header).toHaveCSS('background-color', 'rgb(17, 17, 17)');
+  await expect(root).toHaveAttribute('data-theme-id', 'cobalt-dark');
   await page.emulateMedia({ colorScheme: 'light' });
-  await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await theme.selectOption('dark');
+  await expect(root).toHaveAttribute('data-theme-id', 'cobalt-light');
+  await trigger.click();
+  await expect(gallery.locator('[data-theme-card]')).toHaveCount(22);
+  await gallery.getByRole('button', { name: 'Solarized Light', exact: true }).click();
+  await expect(gallery.getByRole('button', { name: 'System', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.header')).toHaveCSS('background-color', 'rgb(253, 246, 227)');
+  await gallery.getByRole('button', { name: 'Catppuccin Mocha' }).click();
+  await expect(root).toHaveAttribute('data-theme-id', 'catppuccin-mocha');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
   await page.reload();
-  await expect(theme).toHaveValue('dark');
-  await expect(header).toHaveCSS('background-color', 'rgb(17, 17, 17)');
+  await expect(page.locator('.header')).toHaveCSS('background-color', 'rgb(30, 30, 46)');
   const second = await page.context().newPage();
   await second.goto(origin);
-  await theme.selectOption('light');
-  await expect(second.getByRole('combobox', { name: 'Editor theme' })).toHaveValue('light');
-  await theme.selectOption('system');
+  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await expect(second.locator('html')).toHaveAttribute('data-theme-id', 'solarized-light');
+  await trigger.click();
+  await gallery.getByRole('button', { name: 'System', exact: true }).click();
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(header).toHaveCSS('background-color', 'rgb(17, 17, 17)');
+  await expect(root).toHaveAttribute('data-theme-id', 'catppuccin-mocha');
 });
 
 async function submitAndWait(page, action, button) {

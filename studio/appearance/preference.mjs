@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: MIT
+import { themes } from './catalog.mjs';
+
+export { themes };
+const storageKey = 'cobalt-studio-theme';
+const system = window.matchMedia('(prefers-color-scheme: dark)');
+const listeners = new Set();
+const get = (id, scheme) => themes.find(t => t.id === id && t.scheme === scheme)
+  ?? themes.find(t => t.id === 'cobalt-' + scheme);
+
+function read() {
+  let saved;
+  try {
+    const raw = localStorage.getItem(storageKey);
+    saved = raw === 'dark' || raw === 'light' ? { mode: raw } : JSON.parse(raw);
+  } catch { /* Start in system mode when storage is unavailable or malformed. */ }
+  return {
+    mode: ['dark', 'light'].includes(saved?.mode) ? saved.mode : 'system',
+    light: get(saved?.light, 'light').id,
+    dark: get(saved?.dark, 'dark').id,
+  };
+}
+
+function buttonText(color) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255)
+    .map(c => c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b > .17913 ? '#000000' : '#FFFFFF';
+}
+
+let state;
+function apply(preference) {
+  const systemScheme = system.matches ? 'dark' : 'light';
+  const scheme = preference.mode === 'system' ? systemScheme : preference.mode;
+  const theme = get(preference[scheme], scheme);
+  const root = document.documentElement;
+  root.dataset.theme = scheme;
+  root.dataset.themeId = theme.id;
+  for (const role of ['canvas','panel','input','border','text','textMuted','textBright','accent']) {
+    const name = role.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+    root.style.setProperty('--color-' + name, theme[role]);
+  }
+  root.style.setProperty('--color-accent-contrast', buttonText(theme.accent));
+  state = { preference, theme, systemScheme };
+  for (const notify of listeners) notify();
+}
+
+function save(preference) {
+  try { localStorage.setItem(storageKey, JSON.stringify(preference)); } catch { /* Session-only. */ }
+  apply(preference);
+}
+export function setMode(mode) { save({ ...state.preference, mode }); }
+export function selectTheme(theme) {
+  const keepSystem = state.preference.mode === 'system' && theme.scheme === state.systemScheme;
+  save({ ...state.preference, mode: keepSystem ? 'system' : theme.scheme, [theme.scheme]: theme.id });
+}
+export function subscribe(notify) { listeners.add(notify); return () => listeners.delete(notify); }
+export function snapshot() { return state; }
+
+apply(read());
+system.addEventListener('change', () => apply(state.preference));
+window.addEventListener('storage', event => {
+  if (event.key === storageKey || event.key === null) apply(read());
+});

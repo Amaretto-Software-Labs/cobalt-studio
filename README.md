@@ -44,6 +44,20 @@ Import a storyboard for that app through **Load / save scripts** and click **Loa
 
 To capture a static digital twin, set `STUDIO_STAGE_DIR` to its built directory instead of setting `STUDIO_APP_URL`. With both variables unset, Studio records its own sample workflows. Set `CHROMIUM_PATH` to use an installed Chromium-compatible browser.
 
+### Run in a headless task
+
+From a Studio checkout, install Node.js 26 and FFmpeg (including ffprobe) on the task runner. Install the project dependencies and Chromium. On Linux, Playwright can also install Chromium’s system dependencies if the runner permits it.
+
+```sh
+npm ci
+npx playwright install --with-deps chromium
+npm run record -- examples/style-title.json artifacts/title-take
+```
+
+The example launches its own capture target. Collect `artifacts/title-take/demo.mp4` for the recorded interaction, `manifest.json` for beat timing, and `captions.vtt` for subtitles. For a different app, start the app in the same task and set `STUDIO_APP_URL` to its loopback origin before recording its storyboard. Use a fresh output directory for each run.
+
+To render the three bundled walkthroughs with their camera framing, titles and effects, run `npm run walkthroughs -- artifacts/finished-films`. It writes one finished MP4 and an editable project per walkthrough. Save the desired files as task outputs before the workspace expires.
+
 ### Agent skills
 
 - [Capture a running app](.agents/skills/capture-running-app/SKILL.md) connects Studio to an existing app and verifies its recorded interactions.
