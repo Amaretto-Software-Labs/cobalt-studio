@@ -162,7 +162,7 @@ test('expanded theme picker remembers separate palettes and follows the system',
   await trigger.click();
   await expect(gallery.locator('[data-theme-card]')).toHaveCount(22);
   await gallery.getByRole('button', { name: 'Solarized Light', exact: true }).click();
-  await expect(gallery.getByRole('button', { name: 'System', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(gallery.getByRole('radio', { name: 'System', exact: true })).toBeChecked();
   await expect(page.locator('.header')).toHaveCSS('background-color', 'rgb(253, 246, 227)');
   await gallery.getByRole('button', { name: 'Catppuccin Mocha' }).click();
   await expect(root).toHaveAttribute('data-theme-id', 'catppuccin-mocha');
@@ -175,9 +175,43 @@ test('expanded theme picker remembers separate palettes and follows the system',
   await page.getByRole('button', { name: 'Switch to light mode' }).click();
   await expect(second.locator('html')).toHaveAttribute('data-theme-id', 'solarized-light');
   await trigger.click();
-  await gallery.getByRole('button', { name: 'System', exact: true }).click();
+  await gallery.getByRole('radio', { name: 'System', exact: true }).press('Space');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(root).toHaveAttribute('data-theme-id', 'catppuccin-mocha');
+});
+
+test('theme previews include imported Cobalt palettes and survive reload', async t => {
+  const { page, origin } = await openStudio(t);
+  await page.goto(origin);
+  const trigger = page.getByRole('button', { name: 'Choose a theme' });
+  await expect(trigger).toHaveText('Themes');
+  await trigger.click();
+  const gallery = page.getByRole('dialog', { name: 'Choose a theme' });
+  const nord = gallery.getByRole('button', { name: 'Nord', exact: true });
+  await expect(nord.locator('.theme-mock')).toHaveCSS('background-color', 'rgb(46, 52, 64)');
+  const ui = { canvas: '#101820', panel: '#18242E', input: '#1A2A35', border: '#4A6170', text: '#FFFFFF',
+    textMuted: '#D0DAE0', textBright: '#FFFFFF', accent: '#50C8FF', warning: '#FFD166', accentContrast: '#101820',
+    accentDim: '#2585B1', hover: '#274656' };
+  const upload = gallery.locator('input[type=file]');
+  const pack = { id: 'my-pack', name: 'My pack', version: 1, themes: [
+    { key: 'indigo', name: 'Indigo', scheme: 'dark', ui },
+  ] };
+  async function importPack(value) {
+    await upload.setInputFiles({ name: 'theme.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
+  }
+  await importPack(pack);
+  await expect(page.locator('html')).toHaveAttribute('data-theme-id', 'custom:my-pack:indigo');
+  const custom = gallery.getByRole('button', { name: 'Indigo Custom' });
+  await expect(custom.locator('.m-code .s')).toHaveCSS('background-color', 'rgb(255, 209, 102)');
+  await importPack({ ...pack, themes: [pack.themes[0], pack.themes[0]] });
+  await expect(gallery.getByRole('alert')).toBeVisible();
+  await expect(gallery.locator('[data-theme-card]')).toHaveCount(23);
+  await page.reload();
+  await expect(page.locator('.header')).toHaveCSS('background-color', 'rgb(16, 24, 32)');
+  await trigger.click();
+  await expect(custom).toBeFocused();
+  await gallery.getByRole('button', { name: 'Cobalt Dark', exact: true }).click();
+  await expect(page.locator('.header')).toHaveCSS('background-color', 'rgb(9, 9, 11)');
 });
 
 async function submitAndWait(page, action, button) {

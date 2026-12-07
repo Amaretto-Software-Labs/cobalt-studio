@@ -20,7 +20,7 @@ export function ThemePicker() {
   }
   useEffect(() => {
     if (!position) return;
-    panel.current.querySelector('.is-active')?.focus({ preventScroll: true });
+    panel.current.querySelector('[data-theme-card].is-active')?.focus();
     function outside(event) {
       if (!group.current.contains(event.target) && !panel.current.contains(event.target)) setPosition(null);
     }
@@ -41,7 +41,7 @@ export function ThemePicker() {
     </button>
     <button ref={trigger} className="icon-button theme-switcher-more" type="button" aria-label="Choose a theme" title="Choose a theme"
       aria-haspopup="dialog" aria-expanded={!!position} aria-controls={position ? panelId : undefined} onClick={toggleMenu}>
-      <ChevronDown size={13} />
+      <span>Themes</span><ChevronDown size={13} aria-hidden="true" />
     </button>
     {position && createPortal(<div ref={panel} id={panelId} role="dialog" aria-label="Choose a theme" className="theme-menu-panel" style={position}
       onKeyDown={event => {

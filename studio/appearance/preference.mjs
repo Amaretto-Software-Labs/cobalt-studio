@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: MIT
-import { themes } from './catalog.mjs';
+import { themes as builtInThemes } from './catalog.mjs';
+import { readThemePack, packThemes } from './theme-packs.mjs';
 
-export { themes };
+const packsKey = 'cobalt-studio-theme-packs';
+function readPacks() {
+  try {
+    return JSON.parse(localStorage.getItem(packsKey) ?? '[]').map(readThemePack);
+  } catch { return []; }
+}
+let themes = [...builtInThemes, ...readPacks().flatMap(packThemes)];
 const storageKey = 'cobalt-studio-theme';
 const system = window.matchMedia('(prefers-color-scheme: dark)');
 const listeners = new Set();
@@ -39,8 +46,12 @@ function apply(preference) {
     const name = role.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
     root.style.setProperty('--color-' + name, theme[role]);
   }
-  root.style.setProperty('--color-accent-contrast', buttonText(theme.accent));
-  state = { preference, theme, systemScheme };
+  for (const [role, token] of [['hover', '--color-hover'], ['accentDim', '--color-accent-dim']]) {
+    if (theme[role]) root.style.setProperty(token, theme[role]);
+    else root.style.removeProperty(token);
+  }
+  root.style.setProperty('--color-accent-contrast', theme.accentContrast ?? buttonText(theme.accent));
+  state = { preference, theme, themes, systemScheme };
   for (const notify of listeners) notify();
 }
 
@@ -53,11 +64,26 @@ export function selectTheme(theme) {
   const keepSystem = state.preference.mode === 'system' && theme.scheme === state.systemScheme;
   save({ ...state.preference, mode: keepSystem ? 'system' : theme.scheme, [theme.scheme]: theme.id });
 }
+export async function installThemePack(file) {
+  if (file.size > 1024 * 1024) throw new Error('Choose a theme pack smaller than 1 MiB.');
+  let value;
+  try { value = JSON.parse(await file.text()); } catch { throw new Error('The selected file is not valid JSON.'); }
+  const pack = readThemePack(value);
+  const packs = [...readPacks().filter(prior => prior.id !== pack.id), pack];
+  try { localStorage.setItem(packsKey, JSON.stringify(packs)); }
+  catch { throw new Error('This browser could not save the theme pack.'); }
+  themes = [...builtInThemes, ...packs.flatMap(packThemes)];
+  const installed = packThemes(pack);
+  const selected = installed.find(item => item.id === state.theme.id)
+    ?? installed.find(item => item.scheme === state.theme.scheme) ?? installed[0];
+  selectTheme(selected);
+}
 export function subscribe(notify) { listeners.add(notify); return () => listeners.delete(notify); }
 export function snapshot() { return state; }
 
 apply(read());
 system.addEventListener('change', () => apply(state.preference));
 window.addEventListener('storage', event => {
-  if (event.key === storageKey || event.key === null) apply(read());
+  if (event.key === packsKey || event.key === null) themes = [...builtInThemes, ...readPacks().flatMap(packThemes)];
+  if ([storageKey, packsKey, null].includes(event.key)) apply(read());
 });
