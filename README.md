@@ -62,3 +62,7 @@ npm test
 ```
 
 Studio uses the [MIT license](LICENSE). The bundled shaders come from [Radiant](https://github.com/pbakaus/radiant) under [MIT](licenses/LICENSE-Radiant.txt). The bundled [Inter font](https://github.com/rsms/inter) uses the [SIL Open Font License](licenses/LICENSE-Inter.txt).
+
+## Share an editable project
+
+Run `npm run package:project -- projects/my-cut my-cut.zip` from the repository root. Recipients can unzip, run `npm ci`, and reopen the saved timeline with `npm start`. Include a static app for re-recording with `--stage path/to/dist`. A custom storyboard catalog can be included with `--library path/to/scripts --default-script intro.json`. The catalog uses the same `samples.json` format as the bundled examples.

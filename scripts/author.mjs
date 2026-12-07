@@ -35,7 +35,7 @@ try {
   if (error.code !== 'ELOCKED') throw error;
   throw new Error('Another studio is using this project. Open its existing URL or close it before restarting.');
 }
-let project = await openProject(dir, path.join(root, 'examples/style-title.json'), values['import-take'], values['trim-top']);
+let project = await openProject(dir, process.env.STUDIO_DEFAULT_SCRIPT || path.join(root, 'examples/style-title.json'), values['import-take'], values['trim-top']);
 let operation = null;
 let proposing = false;
 let chatUpdate;
@@ -290,7 +290,7 @@ async function middleware(req, res, next) {
     return json(res, 200, project);
   }
   if (url.pathname === '/api/scripts' && req.method === 'GET') {
-    const demos = path.join(root, 'examples');
+    const demos = process.env.STUDIO_LIBRARY_DIR || path.join(root, 'examples');
     const ids = await readJson(path.join(demos, 'samples.json'));
     const samples = await Promise.all(ids.map(async id => ({
       id, storyboard: await readJson(path.join(demos, id + '.json')),

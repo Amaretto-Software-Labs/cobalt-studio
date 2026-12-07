@@ -11,7 +11,8 @@
     "start": "node scripts/author.mjs",
     "record": "node scripts/record.mjs",
     "test": "node --test --test-concurrency=1 \"scripts/*.test.mjs\"",
-    "walkthroughs": "node scripts/walkthroughs.mjs"
+    "walkthroughs": "node scripts/walkthroughs.mjs",
+    "package:project": "python3 scripts/package-project.py"
   },
   "dependencies": {
     "@playwright/test": "1.65.1",
