@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: MIT
+import React, { useEffect, useRef, useState } from 'react';
+import { shotAt } from './composition.mjs';
+import { cameraHandles, CameraGizmo } from './camera-gizmo.jsx';
+import { cameraGeometry, HEIGHT, projection, renderStage, WIDTH } from './stage-renderer.mjs';
+import { useStageGestures } from './stage-gestures.js';
+import './stage.css';
+
+const neutralCamera = { zoom: 1, focusX: 0.5, focusY: 0.5, tiltX: 0, tiltY: 0 };
+
+export function Stage({ visible, capture, cut, time, source, view, setView, shot, updateShot, busy, pause }) {
+  const canvas = useRef(null);
+  const surface = useRef(null);
+  const overlay = useRef(null);
+  const [size, setSize] = useState({ width: WIDTH, height: HEIGHT });
+  const pose = capture && cut ? shotAt(capture, cut, time) : null;
+  const geometry = cameraGeometry(capture, cut, pose ?? neutralCamera);
+  const project = projection(view);
+  const scale = Math.min(size.width / WIDTH, size.height / HEIGHT);
+  const handles = cameraHandles(project, geometry.camera, scale);
+  const { events, grab } = useStageGestures({ surface, overlay, view, setView, shot, updateShot, busy, pause, cutId: cut?.id });
+
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width && height) setSize({ width: Math.round(width), height: Math.round(height) });
+    });
+    observer.observe(surface.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    const ctx = canvas.current.getContext('2d');
+    ctx.setTransform(scale, 0, 0, scale, (size.width - WIDTH * scale) / 2, (size.height - HEIGHT * scale) / 2);
+    const video = source?.current;
+    const draw = () => renderStage(ctx, video, capture, pose ?? neutralCamera, time, project, geometry);
+    draw();
+    video?.addEventListener('seeked', draw);
+    video?.addEventListener('loadeddata', draw);
+    return () => {
+      video?.removeEventListener('seeked', draw);
+      video?.removeEventListener('loadeddata', draw);
+    };
+  }, [visible, size, scale, source, capture, pose, time, project, geometry]);
+
+  return (
+    <div className="studio-stage" ref={surface} tabIndex={0} role="group" aria-label="Stage viewport"
+      title="Drag to orbit · Shift-drag or right-drag to pan · Scroll to zoom · Double-click to frame" {...events}>
+      <canvas ref={canvas} width={size.width} height={size.height} role="img"
+        aria-label="3D stage overview showing the film camera, view frustum, focus point and recording plane" />
+      <svg ref={overlay} className="stage-overlay" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden="true">
+        {shot && !busy && <CameraGizmo handles={handles} grab={grab} />}
+      </svg>
+    </div>
+  );
+}

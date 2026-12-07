@@ -1,0 +1,25 @@
+{
+  "name": "walkthrough-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node scripts/author.mjs",
+    "record": "node scripts/record.mjs",
+    "test": "node --test --test-concurrency=1 \"scripts/*.test.mjs\"",
+    "walkthroughs": "node scripts/walkthroughs.mjs"
+  },
+  "dependencies": {
+    "@playwright/test": "1.65.1",
+    "lucide-react": "1.77.0",
+    "proper-lockfile": "4.1.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "rrweb": "2.3.1",
+    "vite": "8.3.8"
+  }
+}

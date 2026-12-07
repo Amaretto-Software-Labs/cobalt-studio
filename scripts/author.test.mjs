@@ -1,0 +1,1317 @@
+// SPDX-License-Identifier: MIT
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { chromium, expect } from '@playwright/test';
+import { beatCaption, validate } from './storyboard.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const packagedStage = path.join(root, 'stage');
+const width = 640;
+const height = 360;
+const duration = 2;
+const timeline = [
+  { id: 'open-picker', caption: 'Open the picker', start: 0, end: 1, target: { x: 70, y: 120, width: 140, height: 40 } },
+  { id: 'review-result', caption: 'Review the result', start: 1, end: 2, target: { x: 370, y: 210, width: 200, height: 50 } },
+];
+
+test('storyboard captions are usable as cut subtitles', () => {
+  const story = {
+    version: 1, title: 'Review one result', viewport: { width: 640, height: 360 }, start: '/',
+    ready: { role: 'heading', name: 'Ready' },
+    beats: [{ action: 'expectText', text: 'a'.repeat(310) }],
+  };
+  validate(story);
+  assert.equal(beatCaption(story.beats[0]).length, 300);
+  for (const caption of [{ text: 'Wrong shape' }, 'a'.repeat(301)]) {
+    assert.throws(() => validate({ ...story, beats: [{ ...story.beats[0], caption }] }), /Beat captions/);
+  }
+});
+
+test('a zero-hold action is visible in the last encoded frame', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'studio-author-test-still-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const take = path.join(directory, 'take');
+  const storyboard = path.join(directory, 'storyboard.json');
+  await Promise.all([
+    writeFile(path.join(directory, 'index.html'), `<!doctype html>
+      <style>body{background:rgb(200,20,20)} body[data-done]{background:rgb(20,200,20)}</style>
+      <h1>Capture ready</h1><button onclick="document.body.dataset.done = ''">Change color</button>`),
+    writeFile(storyboard, JSON.stringify({
+      version: 1, title: 'Zero-hold click', viewport: { width: 200, height: 200 }, start: '/',
+      ready: { role: 'heading', name: 'Capture ready' },
+      beats: [{ action: 'click', role: 'button', name: 'Change color', hold: 0, caption: 'Start red\n\nEnd green' }],
+    })),
+  ]);
+  execFileSync(process.execPath, ['scripts/record.mjs', storyboard, take], {
+    cwd: root, env: { ...process.env, STUDIO_STAGE_DIR: directory }, timeout: 20000,
+  });
+  const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(take, 'demo.mp4'),
+    '-vf', 'crop=2:2:10:180', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+  assert.ok(pixels[0] > 160 && pixels[1] < 40, 'The first frame shows the red background before the click.');
+  assert.ok(pixels.at(-3) < 40 && pixels.at(-2) > 160, 'The final frame shows the green background after the click.');
+  const captions = execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(take, 'demo.mp4'), '-map', '0:s:0', '-f', 'srt', '-'], { encoding: 'utf8' });
+  assert.match(captions.replaceAll('\r\n', '\n'), /Start red\n[^\n]*\nEnd green/);
+});
+
+async function prepareFixture(directory, fixture) {
+  await mkdir(directory);
+  const { duration, timeline, trimTop = 0 } = fixture;
+  const manifest = { width, height, duration, title: 'Inspect the sample', timeline, trimTop };
+  const storyboard = {
+    version: 1,
+    title: manifest.title,
+    viewport: { width, height },
+    start: '/',
+    ready: { role: 'button', name: 'Add title' },
+    beats: timeline.map(({ id, caption }) => ({ id, caption, action: 'expectText', text: caption })),
+  };
+  await Promise.all([
+    writeFile(path.join(directory, 'manifest.json'), JSON.stringify(manifest)),
+    writeFile(path.join(directory, 'storyboard.json'), JSON.stringify(storyboard)),
+  ]);
+  // Deliberately include sound to catch an export that accidentally keeps the source track.
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error',
+    '-f', 'lavfi', '-i', `testsrc2=size=${width}x${height}:rate=24:duration=${duration}`,
+    '-f', 'lavfi', '-i', `sine=frequency=440:duration=${duration}`, '-shortest',
+    '-c:v', 'libx264', '-c:a', 'aac', '-pix_fmt', 'yuv420p', path.join(directory, 'demo.mp4')]);
+}
+
+async function startAuthor(projectDir, fixtureDir, registerCleanup) {
+  const args = ['scripts/author.mjs', '--project', projectDir, '--port', '0'];
+  if (fixtureDir) args.push('--import-take', fixtureDir);
+  const env = { ...process.env };
+  if (!env.STUDIO_STAGE_DIR && existsSync(path.join(packagedStage, 'index.html'))) {
+    env.STUDIO_STAGE_DIR = packagedStage;
+  }
+  const child = spawn(process.execPath, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const exited = new Promise(resolve => child.once('close', resolve));
+  registerCleanup(async () => {
+    child.kill();
+    await exited;
+  });
+
+  return new Promise((resolve, reject) => {
+    let output = '';
+    const timeout = setTimeout(() => reject(new Error('Authoring server timed out.\n' + output)), 15000);
+    child.on('error', error => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    child.on('close', code => {
+      clearTimeout(timeout);
+      reject(new Error('Authoring server exited with status ' + code + '.\n' + output));
+    });
+    child.stderr.on('data', chunk => { output += chunk; });
+    child.stdout.on('data', chunk => {
+      output += chunk;
+      const match = output.match(/Walkthrough Studio: (http:\/\/127\.0\.0\.1:\d+)/);
+      if (match) {
+        clearTimeout(timeout);
+        resolve(match[1]);
+      }
+    });
+  });
+}
+
+async function chooseShader(page, label, name) {
+  await page.getByRole('button', { name: label, exact: true }).click();
+  const gallery = page.getByRole('dialog', { name: label + ' gallery' });
+  await gallery.getByRole('searchbox').fill(name);
+  await gallery.getByRole('button', { name, exact: true }).click();
+}
+
+async function openStudio(t, fixture, { softwareRenderer = true } = {}) {
+  const directory = await mkdtemp(path.join(tmpdir(), 'studio-author-tests-'));
+  const cleanups = [() => rm(directory, { recursive: true, force: true })];
+  t.after(async () => {
+    for (const cleanup of cleanups.reverse()) await cleanup();
+  });
+  const fixtureDir = fixture ? path.join(directory, 'fixture') : undefined;
+  if (fixtureDir) await prepareFixture(fixtureDir, fixture);
+  const origin = await startAuthor(path.join(directory, 'project'), fixtureDir, cleanup => cleanups.push(cleanup));
+
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    args: softwareRenderer ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] : [],
+  });
+  cleanups.push(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(5000);
+  return { origin, directory, page, browser };
+}
+
+async function submitAndWait(page, action, button) {
+  const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/' + action &&
+    response.request().method() === 'POST', { timeout: 95000 });
+  await page.getByRole('button', { name: button, exact: true }).click();
+  const response = await submitted;
+  assert.ok(response.ok(), await response.text());
+}
+
+async function downloadAndInspect(origin, output, directory, name) {
+  assert.match(output ?? '', new RegExp('/' + name + '-[\\w-]+\\.mp4$'));
+  const response = await fetch(new URL(output, origin));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Content-Type'), 'video/mp4');
+  const video = path.join(directory, name + '.mp4');
+  await writeFile(video, Buffer.from(await response.arrayBuffer()));
+  const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', video], { encoding: 'utf8' }));
+  assert.deepEqual(probe.streams.map(stream => stream.codec_type), ['video']);
+  const [stream] = probe.streams;
+  assert.equal(stream.codec_name, 'h264');
+  assert.equal(stream.width, 1280);
+  assert.equal(stream.height, 720);
+  assert.equal(stream.avg_frame_rate, '24/1');
+  assert.ok(Math.abs(Number(probe.format.duration) - duration) < 0.1);
+  execFileSync('ffmpeg', ['-v', 'error', '-i', video, '-f', 'null', '-']);
+  const frame = execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.5', '-i', video, '-frames:v', '1',
+    '-vf', 'crop=580:45:350:650', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+  let brightPixels = 0;
+  for (let i = 0; i < frame.length; i += 3) {
+    if (frame[i] > 200 && frame[i + 1] > 200 && frame[i + 2] > 200) brightPixels++;
+  }
+  return brightPixels;
+}
+
+test('edit and reload per-beat cuts, then export two silent videos from the same capture', { timeout: 160000 }, async t => {
+  const { origin, directory, page } = await openStudio(t, { duration, timeline });
+  await assert.rejects(startAuthor(path.join(directory, 'project'), undefined, cleanup => t.after(cleanup)), /Another studio is using this project/);
+  const getProject = () => fetch(origin + '/api/project').then(response => response.json());
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(origin);
+
+  await page.getByRole('button', { name: 'Tutorial', exact: true }).click();
+  await page.getByRole('tab', { name: 'Beats', exact: true }).click();
+  await page.getByRole('region', {name:'Script beats', exact:true}).getByRole('button', { name: /Review the result/ }).click();
+  const caption = page.getByLabel('Subtitle text');
+  await caption.fill('Read the result.');
+  await page.getByRole('button', { name: 'Center on target' }).click();
+  const zoom = page.getByRole('slider', { name: 'Zoom', exact: true });
+  const timing = page.getByRole('slider', { name: 'Transition duration' });
+  await timing.fill('0.8');
+  await zoom.press('End');
+  const changedZoom = Number(await zoom.inputValue());
+  assert.equal(changedZoom, 16);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Project saved.');
+  const saved = await getProject();
+  const shot = saved.cuts.tutorial.shots.find(shot => shot.beatId === 'review-result');
+  assert.equal(shot.caption, 'Read the result.');
+  assert.equal(shot.zoom, changedZoom);
+  assert.equal(shot.transitionSeconds, 0.8);
+  assert.equal(shot.focusX, (timeline[1].target.x + timeline[1].target.width / 2) / width);
+  assert.equal(shot.focusY, (timeline[1].target.y + timeline[1].target.height / 2) / height);
+  assert.equal(saved.cuts.tutorial.shots.find(shot => shot.beatId === 'open-picker').caption, 'Open the picker');
+  assert.equal(saved.cuts.tutorial.subtitles, true);
+  const previewRange = await fetch(origin + saved.capture.videoUrl, { headers: { Range: 'bytes=0-63' } });
+  assert.equal(previewRange.status, 206);
+  assert.equal((await previewRange.arrayBuffer()).byteLength, 64);
+
+  const invalid = structuredClone(saved.cuts.tutorial);
+  invalid.shots[0].beatId = 'unknown-beat';
+  const refused = await fetch(origin + '/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ edits: [{ cut: invalid, baseCut: saved.cuts.tutorial }], captureId: saved.capture.id }) });
+  assert.ok([400, 422].includes(refused.status));
+  assert.deepEqual((await getProject()).cuts.tutorial, saved.cuts.tutorial);
+
+  const stale = await fetch(origin + '/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ edits: [{ cut: { ...saved.cuts.tutorial, title: 'Conflicting edit' }, baseCut: { ...saved.cuts.tutorial, title: 'Old draft' } }], captureId: saved.capture.id }) });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, 'stale_project');
+  const staleRecord = await fetch(origin + '/api/record', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyboard: saved.storyboard, captureId: null }) });
+  assert.equal(staleRecord.status, 409);
+  assert.deepEqual((await getProject()).cuts, saved.cuts);
+
+  await page.reload();
+  await page.getByRole('tab', { name: 'Beats', exact: true }).click();
+  await page.getByRole('region', {name:'Script beats', exact:true}).getByRole('button', { name: /Review the result/ }).click();
+  await expect(caption).toHaveValue('Read the result.');
+  await expect(zoom).toHaveValue(String(changedZoom));
+  await expect(timing).toHaveValue('0.8');
+  const playhead = page.getByRole('slider', { name: 'Playhead' });
+  await expect.poll(async () => Number(await playhead.inputValue())).toBeGreaterThanOrEqual(1);
+
+  // Drop both the acknowledgement and a status response after the server accepts the render.
+  await page.route('**/api/export', async route => {
+    const response = await route.fetch();
+    assert.equal(response.status(), 202);
+    await route.abort('failed');
+  }, { times: 1 });
+  await page.route('**/api/exports/*', route => route.abort('failed'), { times: 1 });
+  await page.getByRole('button', { name: 'Export MP4' }).click();
+  await expect(page.getByRole('link', { name: 'Download MP4', exact: true })).toHaveAttribute('href', /\/tutorial-[\w-]+\.mp4$/);
+  const tutorialProject = await getProject();
+  const tutorial = await downloadAndInspect(origin, tutorialProject.exports.tutorial, directory, 'tutorial');
+
+  await page.getByRole('button', { name: 'Showcase', exact: true }).click();
+  await page.getByRole('region', {name:'Script beats', exact:true}).getByRole('button', { name: /Open the picker/ }).click();
+  const tilt = page.getByRole('slider', { name: 'Tilt Y', exact: true });
+  await tilt.press('ArrowRight');
+  const changedTilt = Number(await tilt.inputValue());
+  await submitAndWait(page, 'export', 'Export MP4');
+  await expect(page.getByRole('link', { name: 'Download MP4', exact: true })).toHaveAttribute('href', /\/showcase-[\w-]+\.mp4$/);
+  const showcaseProject = await getProject();
+  const showcase = await downloadAndInspect(origin, showcaseProject.exports.showcase, directory, 'showcase');
+  assert.equal(showcaseProject.capture.id, saved.capture.id);
+  assert.equal(showcaseProject.cuts.showcase.subtitles, false);
+  assert.equal(showcaseProject.cuts.showcase.shots.find(shot => shot.beatId === 'open-picker').tiltY, changedTilt);
+  assert.notEqual(changedTilt, 0);
+  assert.ok(tutorial > 100, 'The tutorial shows light subtitle text in the lower caption area');
+  assert.equal(showcase, 0, 'The showcase leaves the lower caption area empty');
+  // Tampering with a take after opening it must never silently use different footage for the next export.
+  const source = path.join(directory, 'project', 'takes', saved.capture.id, 'demo.mp4');
+  await writeFile(source, 'changed recording');
+  const changedSource = await fetch(origin + '/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cut: saved.cuts.tutorial, captureId: saved.capture.id, baseCut: saved.cuts.tutorial }) });
+  assert.match((await changedSource.json()).error, /recording has changed/);
+  assert.deepEqual((await getProject()).exports, showcaseProject.exports);
+  assert.deepEqual(errors, []);
+});
+
+test('a fresh project validates and records an edited storyboard', { timeout: 115000 }, async t => {
+  const { origin, page, directory } = await openStudio(t);
+  await page.goto(origin);
+  await expect(page.getByRole('button', { name: 'Record demo' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Export MP4' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Load / save scripts' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Demo script' });
+  const script = dialog.getByRole('textbox', { name: 'Storyboard JSON', exact: true });
+  const template = JSON.parse(await script.inputValue());
+  assert.equal(template.version, 1);
+  assert.ok(template.beats.length > 0);
+
+  await script.fill('{');
+  await page.getByRole('button', { name: 'Load to Timeline' }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: 'Restore script' }).click();
+  await expect(script).toHaveValue(JSON.stringify(template, null, 2));
+
+  const library = dialog.getByLabel('Script library');
+  await library.selectOption('timeline-title');
+  const sample = JSON.parse(await script.inputValue());
+  const custom = { ...sample, title: 'Saved script library test' };
+  await script.fill(JSON.stringify(custom));
+  await dialog.getByRole('button', { name: 'Save to library' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Script saved to this project.');
+  const stored = JSON.parse(await readFile(path.join(directory, 'project', 'script-library.json'), 'utf8'));
+  assert.deepEqual(stored[0].storyboard, custom);
+  await page.reload();
+  await page.getByRole('button', { name: 'Load / save scripts' }).click();
+  await library.selectOption(stored[0].id);
+  await expect(script).toHaveValue(JSON.stringify(custom, null, 2));
+  const downloading = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download JSON' }).click();
+  const download = await downloading;
+  assert.deepEqual(JSON.parse(await readFile(await download.path(), 'utf8')), custom);
+
+  // This reaches server validation without running a browser recording.
+  const invalid = JSON.stringify({ ...template, start: 'invalid' });
+  await script.fill(invalid);
+  await dialog.getByRole('button', { name: 'Load to Timeline' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('local route');
+  await expect(script).toHaveValue(invalid);
+  await expect(dialog.getByRole('button', { name: 'Load to Timeline' })).toBeEnabled();
+
+  const settings = { ...template, title: 'Timeline smoke take', viewport: { width: 980, height: 720 },
+    start: '/', ready: { role: 'button', name: 'Add title' },
+    beats: [{ id: 'settings', caption: 'Open settings', role: 'button', name: 'Add title', action: 'expect', hold: 750 }] };
+  await page.getByLabel('Load storyboard JSON', { exact: true }).setInputFiles({
+    name: 'settings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(settings)),
+  });
+  await expect(script).toHaveValue(JSON.stringify(settings));
+  const savedTake = page.waitForResponse(response => new URL(response.url()).pathname === '/api/record' &&
+    response.request().method() === 'POST', { timeout: 95000 });
+  await dialog.getByRole('button', { name: 'Load to Timeline' }).click();
+  await expect(script).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Loading to timeline…' })).toBeDisabled();
+  const response = await savedTake;
+  assert.ok(response.ok(), await response.text());
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('status')).toHaveText(/Recording complete/);
+  const project = await fetch(origin + '/api/project').then(response => response.json());
+  assert.equal(project.storyboard.title, settings.title);
+  assert.equal(project.capture.timeline.length, 1);
+  const [beat] = project.capture.timeline;
+  assert.equal(beat.id, settings.beats[0].id);
+  assert.ok(beat.target.width > 0);
+  assert.ok(beat.start <= beat.actionAt && beat.actionAt < beat.end);
+  assert.ok(Math.abs(beat.end - project.capture.duration) <= 0.1);
+  assert.equal(project.cuts.tutorial.shots[0].beatId, settings.beats[0].id);
+  assert.equal(project.cuts.showcase.shots[0].beatId, settings.beats[0].id);
+
+  await page.getByLabel('Subtitle text').fill('Keep this edited caption in the previous take.');
+  await submitAndWait(page, 'save', 'Save');
+  const previous = await fetch(origin + '/api/project').then(result => result.json());
+  page.once('dialog', confirmation => confirmation.accept());
+  await submitAndWait(page, 'record', 'Record demo');
+  const active = await fetch(origin + '/api/project').then(result => result.json());
+  assert.notEqual(active.capture.id, previous.capture.id);
+  const snapshot = path.join(directory, 'project', 'takes', previous.capture.id, 'project.json');
+  assert.deepEqual(JSON.parse(await readFile(snapshot, 'utf8')), previous);
+});
+
+test('protect in-progress edits and reject stale edits to the same cut', { timeout: 60000 }, async t => {
+  const { origin, page, browser } = await openStudio(t, {
+    duration: 4,
+    trimTop: 140,
+    timeline: [
+      { id: 'first', caption: 'First beat', start: 0, end: 1.5 },
+      { id: 'second', caption: 'Second beat', start: 2, end: 4 },
+    ],
+  });
+  const other = await browser.newPage();
+  await Promise.all([page.goto(origin), other.goto(origin)]);
+  const caption = page.getByLabel('Subtitle text');
+  const save = context => context.getByRole('button', { name: 'Save', exact: true }).click();
+
+  // An existing take needs confirmation even before a local edit.
+  page.once('dialog', async confirmation => {
+    assert.match(confirmation.message(), /replaces the active capture and resets both cuts/);
+    await confirmation.dismiss();
+  });
+  await page.getByRole('button', { name: 'Record demo' }).click();
+  await expect(page.getByRole('button', { name: 'Export MP4' })).toBeEnabled();
+
+  // A pause during caption editing keeps the underlying cut from moving to another beat.
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await caption.focus();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await caption.fill('My local draft');
+  await page.waitForFunction(() => {
+    const video = document.querySelector('video');
+    return video.paused && !video.seeking;
+  });
+  const pausedAt = await page.locator('video').evaluate(video => video.currentTime);
+  await sleep(300);
+  assert.equal(await page.locator('video').evaluate(video => video.currentTime), pausedAt);
+  await page.getByRole('button', { name: 'Stage', exact: true }).click();
+  const stage = page.getByRole('img', { name: /3D stage overview/ });
+  await expect.poll(() => stage.evaluate(canvas => canvas.getContext('2d').getImageData(10, 10, 1, 1).data[3])).toBe(255);
+  const wideStage = await stage.evaluate(canvas => canvas.toDataURL());
+  await page.getByRole('slider', { name: 'Zoom', exact: true }).fill('2');
+  await expect.poll(() => stage.evaluate(canvas => canvas.toDataURL())).not.toBe(wideStage);
+  await expect(page.getByRole('slider', { name: 'Playhead' })).toBeVisible();
+  await page.getByRole('slider', { name: 'Playhead' }).fill('1.75');
+  await expect(caption).toHaveValue('My local draft');
+
+  // Start with the same saved cut in both editors, then commit a competing revision.
+  await expect.poll(async () => (await (await page.request.get(origin + '/api/project')).json()).cuts.tutorial.shots[0].caption).toBe('My local draft');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveText('Saved');
+  await other.reload();
+  await other.getByLabel('Subtitle text').fill('Edited in another tab');
+  await save(other);
+  await expect(other.getByText('Project saved.', { exact: true })).toBeVisible();
+  await caption.fill('My conflicting edit');
+  await save(page);
+  const reload = page.getByRole('button', { name: 'Reload project' });
+  await expect(reload).toBeVisible();
+  await expect(caption).toHaveValue('My conflicting edit');
+  page.once('dialog', async confirmation => { await confirmation.accept(); });
+  await reload.click();
+  await expect(caption).toHaveValue('Edited in another tab');
+
+  // Server-side script validation leaves the edited JSON visible.
+  await page.getByRole('button', { name: 'Load / save scripts' }).click();
+  const scriptDialog = page.getByRole('dialog', { name: 'Demo script' });
+  const invalid = JSON.stringify({ ...JSON.parse(await scriptDialog.getByLabel('Storyboard JSON', { exact: true }).inputValue()), version: 99 });
+  await scriptDialog.getByLabel('Storyboard JSON', { exact: true }).fill(invalid);
+  page.once('dialog', async confirmation => { await confirmation.accept(); });
+  await scriptDialog.getByRole('button', { name: 'Load to Timeline' }).click();
+  await expect(scriptDialog.getByRole('alert')).toBeVisible();
+  await expect(scriptDialog.getByLabel('Storyboard JSON', { exact: true })).toHaveValue(invalid);
+});
+
+async function dragCameraHandle(page, field) {
+  const grip = page.locator('[data-handle="' + field + '"]');
+  const vector = await grip.evaluate(element => {
+    const shape = element.querySelector('line,polyline');
+    const length = shape.getTotalLength(), matrix = element.getScreenCTM();
+    for (let fraction = .95; fraction > .05; fraction -= .025) {
+      const along = length * fraction;
+      const tip = shape.getPointAtLength(along).matrixTransform(matrix);
+      if (document.elementFromPoint(tip.x, tip.y)?.closest('[data-handle]') !== element) continue;
+      const prior = shape.getPointAtLength(along - 1).matrixTransform(matrix);
+      const distance = Math.hypot(tip.x - prior.x, tip.y - prior.y);
+      return { x: tip.x, y: tip.y, dx: (tip.x - prior.x) / distance, dy: (tip.y - prior.y) / distance };
+    }
+    throw new Error('Cannot grab ' + element.dataset.handle);
+  });
+  await page.mouse.move(vector.x, vector.y);
+  await page.mouse.down();
+  await page.mouse.move(vector.x + vector.dx * 12, vector.y + vector.dy * 12, {steps: 3});
+  await page.mouse.up();
+}
+
+test('navigate the stage independently and save camera drags to the selected beat', async t => {
+  const { origin, page } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const button = name => page.getByRole('button', { name, exact: true });
+  await button('Stage').click();
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 2);
+  const cameraPosition = () => page.locator('[data-handle="aim"]').getAttribute('cx');
+  const original = await cameraPosition();
+  const surface = page.getByRole('group', {name:'Stage viewport'});
+  const bounds = await surface.boundingBox();
+  const x = bounds.x + bounds.width * .15, y = bounds.y + bounds.height * .25;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 75, y + 15);
+  await page.mouse.up();
+  await expect.poll(cameraPosition).not.toBe(original);
+  await page.mouse.down({button:'right'});
+  await page.mouse.move(x + 40, y + 30);
+  await page.mouse.up({button:'right'});
+  const panned = await cameraPosition();
+  await page.mouse.wheel(0, -70);
+  await expect.poll(cameraPosition).not.toBe(panned);
+  await expect(button('Save')).toBeDisabled();
+  await surface.press('Home');
+  await expect.poll(cameraPosition).toBe(original);
+
+  await button('Next beat').click();
+  for (const [field, label] of [['panX', 'Pan X'], ['panY', 'Pan Y'], ['tiltX', 'Tilt X'], ['tiltY', 'Tilt Y']]) {
+    const slider = page.getByRole('slider', { name: label, exact: true });
+    const initial = await slider.inputValue();
+    await dragCameraHandle(page, field);
+    await expect(slider).not.toHaveValue(initial);
+  }
+  const tilt = Number(await page.getByRole('slider', { name: 'Tilt Y' }).inputValue());
+  assert.notEqual(tilt, 0);
+  await dragCameraHandle(page, 'zoom');
+  await submitAndWait(page, 'save', 'Save');
+  const saved = await (await page.request.get(origin + '/api/project')).json();
+  assert.equal(saved.cuts.tutorial.shots[0].tiltY, 0);
+  assert.ok(Math.abs(saved.cuts.tutorial.shots[1].tiltY - tilt) <= 0.5);
+});
+
+test('resize and collapse both panels while switching synchronized preview views', async t => {
+  const { origin, page } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  await expect(page.getByRole('button', { name: 'Split', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const resolution = page.getByRole('combobox', { name: 'Export resolution' });
+  await resolution.selectOption('1080');
+  await submitAndWait(page, 'save', 'Save');
+  await page.reload();
+  await expect(resolution).toHaveValue('1080');
+  const button = name => page.getByRole('button', { name, exact: true });
+  const separator = name => page.getByRole('separator', { name: 'Resize ' + name });
+  const width = async locator => (await locator.boundingBox()).width;
+  await page.getByRole('tab', { name: 'Beats', exact: true }).click();
+  for (const [label, delta] of [['Beats', 46], ['Inspector', -46]]) {
+    const panel = page.locator('.side-' + label.toLowerCase());
+    const handle = separator(label);
+    const before = await width(panel);
+    const box = await handle.boundingBox();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + delta, y);
+    await page.mouse.up();
+    assert.equal(await width(panel), before + 46);
+    await handle.press(delta > 0 ? 'ArrowRight' : 'ArrowLeft');
+    assert.equal(await width(panel), before + 62);
+    await button('Collapse ' + label).click();
+    await expect(panel.locator('.panel-content')).toBeHidden();
+    await button('Expand ' + label).click();
+    assert.equal(await width(panel), before + 62);
+  }
+
+  await button('Collapse Beats').click();
+  await button('Collapse Inspector').click();
+  await button('Split').click();
+  const film = page.getByRole('img', { name: 'Tutorial preview' });
+  const stage = page.getByRole('img', { name: /3D stage overview/ });
+  await expect(film).toBeVisible();
+  const left = await stage.boundingBox(), right = await film.boundingBox();
+  assert.ok(left.x + left.width <= right.x && Math.abs(left.y - right.y) < 2);
+  assert.equal(left.x, 0);
+  assert.equal(right.x + right.width, page.viewportSize().width);
+
+  async function dragDivider(name, dx, dy) {
+    const handle = separator(name);
+    const box = await handle.boundingBox();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy);
+    await page.mouse.up();
+  }
+  await dragDivider('Stage and Film', 100, 0);
+  await expect.poll(() => width(stage)).toBeCloseTo(left.width + 100, 0);
+  await expect.poll(() => width(film)).toBeCloseTo(right.width - 100, 0);
+  const dock = page.locator('.timeline-dock');
+  const initialDock = await dock.boundingBox();
+  assert.equal(initialDock.y + initialDock.height, page.viewportSize().height);
+  await dragDivider('Timeline', 0, -70);
+  await expect.poll(async () => (await dock.boundingBox()).height).toBe(initialDock.height + 70);
+  const resizedDock = await dock.boundingBox();
+  assert.equal(resizedDock.y + resizedDock.height, page.viewportSize().height);
+  const subtitles = await page.locator('.subtitle-track').boundingBox();
+  assert.ok(page.viewportSize().height - subtitles.y - subtitles.height <= 6);
+  await separator('Timeline').press('ArrowDown');
+  await expect.poll(async () => (await dock.boundingBox()).height).toBe(initialDock.height + 54);
+  assert.equal(await page.locator('video').count(), 1);
+  await page.waitForFunction(() => document.querySelector('video').readyState >= 2);
+  const currentFrame = () => film.evaluate(canvas => canvas.toDataURL());
+  const before = await currentFrame();
+  await dragCameraHandle(page, 'zoom');
+  await expect.poll(currentFrame).not.toBe(before);
+  await button('Next beat').click();
+  await expect.poll(() => page.locator('video').evaluate(video => video.currentTime)).toBe(1);
+  await button('Stage').click();
+  await expect(film).toBeHidden();
+  await button('Film').click();
+  await expect(stage).toHaveCount(0);
+  assert.equal(await page.locator('video').evaluate(video => video.currentTime), 1);
+
+  await page.setViewportSize({ width: 390, height: 840 });
+  await button('Split').click();
+  await button('Expand Beats').click();
+  const mobileHandle = separator('Beats');
+  await expect(mobileHandle).toHaveAttribute('aria-orientation', 'horizontal');
+  const height = Number(await mobileHandle.getAttribute('aria-valuenow'));
+  await mobileHandle.press('ArrowDown');
+  await expect(mobileHandle).toHaveAttribute('aria-valuenow', String(height + 16));
+  await expect(stage).toBeVisible();
+  await expect(film).toBeVisible();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+test('script library and JSON restore manual text layers on the existing take', { timeout: 35000 }, async t => {
+  const { page, origin } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const getProject = () => fetch(origin + '/api/project').then(r => r.json());
+  const initial = await getProject();
+  const button = name => page.getByRole('button', { name, exact: true });
+  const script = page.getByLabel('Storyboard JSON', { exact: true });
+  const id = initial.cuts.showcase.shots[0].beatId;
+  await button('Showcase').click();
+  await button('Add title').click();
+  await page.getByLabel('Title text', { exact: true }).fill('Summer launch');
+  await chooseShader(page, 'Title style', 'Gradient sweep');
+  await button('Cut settings').click();
+  await page.getByLabel('Picture starts at (s)').fill('1');
+  await page.getByLabel('Picture starts at (s)').press('Enter');
+  await button('Edit subtitle: Open the picker').click();
+  await page.getByLabel('Subtitle text', { exact: true }).fill('Edit the title');
+  await page.getByLabel('Override subtitle style').check();
+  await chooseShader(page, 'Subtitle style', 'Soft glow');
+  await page.getByRole('switch', { name: 'Subtitles' }).check();
+  await button('Load / save scripts').click();
+
+  const projected = JSON.parse(await script.inputValue());
+  assert.equal(projected.cuts.showcase.titles[0].text, 'Summer launch');
+  assert.equal(projected.cuts.showcase.titles[0].style.preset, 'gradient');
+  assert.equal(projected.cuts.showcase.pictureStartFrame, 24);
+  assert.equal(projected.cuts.showcase.beatCaptions[id], 'Edit the title');
+  assert.equal(projected.cuts.showcase.beatCaptionStyles[id].preset, 'glow');
+  assert.equal(projected.cuts.showcase.subtitles, true);
+  assert.equal(projected.cuts.tutorial, undefined);
+
+  await button('Save to library').click();
+  await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Script saved to this project.');
+  const library = await fetch(origin + '/api/scripts').then(r => r.json());
+  const saved = library.saved.find(item => item.storyboard.cuts?.showcase?.titles?.[0]?.text === 'Summer launch');
+  assert.deepEqual(saved.storyboard, projected);
+  const download = page.waitForEvent('download');
+  await button('Download JSON').click();
+  const file = await (await download).path();
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), projected);
+
+  const revised = structuredClone(projected);
+  revised.cuts.showcase.beatCaptions[id] = 'Imported caption';
+  await page.getByLabel('Load storyboard JSON').setInputFiles({
+    name: 'updated.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(revised)),
+  });
+  await expect(script).toHaveValue(JSON.stringify(revised));
+  await button('Load to Timeline').click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  const imported = await getProject();
+  assert.equal(imported.capture.id, initial.capture.id);
+  assert.equal(imported.cuts.showcase.shots[0].caption, 'Imported caption');
+  assert.deepEqual(imported.cuts.tutorial, initial.cuts.tutorial);
+
+  await button('Load / save scripts').click();
+  await page.getByLabel('Script library').selectOption(saved.id);
+  await expect(script).toHaveValue(JSON.stringify(projected, null, 2));
+  await button('Load to Timeline').click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  const restored = await getProject();
+  assert.equal(restored.capture.id, initial.capture.id);
+  assert.equal(restored.cuts.showcase.shots[0].caption, 'Edit the title');
+  assert.equal(restored.cuts.showcase.shots[0].captionStyle.preset, 'glow');
+  assert.equal(restored.cuts.showcase.titles[0].style.preset, 'gradient');
+  assert.equal(restored.cuts.showcase.pictureStartFrame, 24);
+  assert.equal(restored.cuts.showcase.subtitles, true);
+  assert.deepEqual(restored.cuts.tutorial, initial.cuts.tutorial);
+});
+
+test('Chat automatically records revisions and restores the script conversation across reloads and imports', { timeout: 95000 }, async t => {
+  const { page, origin } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const tab = name => page.getByRole('tab', { name, exact: true });
+  const button = name => page.getByRole('button', { name, exact: true });
+  const prompt = page.getByRole('textbox', { name: 'Message Codex' });
+  const log = page.getByRole('log', { name: 'Script conversation' });
+  const getProject = () => fetch(origin + '/api/project').then(r => r.json());
+  const project = await getProject();
+  const requests = [];
+  let release;
+  await page.route('**/api/script-agent', async route => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    if (requests.length === 1) await new Promise(resolve => { release = resolve; });
+    const answer = requests.length === 1
+      ? { summary: 'Updated the title.', storyboard: { ...body.storyboard, title: 'Revised title',
+          start: '/', ready: { role: 'button', name: 'Add title' },
+          beats: [{ id: 'general', action: 'expect', role: 'button', name: 'Add title', hold: 0 }] } }
+      : { summary: 'We changed the title.', storyboard: null };
+    await route.fulfill({ json: answer });
+  });
+  await expect(page.getByRole('tab').first()).toHaveAccessibleName('Chat');
+  await expect(tab('Chat')).toHaveAttribute('aria-selected', 'true');
+  assert.ok(await page.locator('.side-beats').getByRole('log').isVisible());
+  await prompt.fill('Rename this demo');
+  await prompt.press('Enter');
+  await expect(log).toContainText('Working…');
+  await tab('Beats').click();
+  await expect.poll(() => requests.length).toBe(1);
+  const recorded = page.waitForResponse(r => r.url().endsWith('/api/chat'), { timeout: 90000 });
+  release();
+  await tab('Chat').click();
+  assert.ok((await recorded).ok());
+  await expect(log).toContainText('Updated the title.');
+  const revised = await getProject();
+  assert.notEqual(revised.capture.id, project.capture.id);
+  assert.equal(revised.capture.timeline[0].id, 'general');
+  await page.reload();
+  await expect(log).toContainText('Updated the title.');
+  await button('Collapse Chat').click();
+  await button('Expand Chat').click();
+  await expect(log).toContainText('Rename this demo');
+  await prompt.fill('What did we change?');
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/chat'));
+  await button('Send').click();
+  assert.ok((await saved).ok());
+  await expect(log).toContainText('We changed the title.');
+  assert.deepEqual(requests[1].history, [{ instruction: 'Rename this demo', reply: 'Updated the title.' }]);
+  assert.equal(requests[1].storyboard.title, 'Revised title');
+  assert.equal((await getProject()).capture.id, revised.capture.id);
+  await page.reload();
+  await expect(log).toContainText('We changed the title.');
+  await button('Load / save scripts').click();
+  assert.equal(JSON.parse(await page.getByLabel('Storyboard JSON', { exact: true }).inputValue()).title, 'Revised title');
+  const exported = page.waitForEvent('download');
+  await button('Download JSON').click();
+  const file = await (await exported).path();
+  const copy = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(copy.conversation.length, 2);
+  assert.deepEqual(copy, (await getProject()).storyboard);
+  const library = await fetch(origin + '/api/scripts').then(r => r.json());
+  assert.deepEqual(library.saved[0].storyboard, copy);
+  await page.getByLabel('Script library').selectOption(library.samples[0].id);
+  await button('Close script').click();
+  await expect(log).not.toContainText('Rename this demo');
+  await button('Load / save scripts').click();
+  await page.getByLabel('Load storyboard JSON').setInputFiles(file);
+  await button('Close script').click();
+  await expect(log).toContainText('Rename this demo');
+  await expect(log).toContainText('We changed the title.');
+  const stale = await fetch(origin + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyboard: copy, edited: false, captureId: revised.capture.id, chatRevision: revised.chatRevision }) });
+  assert.equal(stale.status, 409);
+
+  // A structurally valid but unrecordable action keeps the prior media and the revised conversation.
+  const failedDraft = { ...copy, beats: [{ action: 'press', text: 'NotARealPlaywrightKey',
+    role: 'button', name: 'Add title' }], conversation: [...copy.conversation, { instruction: 'Try a shortcut', reply: 'Added a keyboard shortcut.' }] };
+  const failed = await fetch(origin + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyboard: failedDraft, edited: true, captureId: revised.capture.id, chatRevision: (await getProject()).chatRevision }) });
+  const result = await failed.json();
+  assert.match(result.recordingError, /Recording failed/);
+  assert.equal(result.project.capture.id, revised.capture.id);
+  assert.deepEqual(result.project.scriptDraft, failedDraft);
+  await page.reload();
+  await expect(log).toContainText('Added a keyboard shortcut.');
+  const invalid = await fetch(origin + '/api/script-agent', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyboard: project.storyboard, instruction: 'Follow up', history: ['bad turn'] }) });
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json()).error, /Invalid script conversation/);
+});
+
+test('dragging beat durations and order updates preview, saved cut and exported timing', { timeout: 90000 }, async t => {
+  const { origin, page, directory } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const clip = n => page.getByRole('button', { name: 'Jump to beat ' + n, exact: true });
+  const edge = n => page.getByRole('slider', { name: 'Duration of beat ' + n, exact: true });
+  const handle = await edge(1).boundingBox();
+  const x = handle.x + handle.width / 2, y = handle.y + handle.height / 2;
+  const width = (await page.locator('.clips').boundingBox()).width;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + width * 0.5 / 2.2, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(edge(1)).toHaveAttribute('aria-valuenow', '1.5');
+  await page.keyboard.press('Meta+z');
+  await expect(edge(1)).toHaveAttribute('aria-valuenow', '1');
+  await expect(page.getByRole('button', { name: 'Undo timeline edit' })).toBeDisabled();
+  await page.keyboard.press('Meta+Shift+z');
+  await expect(edge(1)).toHaveAttribute('aria-valuenow', '1.5');
+  const to = await clip(2).boundingBox();
+  await clip(1).dragTo(clip(2), { targetPosition: { x: to.width * 0.8, y: to.height / 2 } });
+  await expect(clip(1)).toContainText('Review the result');
+  await edge(1).press('ArrowLeft');
+  await submitAndWait(page, 'save', 'Save');
+  await page.reload();
+  await expect(clip(1)).toContainText('Review the result');
+  await expect(edge(2)).toHaveAttribute('aria-valuenow', '1.5');
+  const scrub = page.getByRole('slider', { name: 'Playhead' });
+  await scrub.fill('0.2');
+  await expect.poll(() => page.locator('video').evaluate(video => video.currentTime)).toBeCloseTo(1 + 4 / 24);
+  await scrub.fill('2.35');
+  await expect.poll(() => page.locator('video').evaluate(video => video.currentTime)).toBeCloseTo(23 / 24);
+  await page.getByRole('button', { name: 'Showcase', exact: true }).click();
+  await expect(clip(1)).toContainText('Open the picker');
+  await page.getByRole('button', { name: 'Tutorial', exact: true }).click();
+  await submitAndWait(page, 'export', 'Export MP4');
+  await expect(page.getByRole('link', { name: 'Download MP4' })).toBeVisible({ timeout: 30000 });
+  const project = await fetch(origin + '/api/project').then(r => r.json());
+  const file = path.join(directory, 'project', project.exports.tutorial.slice('/media/'.length));
+  // The extended tail repeats the source image, while the beginning still moves.
+  const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'scale=32:18,format=gray', '-f', 'rawvideo', '-']);
+  assert.equal(pixels.length, 59 * 576);
+  const frame = i => pixels.subarray(i * 576, (i + 1) * 576);
+  const difference = (a, b) => frame(a).reduce((sum, pixel, i) => sum + Math.abs(pixel - frame(b)[i]), 0);
+  assert.ok(difference(0, 15) > 400);
+  assert.ok(difference(54, 58) < 120);
+});
+
+test('timeline undo and redo follow each cut and preserve inspector and text edits', { timeout: 60000 }, async t => {
+  const { origin, page } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const clip = n => page.getByRole('button', { name: 'Jump to beat ' + n, exact: true });
+  const edge = n => page.getByRole('slider', { name: 'Duration of beat ' + n, exact: true });
+  const undo = page.getByRole('button', { name: 'Undo timeline edit' });
+  const redo = page.getByRole('button', { name: 'Redo timeline edit' });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+  await edge(1).press('Shift+ArrowRight');
+  await clip(1).press('Alt+ArrowRight');
+  await expect(clip(2)).toContainText('Open the picker');
+  await page.keyboard.press('Meta+z');
+  await expect(clip(1)).toContainText('Open the picker');
+  await expect(edge(1)).toHaveAttribute('aria-valuenow', '2');
+  await page.keyboard.press('Meta+z');
+  await expect(edge(1)).toHaveAttribute('aria-valuenow', '1');
+  await expect(save).toBeDisabled();
+  await page.keyboard.press('Meta+Shift+z');
+  await redo.click();
+  await expect(clip(2)).toContainText('Open the picker');
+  await expect(edge(2)).toHaveAttribute('aria-valuenow', '2');
+  await expect.poll(async () => (await (await page.request.get(origin + '/api/project')).json())
+    .cuts.tutorial.shots[1].durationSeconds).toBe(2);
+  await expect(save).toHaveText('Saved');
+
+  await page.getByRole('button', { name: 'Showcase', exact: true }).click();
+  await expect(undo).toBeDisabled();
+  await edge(1).press('ArrowLeft');
+  await page.getByRole('button', { name: 'Tutorial', exact: true }).click();
+  await undo.click();
+  await expect(clip(1)).toContainText('Open the picker');
+  await expect(redo).toBeEnabled();
+  await expect(save).toBeEnabled();
+
+  const caption = page.getByLabel('Subtitle text');
+  await caption.fill('Edited caption');
+  await caption.press('End');
+  await caption.pressSequentially('!');
+  await caption.press('Meta+z');
+  await expect(edge(1)).toHaveAttribute('aria-valuenow', '2');
+  await expect(redo).toBeEnabled();
+  await caption.fill('Keep this caption');
+  await undo.click();
+  await expect(edge(1)).toHaveAttribute('aria-valuenow', '1');
+  await expect(caption).toHaveValue('Keep this caption');
+  await edge(1).press('ArrowLeft');
+  await expect(redo).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Showcase', exact: true }).click();
+  await undo.click();
+  await expect(edge(1)).toHaveAttribute('aria-valuenow', '1');
+  await expect.poll(async () => (await (await page.request.get(origin + '/api/project')).json()).cuts.tutorial.shots[0].caption).toBe('Keep this caption');
+  await expect(save).toBeDisabled();
+});
+
+test('autosave preserves later edits and background images survive reload and MP4 export', { timeout: 95000 }, async t => {
+  const { origin, page, directory } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const project = () => fetch(origin + '/api/project').then(r => r.json());
+  const original = await project();
+  const caption = page.getByLabel('Subtitle text');
+  let acknowledge;
+  await page.route('**/api/save', async route => {
+    const response = await route.fetch();
+    await new Promise(resolve => { acknowledge = resolve; });
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await caption.fill('First edit');
+  await expect.poll(() => typeof acknowledge).toBe('function');
+  await caption.fill(original.cuts.tutorial.shots[0].caption);
+  acknowledge();
+  await expect.poll(async () => (await project()).cuts.tutorial.shots[0].caption).toBe(original.cuts.tutorial.shots[0].caption);
+
+  const button = name => page.getByRole('button', { name, exact: true });
+  await button('Load / save scripts').click();
+  const editor = page.getByLabel('Storyboard JSON', { exact: true });
+  await editor.fill('{');
+  await expect.poll(async () => (await project()).editorText).toBe('{');
+  await page.reload();
+  await button('Load / save scripts').click();
+  await expect(editor).toHaveValue('{');
+  const script = JSON.stringify({ ...original.storyboard, title: 'Saved without recording' }, null, 2);
+  await editor.fill(script);
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(async () => (await project()).editorText).toBe(script);
+  assert.equal((await project()).capture.id, original.capture.id);
+  await button('Close script').click();
+
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 90; canvas.height = 30;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#ff00ff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await button('Cut settings').click();
+  const image = page.getByLabel('Film background image');
+  await image.setInputFiles({ name: 'magenta.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  const canvas = page.getByRole('img', { name: 'Tutorial preview' });
+  const corner = () => canvas.evaluate(el => [...el.getContext('2d').getImageData(1, 1, 1, 1).data].slice(0, 3));
+  await expect.poll(corner).toEqual([255, 0, 255]);
+  await expect.poll(async () => (await project()).cuts.tutorial.backgroundImage).toMatch(/\.png$/);
+  assert.equal((await project()).cuts.showcase.backgroundImage, undefined);
+  await page.reload();
+  await expect.poll(corner).toEqual([255, 0, 255]);
+  await submitAndWait(page, 'export', 'Export MP4');
+  await expect(page.getByRole('link', { name: 'Download MP4' })).toBeVisible({ timeout: 30000 });
+  const file = path.join(directory, 'project', (await project()).exports.tutorial.slice('/media/'.length));
+  const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', 'crop=2:2:0:0', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+  assert.ok(rgb[0] > 245 && rgb[1] < 10 && rgb[2] > 245, 'Film background in first MP4 frame');
+  await button('Cut settings').click();
+  await button('Restore default background').click();
+  await expect.poll(async () => (await project()).cuts.tutorial.backgroundImage).toBeUndefined();
+  await expect.poll(corner).not.toEqual([255, 0, 255]);
+});
+
+test('edit anchored Film effects, trim their track, and export the same layers', { timeout: 95000 }, async t => {
+  const { origin, page, directory } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const button = name => page.getByRole('button', { name, exact: true });
+  const slider = name => page.getByRole('slider', { name, exact: true });
+  const film = page.getByRole('img', { name: 'Tutorial preview' });
+  const state = () => fetch(origin + '/api/project').then(r => r.json());
+  const pixel = (x, y) => film.evaluate((c, [x, y]) => Array.from(c.getContext('2d').getImageData(x, y, 1, 1).data).slice(0, 3), [x, y]);
+  await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2 && !document.querySelector('video').seeking);
+  await expect.poll(async () => Math.max(...await pixel(900, 200))).toBeGreaterThan(100);
+  const original = await pixel(900, 200);
+  const type = page.getByLabel('Effect type', {exact:true});
+  async function add(value) {
+    if (!await type.isVisible()) await page.getByLabel('Selected effect').selectOption('');
+    await type.selectOption(value);
+    await button('Add effect').click();
+  }
+  await add('spotlight');
+  await slider('Outside dimming').fill('1');
+  await slider('Edge softness').fill('0');
+  await expect.poll(() => pixel(900, 200)).toEqual([0, 0, 0]);
+  const overlay = page.getByRole('group', {name:'Spotlight region'});
+  const corner = overlay.locator('[data-handle="se"]');
+  const before = await corner.getAttribute('cx');
+  const box = await corner.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 19, box.y + box.height / 2 + 6, {steps: 3});
+  await page.mouse.up();
+  await expect(corner).not.toHaveAttribute('cx', before);
+  await button('Use captured target').click();
+  await expect(corner).toHaveAttribute('cx', before);
+
+  const edge = slider('Spotlight start on beat 1');
+  const edgeBox = await edge.boundingBox();
+  const track = await page.locator('.effect-track').boundingBox();
+  const x = edgeBox.x + edgeBox.width / 2, y = edgeBox.y + edgeBox.height / 2;
+  await page.mouse.move(x, y); await page.mouse.down();
+  await page.mouse.move(x + track.width * .25 / 2.2, y, {steps: 4}); await page.mouse.up();
+  await expect(edge).toHaveAttribute('aria-valuenow', '0.25');
+  await edge.press('Meta+z');
+  await expect(edge).toHaveAttribute('aria-valuenow', '0');
+  await edge.press('Meta+Shift+z');
+  await expect(edge).toHaveAttribute('aria-valuenow', '0.25');
+  await slider('Playhead').fill('0');
+  await expect.poll(() => pixel(900, 200)).toEqual(original);
+
+  await add('tint');
+  await page.getByLabel('Color', {exact:true}).fill('#ff00ff');
+  await slider('Effect strength').fill('1');
+  await expect.poll(() => pixel(1, 1)).toEqual([255, 0, 255]);
+  await expect.poll(() => pixel(900, 200)).toEqual(original);
+  await add('callout');
+  await page.getByRole('textbox', {name:'Label',exact:true}).fill('Choose a title');
+  await add('backgroundBlur');
+  await add('vignette');
+  await slider('Effect strength').fill('0');
+  await add('blur');
+  await expect.poll(async () => (await state()).cuts.tutorial.shots[0].effects?.length).toBe(6);
+  await page.reload();
+  await expect(button('Spotlight on beat 1')).toBeVisible();
+  await expect(edge).toHaveAttribute('aria-valuenow', '0.25');
+  await button('Callout on beat 1').click();
+  await expect(page.getByRole('textbox', { name: 'Label', exact: true })).toHaveValue('Choose a title');
+  await slider('Playhead').fill('0.5');
+  await expect.poll(() => pixel(900, 200)).toEqual([0, 0, 0]);
+  await submitAndWait(page, 'export', 'Export MP4');
+  await expect(page.getByRole('link', {name:'Download MP4'})).toBeVisible({timeout: 30000});
+  const project = await state();
+  assert.equal(project.cuts.showcase.shots[0].effects, undefined);
+  const file = path.join(directory, 'project', project.exports.tutorial.slice('/media/'.length));
+  const sample = (x, y, time) => [...execFileSync('ffmpeg', ['-v', 'error', '-ss', String(time), '-i', file, '-frames:v', '1',
+    '-vf', `crop=2:2:${x}:${y}`, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']).subarray(0, 3)];
+  const background = sample(0, 0, 0.5);
+  assert.ok(background[0] > 245 && background[2] > 245 && background[1] < 10);
+  assert.ok(Math.max(...sample(900, 200, 0.5)) < 6);
+  assert.ok(Math.max(...sample(900, 200, 0)) > 100);
+  assert.deepEqual(errors, []);
+});
+
+test('import video beats and stack timed video lanes with a dissolve in Film and MP4', { timeout: 95000 }, async t => {
+  const { origin, page, directory } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const button = name => page.getByRole('button', { name, exact: true });
+  const scrub = page.getByRole('slider', { name: 'Playhead' });
+  const film = page.getByRole('img', { name: 'Tutorial preview' });
+  const sample = () => film.evaluate(c => [...c.getContext('2d').getImageData(640, 320, 1, 1).data].slice(0, 3));
+  const state = () => fetch(origin + '/api/project').then(r => r.json());
+  async function importClip(color, placement) {
+    const file = path.join(directory, color + '.mp4');
+    execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=' + color + ':s=160x90:r=24:d=1',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file]);
+    await button('Add video').click();
+    const dialog = page.getByRole('dialog', { name: 'Add video' });
+    await dialog.getByLabel('Video file').setInputFiles(file);
+    await dialog.getByLabel('Placement').selectOption(placement);
+    await dialog.getByRole('button', { name: 'Insert video' }).click();
+    await expect(dialog).toBeHidden();
+  }
+  async function setSeconds(label, value) {
+    const field = page.getByRole('spinbutton', { name: label });
+    await field.fill(String(value));
+    await field.press('Enter');
+  }
+  await importClip('red', 'after');
+  await expect(button('Jump to beat 2')).toContainText('red.mp4');
+  await expect(scrub).toHaveAttribute('max', '3');
+  await scrub.fill('1.25');
+  await expect.poll(async () => (await sample())[0]).toBeGreaterThan(240);
+  await scrub.fill('1');
+  await importClip('blue', '1');
+  await setSeconds('Fade in (s)', .5);
+  await scrub.fill('1.25');
+  await expect.poll(async () => { const [r, g, b] = await sample(); return r > 110 && r < 145 && g < 12 && b > 110 && b < 145; }).toBe(true);
+  await scrub.fill('1.75');
+  await expect.poll(async () => (await sample())[2]).toBeGreaterThan(240);
+  await importClip('yellow', '2');
+  await scrub.fill('1.8');
+  await expect.poll(async () => (await sample())[1]).toBeGreaterThan(240);
+  await setSeconds('Timeline start (s)', 3);
+  await setSeconds('Source in (s)', .25);
+  await expect(scrub).toHaveAttribute('max', '3.75');
+  await expect.poll(async () => (await state()).cuts.tutorial.videoLanes?.[1]?.[0].video.inFrame).toBe(6);
+  await page.reload();
+  await expect(scrub).toHaveAttribute('max', '3.75');
+  await scrub.fill('3.25');
+  await expect.poll(async () => (await sample())[1]).toBeGreaterThan(240);
+  await button('yellow.mp4').click();
+  await button('Remove clip').click();
+  await expect(scrub).toHaveAttribute('max', '3');
+  await page.keyboard.press('Meta+z');
+  await expect(scrub).toHaveAttribute('max', '3.75');
+  await submitAndWait(page, 'export', 'Export MP4');
+  await expect(page.getByRole('link', {name:'Download MP4'})).toBeVisible({timeout:30000});
+  const project = await state();
+  assert.equal(project.cuts.showcase.shots.length, 2);
+  assert.equal(project.cuts.showcase.videoLanes, undefined);
+  const file = path.join(directory, 'project', project.exports.tutorial.slice('/media/'.length));
+  const rgb = time => [...execFileSync('ffmpeg', ['-v', 'error', '-ss', String(time), '-i', file, '-frames:v', '1', '-vf', 'crop=2:2:640:320',
+    '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']).subarray(0, 3)];
+  const [r, g, b] = rgb(1.25);
+  assert.ok(r > 110 && r < 145 && g < 12 && b > 110 && b < 145, '50% dissolve: ' + [r, g, b]);
+  assert.ok(rgb(1.75)[2] > 240 && rgb(3.25)[1] > 240);
+  assert.deepEqual(errors, []);
+});
+
+test('a project can start with an imported video and export without recording a script', { timeout: 60000 }, async t => {
+  const { origin, page, directory } = await openStudio(t);
+  await page.goto(origin);
+  const file = path.join(directory, 'intro.mp4');
+  execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','color=orange:s=160x90:r=24:d=0.25','-c:v','libx264',file]);
+  await page.getByRole('button', {name:'Add video',exact:true}).click();
+  await page.getByLabel('Video file').setInputFiles(file);
+  await page.getByRole('button', {name:'Insert video'}).click();
+  await expect(page.getByRole('button', {name:'Jump to beat 1'})).toContainText('intro.mp4');
+  await submitAndWait(page, 'export', 'Export MP4');
+  await expect(page.getByRole('link', {name:'Download MP4'})).toBeVisible({timeout:30000});
+  const project = await fetch(origin + '/api/project').then(r=>r.json());
+  assert.equal(project.capture, null);
+  assert.equal(project.cuts.tutorial.shots[0].video.frames, 6);
+  await page.reload();
+  await expect(page.getByRole('slider', {name:'Playhead'})).toHaveAttribute('max', '0.25');
+});
+
+test('shader title frames in Film match 1080p and 4K exports of a title-only sequence', { timeout: 95000 }, async t => {
+  const { origin, directory, page } = await openStudio(t);
+  const state = () => fetch(origin + '/api/project').then(r => r.json());
+  const project = await state();
+  const baseCut = project.cuts.tutorial;
+  const title = {
+    id: 'release-title', text: 'Release notes\nSpring edition', lane: 0, x: .5, y: .5, align: 'center',
+    startFrame: 3, durationFrames: 10,
+    style: { preset: 'gradient', color: '#fff740', color2: '#dd28ff', speed: 4, intensity: 1, entranceFrames: 0 },
+  };
+  const save = await fetch(origin + '/api/save', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ captureId: null, edits: [{ baseCut, cut: { ...baseCut, titles: [title] } }] }) });
+  assert.equal(save.status, 200, await save.text());
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(origin);
+  const scrub = page.getByRole('slider', { name: 'Playhead' });
+  const canvas = page.getByRole('img', { name: 'Tutorial preview' });
+
+  // Compare small RGB images to tolerate H.264 chroma subsampling and different glyph antialiasing at 4K.
+  async function filmPixels(frame) {
+    await scrub.fill(String((frame + .1) / 24));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const png = await canvas.evaluate(source => source.toDataURL('image/png').split(',')[1]);
+    return execFileSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-vf', 'scale=160:90:flags=area',
+      '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { input: Buffer.from(png, 'base64') });
+  }
+  await scrub.waitFor().catch(error => { throw new Error([...errors, error.message].join('\n')); });
+  for (const height of [1080, 2160]) {
+    let acknowledgeSave;
+    await page.route('**/api/save', async route => {
+      const response = await route.fetch();
+      await new Promise(resolve => { acknowledgeSave = resolve; });
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await page.getByLabel('Export resolution').selectOption(String(height));
+    await expect.poll(() => canvas.evaluate(c => c.height)).toBe(height);
+    const empty = await filmPixels(0);
+    const frames = [2, 3, 8, 12];
+    const previews = [];
+    for (const frame of frames) previews.push(await filmPixels(frame));
+    const mask = [];
+    for (let i = 0; i < empty.length; i += 3) {
+      if (previews[1][i] - empty[i] > 45) mask.push(i);
+    }
+    assert.ok(mask.length > 50, 'The first active frame contains the colored title.');
+    const difference = (a, b) => mask.reduce((sum, i) => sum + Math.abs(a[i] - b[i]) +
+      Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]), 0) / (3 * mask.length);
+    assert.ok(difference(previews[2], previews[1]) > 5, 'The shader advances between frames.');
+    assert.ok(difference(previews[0], empty) < 1, 'The title is absent before its start.');
+    await expect.poll(() => typeof acknowledgeSave).toBe('function');
+    const exporting = page.waitForResponse(response => response.url().endsWith('/api/export'));
+    await page.getByRole('button', { name: 'Export MP4', exact: true }).click();
+    acknowledgeSave();
+    assert.equal((await exporting).status(), 202);
+    const link = page.getByRole('link', {name:'Download MP4'});
+    await expect(link).toBeVisible({timeout:30000});
+    const result = await state();
+    const file = path.join(directory, 'project', result.exports.tutorial.slice('/media/'.length));
+    const stream = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
+      '-show_entries', 'stream=height,nb_frames', '-of', 'json', file])).streams[0];
+    assert.equal(stream.height, height);
+    assert.equal(Number(stream.nb_frames), 13);
+    const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', 'scale=160:90:flags=area', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+    for (const [index, frame] of frames.entries()) {
+      const encoded = pixels.subarray(frame * empty.length, (frame + 1) * empty.length);
+      const error = difference(encoded, previews[index]);
+      assert.ok(error < 15, 'Preview/export title pixel error at ' + height + 'p frame ' + frame + ' was ' + error);
+    }
+  }
+});
+
+test('edit and trim text on the timeline, position it in Film, and render over a video cutaway', { timeout: 95000 }, async t => {
+  const { origin, directory, page } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const scrub = page.getByRole('slider', { name: 'Playhead' });
+  const state = () => fetch(origin + '/api/project').then(r => r.json());
+  const title = () => state().then(p => p.cuts.tutorial.titles?.[0]);
+  const videoFile = path.join(directory, 'cutaway.mp4');
+  execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=24:d=1',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', videoFile]);
+  await button('Add video').click();
+  const dialog = page.getByRole('dialog', { name: 'Add video' });
+  await dialog.getByLabel('Video file').setInputFiles(videoFile);
+  await dialog.getByLabel('Placement').selectOption('1');
+  await dialog.getByRole('button', { name: 'Insert video' }).click();
+  await expect(dialog).toBeHidden();
+
+  await button('Add title').click();
+  await page.getByLabel('Title text', {exact:true}).fill('Spring\nrelease');
+  await chooseShader(page, 'Title style', 'Gradient sweep');
+  await expect.poll(async () => (await title())?.text).toBe('Spring\nrelease');
+  const original = await title();
+  const edge = page.getByRole('button', {name:/^Trim title end: Spring/});
+  await edge.press('ArrowLeft');
+  await expect.poll(async () => (await title()).durationFrames).toBe(original.durationFrames - 1);
+  await button('Undo timeline edit').click();
+  await expect.poll(async () => (await title()).durationFrames).toBe(original.durationFrames);
+  await page.getByRole('button', {name:/^Select title: Spring/}).press('ArrowRight');
+  await expect.poll(async () => (await title()).startFrame).toBe(original.startFrame + 1);
+  await scrub.fill('.5');
+  const overlay = await button('Move title in Film').boundingBox();
+  assert.ok(overlay);
+  const x = overlay.x + overlay.width / 2, y = overlay.y + overlay.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 24, y - 15, {steps: 3});
+  await page.mouse.up();
+  await expect.poll(async () => (await title()).x).toBeGreaterThan(original.x);
+  await button('Edit subtitle: Review the result').click();
+  await page.getByLabel('Subtitle text', {exact:true}).fill('Ready for release');
+  await page.getByLabel('Override subtitle style').check();
+  await chooseShader(page, 'Subtitle style', 'Soft glow');
+  await expect.poll(async () => (await state()).cuts.tutorial.shots[1].captionStyle?.preset).toBe('glow');
+  await button('Jump to beat 2').press('Alt+ArrowLeft');
+  await expect.poll(async () => (await state()).cuts.tutorial.shots[0].caption).toBe('Ready for release');
+  await button('Edit subtitle: Ready for release').click();
+  await page.getByRole('switch', {name:'Subtitles'}).uncheck();
+  await expect.poll(async () => (await state()).cuts.tutorial.subtitles).toBe(false);
+  await page.reload();
+  await scrub.fill('.5');
+  const sample = () => page.getByRole('img', {name:'Tutorial preview'}).evaluate(canvas => {
+    const ctx = canvas.getContext('2d');
+    const count = (top, h) => {
+      const px = ctx.getImageData(0, top, canvas.width, h).data;
+      let lit = 0;
+      for (let i = 0; i < px.length; i += 4) if (px[i + 2] > 120) lit++;
+      return lit;
+    };
+    return [count(120, 450), count(630, 85)];
+  });
+  await expect.poll(async () => (await sample())[0]).toBeGreaterThan(200);
+  assert.equal((await sample())[1], 0);
+  await button('Edit subtitle: Ready for release').click();
+  await page.getByRole('switch', {name:'Subtitles'}).check();
+  await expect.poll(async () => (await sample())[1]).toBeGreaterThan(150);
+  const preview = await sample();
+  await submitAndWait(page, 'export', 'Export MP4');
+  await expect(page.getByRole('link', {name:'Download MP4'})).toBeVisible({timeout:30000});
+  const project = await state();
+  const file = path.join(directory, 'project', project.exports.tutorial.slice('/media/'.length));
+  const result = execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.5', '-i', file, '-frames:v', '1',
+    '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], {maxBuffer:4 * 1024 * 1024});
+  for (const [index, [top, bottom]] of [[120, 570], [630, 715]].entries()) {
+    let count = 0;
+    for (let i = 3 * top * 1280 + 2; i < 3 * bottom * 1280; i += 3) if (result[i] > 120) count++;
+    assert.ok(Math.abs(count - preview[index]) < preview[index] * .10, 'Exported text coverage matches Film.');
+  }
+  assert.equal(project.cuts.showcase.titles?.length ?? 0, 0);
+});
+
+test('Radiant gallery renders repeatable film backgrounds and title fills through the MP4 export', {timeout: 95000}, async t => {
+  const { page, origin, directory } = await openStudio(t);
+  await page.goto(origin);
+  const button = name => page.getByRole('button', {name, exact:true});
+  await button('Add title').click();
+  await expect(button('Background shader')).toHaveCount(0);
+  await button('Shaders').click();
+  await page.getByRole('dialog', {name:'Title style gallery'}).getByRole('button', {name:'Liquid Gold', exact:true}).click();
+  await button('Appearance').click();
+  await expect(button('Title style')).toBeHidden();
+  await button('Appearance').click();
+  await button('Cut settings').click();
+  await expect(page.getByLabel('Title text', {exact:true})).toHaveCount(0);
+  await button('Shaders').click();
+  const gallery = page.getByRole('dialog', {name:'Background shader gallery'});
+  await expect(gallery.locator('.shader-tile')).toHaveCount(89);
+  const tile = gallery.getByRole('button', {name:'Liquid Gold', exact:true});
+  assert.ok(await tile.evaluate(el => el.lastElementChild.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom),
+    'Each thumbnail and its name fit inside the tile.');
+  await gallery.getByRole('searchbox').fill('Flow Field');
+  await gallery.getByRole('button', {name:'Flow Field with Particle Trails'}).click();
+  const slider = page.getByRole('slider', {name:'Playhead'});
+  const canvas = page.getByRole('img', {name:'Tutorial preview'});
+  const sample = () => canvas.evaluate(c => {
+    const small = document.createElement('canvas');
+    small.width = 160; small.height = 90;
+    const ctx = small.getContext('2d'); ctx.drawImage(c, 0, 0, 160, 90);
+    return Array.from(ctx.getImageData(0, 0, 160, 90).data).filter((_,i) => i % 4 !== 3);
+  });
+  const shaderFrames = () => page.locator('iframe[aria-hidden=true]').count();
+  await expect.poll(shaderFrames).toBe(2);
+  await slider.fill('0.5');
+  const first = await sample();
+  await slider.fill('0.875');
+  await expect.poll(sample).not.toEqual(first);
+  await slider.fill('0.5');
+  await expect.poll(sample).toEqual(first);
+  await submitAndWait(page, 'export', 'Export MP4');
+  await expect(page.getByRole('link',{name:'Download MP4'})).toBeVisible({timeout:45000});
+  const project = await (await fetch(origin + '/api/project')).json();
+  assert.equal(project.cuts.tutorial.backgroundShader.preset, 'radiant-flow-field');
+  assert.equal(project.cuts.tutorial.titles[0].style.preset, 'radiant-liquid-gold');
+  const file = path.join(directory, 'project', project.exports.tutorial.slice('/media/'.length));
+  const pixels = execFileSync('ffmpeg', ['-v','error','-ss','0.5','-i',file,'-frames:v','1','-vf','scale=160:90','-pix_fmt','rgb24','-f','rawvideo','-']);
+  const difference = pixels.reduce((sum,value,i) => sum + Math.abs(value - first[i]), 0) / first.length;
+  assert.ok(difference < 12, 'Film/export mean RGB error: ' + difference);
+});
+
+test('all bundled Radiant programs render a reproducible frame after a seek', {timeout: 240000}, async t => {
+  const { page, origin } = await openStudio(t, undefined, { softwareRenderer: false });
+  await page.goto(origin);
+  const failures = await page.evaluate(async () => {
+    const { radiantLibrary, radiantFrame, loadRadiantPreset, releaseRadiant } = await import('/radiant.mjs');
+    const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
+    ctx.canvas.width = 120; ctx.canvas.height = 76;
+    const pixels = (id, frame) => {
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.drawImage(radiantFrame(id, frame / 24, 120, 76, 'test'), 0, 0, 120, 76);
+      return ctx.getImageData(0, 0, 120, 76).data;
+    };
+    const failed = [];
+    for (const { id } of radiantLibrary) {
+      try {
+        await loadRadiantPreset(id);
+        const direct = pixels(id, 48);
+        releaseRadiant();
+        for (const frame of [0, 12, 24, 36]) radiantFrame(id, frame / 24, 120, 76, 'test');
+        const played = pixels(id, 48);
+        const error = played.reduce((sum, channel, i) => sum + Math.abs(channel - direct[i]), 0) / played.length;
+        let low = 255, high = 0;
+        for (let i = 0; i < played.length; i += 4) { low = Math.min(low, played[i]); high = Math.max(high, played[i]); }
+        if (error > .12 || high - low < 3) failed.push({ id, error, contrast: high - low });
+      } finally { releaseRadiant(); }
+    }
+    return failed;
+  });
+  assert.deepEqual(failures, []);
+});

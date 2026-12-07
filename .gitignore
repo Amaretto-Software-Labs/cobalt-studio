@@ -1,0 +1,7 @@
+node_modules/
+projects/
+artifacts/
+.env
+.env.*
+.DS_Store
+*.lock/

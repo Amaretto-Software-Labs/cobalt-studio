@@ -1,0 +1,62 @@
+# Walkthrough Studio
+
+Record a web app, frame the moments you want to show, and export a captioned MP4. The editor runs locally. Its sample scripts operate a second copy of Studio, so you can see exactly how each tutorial was made.
+
+## Run locally
+
+Install Git, Node.js 26 (including npm) and FFmpeg with ffprobe on your PATH. Clone the repository to use Studio. Fork it first if you want to push your own changes to GitHub.
+
+```sh
+git clone https://github.com/Amaretto-Software-Labs/walkthrough-studio.git
+cd walkthrough-studio
+npm ci
+npx playwright install chromium
+npm start
+```
+
+Open [Studio on localhost](http://127.0.0.1:4195). On Linux, `npx playwright install --with-deps chromium` also installs Chromium's system libraries.
+
+## Make your first video
+
+Click **Record demo**. Studio opens a temporary copy of the editor, adds a title, types “Opening night,” applies a gradient and plays the result. The recording appears on the timeline. Click **Film** to preview it, then **Export MP4** and **Download MP4**. Exports are silent H.264 video at 24 fps.
+
+| Watch the finished walkthrough | Reproduce it |
+| --- | --- |
+| [Make your first recording](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.1.0/first-recording.mp4) | [Storyboard](examples/first-recording.json) |
+| [Give a title an animated fill](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.1.0/style-title.mp4) | [Storyboard](examples/style-title.json) |
+| [Trim a title and export an MP4](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.1.0/timeline-title.mp4) | [Storyboard](examples/timeline-title.json) |
+
+Choose a sample under **Load / save scripts → Script library → Sample scripts**, then **Load to Timeline**. Tutorial and Showcase are two editable cuts of the same recording. Stage shows camera placement and Film shows the exported composition. Use the picture, video, title and subtitle lanes to edit the cut.
+
+Rebuild all three films and their editable projects with `npm run walkthroughs -- artifacts/my-walkthroughs`. Use a fresh output directory for each run.
+
+## Record your own app
+
+Start your app locally, then point Studio at its origin:
+
+```sh
+STUDIO_APP_URL=http://127.0.0.1:3000 npm start -- --project projects/my-app
+```
+
+Import a storyboard for that app through **Load / save scripts** and click **Load to Timeline**. The storyboard supplies the starting path and the actions to perform. Each recording uses a fresh browser session. Serve assets and APIs from the app's origin, using a local proxy if necessary. For canvas, WebGL or video content, start Studio with `STUDIO_CAPTURE_MODE=video` to capture the displayed pixels. Single-document HTML can use DOM replay for sharp zooms.
+
+To capture a static digital twin, set `STUDIO_STAGE_DIR` to its built directory instead of setting `STUDIO_APP_URL`. With both variables unset, Studio records its own sample workflows. Set `CHROMIUM_PATH` to use an installed Chromium-compatible browser.
+
+### Agent skills
+
+- [Capture a running app](.agents/skills/capture-running-app/SKILL.md) connects Studio to an existing app and verifies its recorded interactions.
+- [Create a digital twin](.agents/skills/create-digital-twin/SKILL.md) builds a reproducible local replica with synthetic data.
+- [Author a storyboard](.agents/skills/author-demo-storyboard/SKILL.md) describes the script format, actions, camera framing, captions and shader titles.
+
+Codex can discover these skills when opened in this repository. Other agents can read the same Markdown files. The optional in-editor Chat uses an installed, signed-in Codex CLI. Recording, editing and export work without it.
+
+## Projects and development
+
+Edits autosave in `projects/default/` unless you pass `--project`. Reopen the same directory to continue with its scripts, captures, cuts, media and saved chat. **Save to library** stores a script version in that project. **Download JSON** saves the storyboard. Back up the entire project directory to keep its media and edits. The default `projects/` and `artifacts/` directories are Git-ignored.
+
+```sh
+npm run record -- --check examples/style-title.json
+npm test
+```
+
+Studio uses the [MIT license](LICENSE). The bundled shaders come from [Radiant](https://github.com/pbakaus/radiant) under [MIT](licenses/LICENSE-Radiant.txt). The bundled [Inter font](https://github.com/rsms/inter) uses the [SIL Open Font License](licenses/LICENSE-Inter.txt).

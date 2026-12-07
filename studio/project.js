@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: MIT
+import { useEffect, useRef, useState } from 'react';
+
+export async function requestProject(path, payload, signal) {
+  const response = await fetch('/api/' + path, payload === undefined ? undefined : {
+    signal,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const result = await response.json().catch(error => {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  });
+  if (!response.ok || !result || result.error) {
+    const error = new Error(result?.error || 'The studio could not complete this request.');
+    error.code = result?.code;
+    throw error;
+  }
+  return result;
+}
+
+async function renderExport(payload, setProgress) {
+  const jobId = crypto.randomUUID();
+  try {
+    await requestProject('export', { ...payload, jobId });
+  } catch (error) {
+    // When the acknowledgement is lost, the server may already be rendering this ID.
+    if (!(error instanceof TypeError)) throw error;
+  }
+  let failures = 0;
+  for (;;) {
+    let job;
+    try {
+      job = await requestProject('exports/' + jobId);
+      failures = 0;
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      if (++failures >= 10) throw new Error('Lost contact with Demo Studio. Reopen the project when the server is available to check the export.');
+    }
+    if (job?.state === 'complete') return job.project;
+    if (job) setProgress(job.progress);
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+}
+
+export function printStoryboard(storyboard) {
+  return JSON.stringify(storyboard, null, 2);
+}
+
+export function parseStoryboard(script) {
+  const storyboard = JSON.parse(script);
+  if (!storyboard || typeof storyboard !== 'object' || !Array.isArray(storyboard.beats)) {
+    throw new Error('The storyboard must define a beats array.');
+  }
+  return storyboard;
+}
+
+export function timecode(seconds, milliseconds = false) {
+  const elapsed = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+  const minutes = Math.floor(elapsed / 60);
+  const remainder = Math.floor(elapsed % 60);
+  const stamp = String(minutes).padStart(2, '0') + ':' + String(remainder).padStart(2, '0');
+  return milliseconds ? stamp + '.' + String(Math.floor(elapsed * 1000) % 1000).padStart(3, '0') : stamp;
+}
+
+export function beatAt(timeline, time) {
+  return timeline.findLast(beat => beat.start <= time) ?? timeline[0];
+}
+
+export function useProject() {
+  const [project, setProject] = useState(null);
+  const [reloadCount, setReloadCount] = useState(0);
+  const [drafts, setDrafts] = useState({});
+  const [script, setScript] = useState('');
+  const [savedScript, setSavedScript] = useState('');
+  const [status, setStatus] = useState({ action: 'project', message: '', error: false });
+  const pending = useRef(false);
+  const saving = useRef(null);
+  const queuedExport = useRef(null);
+  const failedSave = useRef(null);
+  const scriptRevision = useRef(null);
+  const [chatWorking, setChatWorking] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  async function run(action, payload, success, automatic = false, onEditorialEdit) {
+    if (pending.current) return false;
+    pending.current = true;
+    if (action === 'save') saving.current = payload;
+    const message = action === 'chat' ? (payload.edited ? 'Applying the script edit…' : 'Saving the conversation…') : '';
+    setStatus({ action, message, error: false, automatic });
+    try {
+      setProgress(0);
+      const result = action === 'export' ? await renderExport(payload, setProgress) : await requestProject(action, payload);
+      const updated = result.project ?? result;
+      if (action === 'save') {
+        // Keep ongoing playbacks and drags attached to the same take and shots.
+        updated.capture = project.capture;
+        for (const [id, received] of Object.entries(updated.cuts)) {
+          const local = payload.edits.find(edit => edit.cut.id === id)?.cut ?? project.cuts[id];
+          if (JSON.stringify(local) === JSON.stringify(received)) updated.cuts[id] = local;
+        }
+      }
+      setProject(updated);
+      if (action === 'project') setReloadCount(count => count + 1);
+      if (action === 'project' || action === 'record' || action === 'chat') {
+        const printed = updated.editorText ?? printStoryboard(updated.scriptDraft ?? updated.storyboard);
+        scriptRevision.current = updated.chatRevision ?? null;
+        setScript(printed);
+        setSavedScript(printed);
+        if (action !== 'chat' || updated.capture?.id !== project.capture?.id || result.editorialEdit) setDrafts({});
+        if (result.editorialEdit) {
+          updated.capture = project.capture;
+          onEditorialEdit?.(result.editorialEdit);
+        }
+      } else if (action === 'save') {
+        failedSave.current = null;
+        if (payload.script !== undefined) {
+          const stored = payload.script ?? printStoryboard(updated.storyboard);
+          if (payload.script === null) setScript(stored);
+          setSavedScript(stored);
+          scriptRevision.current = updated.chatRevision ?? null;
+        }
+        setDrafts(current => {
+          const next = { ...current };
+          for (const { cut } of payload.edits) {
+            const draft = next[cut.id];
+            if (!draft || JSON.stringify(draft.cut) === JSON.stringify(cut)) delete next[cut.id];
+            else next[cut.id] = { ...draft, baseCut: cut };
+          }
+          return next;
+        });
+      } else {
+        setDrafts(current => {
+          if (current[payload.cut.id]?.cut !== payload.cut) return current;
+          const next = { ...current };
+          delete next[payload.cut.id];
+          return next;
+        });
+      }
+      if (result.recordingError) {
+        setStatus({ action: '', operation: action, message: 'Conversation and draft saved. ' + result.recordingError, error: true });
+      } else {
+        setStatus({ action: '', message: success, error: false });
+      }
+      return true;
+    } catch (error) {
+      if (action === 'save') failedSave.current = { drafts, script };
+      setStatus({ action: '', message: error.message, error: true, operation: action, conflict: error.code === 'stale_project' });
+      return false;
+    } finally {
+      saving.current = null;
+      pending.current = false;
+    }
+  }
+
+  useEffect(() => { void run('project'); }, []);
+
+  function record(storyboard, { reuseCapture = false, onEditorialEdit } = {}) {
+    const message = reuseCapture ? 'Script loaded into the current take.' : 'Recording complete. Both cuts now share this capture.';
+    return run('record', { storyboard, reuseCapture, chatRevision: scriptRevision.current, captureId: project.capture?.id ?? null },
+      message, false, onEditorialEdit);
+  }
+
+  function applyChat(storyboard, edited, baseStoryboard, onEditorialEdit, cutEditorial) {
+    return run('chat', { storyboard, edited, baseStoryboard, cutEditorial, cutDrafts: edited ? drafts : undefined,
+      chatRevision: scriptRevision.current, captureId: project.capture?.id ?? null }, '', false, onEditorialEdit);
+  }
+
+  function updateCut(cut) {
+    const saveInFlight = saving.current?.edits.some(edit => edit.cut.id === cut.id);
+    setDrafts(current => {
+      const next = { ...current };
+      if (!saveInFlight && JSON.stringify(cut) === JSON.stringify(project.cuts[cut.id])) {
+        delete next[cut.id];
+      } else {
+        next[cut.id] = { cut, baseCut: current[cut.id]?.baseCut ?? project.cuts[cut.id] };
+      }
+      return next;
+    });
+  }
+
+  function save(automatic = false) {
+    const edits = Object.values(drafts);
+    if (!edits.length && script === savedScript) return Promise.resolve(true);
+    const payload = { edits, captureId: project.capture?.id ?? null };
+    if (script !== savedScript) Object.assign(payload, { script, baseScript: savedScript });
+    return run('save', payload, automatic ? '' : 'Project saved.', automatic);
+  }
+
+  function restoreScript() {
+    return run('save', { edits: Object.values(drafts), script: null, baseScript: savedScript,
+      captureId: project.capture?.id ?? null }, '');
+  }
+
+  useEffect(() => {
+    const failed = failedSave.current;
+    if (!project || status.action || status.conflict || (failed?.drafts === drafts && failed.script === script) || chatWorking ||
+        (!Object.keys(drafts).length && script === savedScript)) return;
+    const timer = setTimeout(() => { void save(true); }, 800);
+    return () => clearTimeout(timer);
+  }, [project, status, drafts, script, savedScript, chatWorking]);
+
+  function editPayload(cut) {
+    return { cut, baseCut: drafts[cut.id]?.baseCut ?? project.cuts[cut.id], captureId: project.capture?.id ?? null };
+  }
+
+  function exportCut(cut) {
+    // Autosave can begin between pointer-down and click on the export button.
+    if (saving.current) {
+      queuedExport.current = cut.id;
+      return;
+    }
+    return run('export', editPayload(cut), 'Export complete.');
+  }
+
+  useEffect(() => {
+    const id = queuedExport.current;
+    if (!id || status.action) return;
+    queuedExport.current = null;
+    if (!status.error) void exportCut(drafts[id]?.cut ?? project.cuts[id]);
+  }, [status, drafts, project]);
+
+  return {
+    project, reloadCount, drafts, script, setScript, setChatWorking, scriptDirty: script !== savedScript, status, progress, updateCut, record, applyChat,
+    reload: () => run('project'),
+    save, restoreScript,
+    exportCut,
+  };
+}

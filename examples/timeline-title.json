@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "title": "Trim a title and export an MP4",
+  "viewport": { "width": 1440, "height": 810 },
+  "start": "/",
+  "ready": { "role": "button", "name": "Add title" },
+  "beats": [
+    { "id": "title", "zoom": 1, "action": "click", "role": "button", "name": "Add title", "caption": "Start with a title on the timeline.", "hold": 850 },
+    { "id": "text", "zoom": 1.2, "action": "type", "role": "textbox", "name": "Title text", "text": "The end", "caption": "Give the closing card a name.", "hold": 900 },
+    { "id": "trim", "zoom": 1.5, "action": "press", "role": "button", "name": "Trim title end: The end", "text": "Shift+ArrowLeft", "caption": "Move the right handle left by ten frames with Shift and the left arrow.", "hold": 1400 },
+    { "id": "resolution", "zoom": 1.45, "action": "select", "role": "combobox", "name": "Export resolution", "text": "720", "caption": "Choose 1280 × 720 for the export.", "hold": 1150 },
+    { "id": "export", "zoom": 1.52, "action": "click", "role": "button", "name": "Export MP4", "caption": "Export the edited cut.", "hold": 900 },
+    { "id": "download", "zoom": 1.52, "action": "expect", "role": "link", "name": "Download MP4", "caption": "Download the finished video.", "hold": 1500 }
+  ]
+}

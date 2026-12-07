@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: MIT */
+.studio-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  background: #090d16;
+}
+.studio-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.studio-stage:active, .camera-gizmo g:active { cursor: grabbing; }
+.stage-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.camera-gizmo { fill: none; cursor: grab; }
+.camera-gizmo [data-handle] { pointer-events: visiblePainted; }
+.camera-gizmo .hit-stroke { pointer-events: stroke; }
+.camera-gizmo [data-handle]:hover { filter: brightness(1.45); }
+
+.camera-gizmo line, .camera-gizmo polyline { vector-effect: non-scaling-stroke; }
