@@ -208,11 +208,13 @@ export function useProject() {
   function updateCut(cut) {
     const saveInFlight = saving.current?.edits.some(edit => edit.cut.id === cut.id);
     setDrafts(current => {
+      // An autosave can finish before this render sees its result, so compare with the latest saved cut.
+      const saved = latestProject.current.cuts[cut.id];
       const next = { ...current };
-      if (!saveInFlight && JSON.stringify(cut) === JSON.stringify(project.cuts[cut.id])) {
+      if (!saveInFlight && JSON.stringify(cut) === JSON.stringify(saved)) {
         delete next[cut.id];
       } else {
-        next[cut.id] = { cut, baseCut: current[cut.id]?.baseCut ?? project.cuts[cut.id] };
+        next[cut.id] = { cut, baseCut: current[cut.id]?.baseCut ?? saved };
       }
       return next;
     });
