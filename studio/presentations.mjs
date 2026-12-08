@@ -15,12 +15,16 @@ export function validPresentationTitle(title) {
   return typeof title === 'string' && Boolean(title.trim()) && title.length <= 120;
 }
 
-export const ASPECT_LABELS = {
-  '21:9': 'Ultrawide', '16:9': 'Wide', '16:10': 'Laptop', '3:2': 'Photo',
-  '4:3': 'Classic', '5:4': 'Landscape', '1:1': 'Square', '4:5': 'Portrait',
-  '3:4': 'Classic', '2:3': 'Photo', '10:16': 'Portrait', '9:16': 'Vertical',
-};
-export const ASPECT_RATIOS = Object.keys(ASPECT_LABELS);
+export const ASPECT_FORMATS = [
+  { landscape: '16:9', portrait: '9:16', label: 'Widescreen' },
+  { landscape: '16:10', portrait: '10:16', label: 'Laptop' },
+  { landscape: '21:9', portrait: '9:21', label: 'Ultrawide' },
+  { landscape: '3:2', portrait: '2:3', label: 'Photo' },
+  { landscape: '4:3', portrait: '3:4', label: 'Classic' },
+  { landscape: '5:4', portrait: '4:5', label: 'Print' },
+  { landscape: '1:1', portrait: '1:1', label: 'Square' },
+];
+export const ASPECT_RATIOS = [...new Set(ASPECT_FORMATS.flatMap(format => [format.landscape, format.portrait]))];
 
 export function validateBackgroundColor(value) {
   if (value !== undefined && (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value))) {

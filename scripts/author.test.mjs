@@ -1407,9 +1407,10 @@ test('solid background and monitor aspect ratios match Film and published files'
   await page.reload();
   const film = page.getByRole('img', { name: 'Tutorial preview' });
   await expect.poll(() => film.evaluate(canvas => [...canvas.getContext('2d').getImageData(1, 1, 1, 1).data])).toEqual([34, 211, 238, 255]);
-  for (const [ratio, width, height, format] of [['16:10 Laptop', 1152, 720, 'MP4'], ['10:16 Portrait', 720, 1152, 'WebM']]) {
+  for (const [ratio, width, height, format] of [['16:10 Laptop', 1152, 720, 'MP4'], ['10:16 Laptop', 720, 1152, 'WebM']]) {
     await openPublish(page);
-    await page.getByRole('radio', { name: ratio, exact: true }).check();
+    if (height > width) await button('Switch to portrait').click();
+    await chooseOption(page, 'Aspect ratio', ratio);
     await chooseOption(page, 'Export format', format);
     await submitAndWait(page, 'export', 'Export ' + format);
     await expect(page.getByRole('link', { name: 'Download ' + format })).toBeVisible({ timeout: 30000 });
@@ -2037,7 +2038,7 @@ test('publish trimmed audio with fades as landscape MP4 and vertical WebM', { ti
   assert.ok(level(.27) < sustained * .3, 'Fade-in starts quietly');
   assert.ok(level(1.7) < sustained * .3, 'Fade-out ends quietly');
   await openPublish(page);
-  await page.getByRole('radio', { name: '9:16 Vertical' }).check();
+  await page.getByRole('button', { name: 'Switch to portrait' }).click();
   await chooseOption(page, 'Export format', 'WebM');
   await submitAndWait(page, 'export', 'Export WebM');
   await expect(page.getByRole('link', {name:'Download WebM'})).toBeVisible({timeout:30000});

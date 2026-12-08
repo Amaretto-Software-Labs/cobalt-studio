@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-import React, { useId } from 'react';
-import { ASPECT_LABELS, ASPECT_RATIOS, OUTPUT_RESOLUTIONS } from './presentations.mjs';
+import React from 'react';
+import { RotateCw } from 'lucide-react';
+import { ASPECT_FORMATS, OUTPUT_RESOLUTIONS } from './presentations.mjs';
 import { outputSize } from './composition.mjs';
 import { SelectMenu } from './select-menu.jsx';
 
@@ -13,23 +14,32 @@ function FrameShape({ ratio, scale = 1 }) {
 }
 
 export function PublishPickers({ cut, change, disabled }) {
-  const group = useId();
   const aspectRatio = cut.aspectRatio ?? '16:9';
+  const format = ASPECT_FORMATS.find(item => item.landscape === aspectRatio || item.portrait === aspectRatio);
+  const square = format.landscape === format.portrait;
+  const portrait = !square && aspectRatio === format.portrait;
+  const rotateLabel = portrait ? 'Switch to landscape' : 'Switch to portrait';
+  const ratios = ASPECT_FORMATS.map(item => {
+    const value = portrait ? item.portrait : item.landscape;
+    return { value, label: value + ' ' + item.label, description: item.label };
+  });
   const resolutions = OUTPUT_RESOLUTIONS.map(value => {
     const { width, height } = outputSize({ ...cut, outputHeight: value });
     return { value, label: width + ' × ' + height };
   });
   return <>
-    <fieldset className="aspect-picker" disabled={disabled}>
-      <legend>Aspect ratio</legend>
-      <div className="aspect-choices">
-        {ASPECT_RATIOS.map(ratio => <label key={ratio} className="aspect-choice">
-          <input type="radio" name={group} checked={aspectRatio === ratio} onChange={() => change({ ...cut, aspectRatio: ratio })} />
-          <span className="shape-well"><FrameShape ratio={ratio} /></span>
-          <strong>{ratio}</strong><span>{ASPECT_LABELS[ratio]}</span>
-        </label>)}
-      </div>
-    </fieldset>
+    <div><span>Aspect ratio</span><div className="aspect-controls">
+      <SelectMenu label="Aspect ratio" className="resolution-picker" value={aspectRatio} options={ratios}
+        disabled={disabled} onChange={value => change({ ...cut, aspectRatio: value })}
+        renderLabel={({ value, description }) => <span className="resolution-choice">
+          <span className="shape-well"><FrameShape ratio={value} scale={0.85} /></span>
+          <span><strong>{value}</strong><small>{description}</small></span>
+        </span>} />
+      <button type="button" className="button" aria-label={rotateLabel} title={square ? 'Square frame' : rotateLabel}
+        disabled={disabled || square} onClick={() => change({ ...cut, aspectRatio: portrait ? format.landscape : format.portrait })}>
+        <RotateCw size={15} aria-hidden="true" />
+      </button>
+    </div></div>
     <div><span>Resolution</span><SelectMenu label="Export resolution" className="resolution-picker"
       value={cut.outputHeight ?? 720} options={resolutions} disabled={disabled}
       onChange={outputHeight => change({ ...cut, outputHeight })}

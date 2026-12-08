@@ -7,6 +7,7 @@ import { cameraFrame, filmProjection, outputSize } from '../studio/composition.m
 import { cameraGeometry } from '../studio/stage-renderer.mjs';
 
 const formats = {
+  '9:21': [720, 1680],
   '21:9': [1680, 720],
   '16:10': [1152, 720],
   '3:2': [1080, 720],
