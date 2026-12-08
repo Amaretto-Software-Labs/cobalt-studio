@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 import React, { useId } from 'react';
 import { Download, Film } from 'lucide-react';
-import { HEIGHT, OUTPUT_HEIGHTS, outputSize } from './composition.mjs';
+import { HEIGHT, outputSize } from './composition.mjs';
+import { ASPECT_RATIOS, OUTPUT_RESOLUTIONS, PUBLISH_FORMATS } from './presentations.mjs';
 import { SelectMenu } from './select-menu.jsx';
 import './publish-panel.css';
 
 const tabs = ['Inspector', 'Publish'];
-const aspectRatios = ['16:9', '9:16', '1:1', '4:5'];
-const formats = [{ value: 'mp4', label: 'MP4' }, { value: 'webm', label: 'WebM' }];
+const formats = PUBLISH_FORMATS.map(value => ({ value, label: value === 'webm' ? 'WebM' : 'MP4' }));
 
-export function EditorPanel({ selected, select, inspector, publish }) {
+export function EditorPanel({ selected, select, inspector, publish, publishTab }) {
   const id = useId();
   function navigate(event, index) {
     const next = { ArrowRight: 1 - index, ArrowLeft: 1 - index, Home: 0, End: 1 }[event.key];
@@ -20,7 +20,7 @@ export function EditorPanel({ selected, select, inspector, publish }) {
   }
   return <div className="editor-panel">
     <div role="tablist" aria-label="Presentation workspace" className="panel-title script-tabs">
-      {tabs.map((tab, index) => <button key={tab} type="button" role="tab" id={id + tab} aria-controls={id + tab + '-panel'}
+      {tabs.map((tab, index) => <button key={tab} type="button" role="tab" id={id + tab} ref={tab === 'Publish' ? publishTab : undefined} aria-controls={id + tab + '-panel'}
         aria-selected={selected === tab} tabIndex={selected === tab ? 0 : -1} onClick={() => select(tab)}
         onKeyDown={event => navigate(event, index)}>{tab}</button>)}
     </div>
@@ -34,7 +34,7 @@ export function PublishPanel({ cut, change, capture, disabled, exporting, canExp
   const format = cut.format ?? 'mp4';
   const resolution = cut.outputHeight ?? HEIGHT;
   const formatLabel = formats.find(option => option.value === format).label;
-  const resolutions = OUTPUT_HEIGHTS.map(height => {
+  const resolutions = OUTPUT_RESOLUTIONS.map(height => {
     const dimensions = outputSize({ ...cut, outputHeight: height });
     return { value: height, label: `${dimensions.width} × ${dimensions.height}` };
   });
@@ -43,7 +43,7 @@ export function PublishPanel({ cut, change, capture, disabled, exporting, canExp
     <div className="publish-heading"><h2>{cut.title}</h2><p>Export a local video file.</p></div>
     <div className="publish-settings">
       <div><span>Aspect ratio</span><SelectMenu label="Aspect ratio" value={aspectRatio}
-        options={aspectRatios.map(value => ({ value, label: value }))} disabled={disabled}
+        options={ASPECT_RATIOS.map(value => ({ value, label: value }))} disabled={disabled}
         onChange={value => change({ ...cut, aspectRatio: value })} /></div>
       <div><span>Resolution</span><SelectMenu label="Export resolution" value={resolution} options={resolutions} disabled={disabled}
         onChange={value => change({ ...cut, outputHeight: value })} /></div>
@@ -51,7 +51,7 @@ export function PublishPanel({ cut, change, capture, disabled, exporting, canExp
         onChange={value => change({ ...cut, format: value })} /></div>
     </div>
     <div className="publish-actions">
-      <button type="button" className="button primary" disabled={!canExport || !capture} onClick={exportCut}>
+      <button type="button" className="button primary" aria-label={'Export ' + formatLabel} disabled={!canExport || !capture} onClick={exportCut}>
         <Film size={15} aria-hidden="true" />{exporting ? 'Exporting…' : 'Export ' + formatLabel}</button>
       {download && <>
         <a className="button outline" href={download} download><Download size={15} aria-hidden="true" />Download {formatLabel}</a>

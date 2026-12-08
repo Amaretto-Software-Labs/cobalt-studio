@@ -5,7 +5,7 @@ description: Write or revise Cobalt Studio storyboards, edit timeline titles and
 
 # Author a Demo Studio storyboard
 
-Deliver a JSON file that Studio can open with **Load / save scripts → Load JSON**. One storyboard records the UI interactions shared by its presentations. A clip can set an opening zoom for its shot. Presentations remain editable in Studio, including tilt, transition duration, cursor pulse and MP4 resolution. The storyboard controls what happens on screen, what the captions say, how long each clip holds, and the titles and caption treatments in each cut.
+Deliver a JSON file that Studio can open with **Load / save scripts → Load JSON**. One storyboard records the UI interactions shared by its presentations. A clip can set an opening zoom for its shot. Presentations remain editable in Studio, including tilt, transition duration, cursor pulse and export settings. The storyboard controls what happens on screen, what the captions say, how long each clip holds, and the titles and caption treatments in each cut.
 
 ## Translate the workflow into clips
 
@@ -51,7 +51,7 @@ All role and name fields are nonblank strings. Additional clip fields are option
 
 ## Script titles and caption styles
 
-Each presentation may define `title`, `cameraStyle`, `backgroundShader`, `titles`, `captionStyle`, `beatCaptions`, `beatCaptionStyles`, `subtitles`, `pictureStartFrame` and `audioClips`. Subtitles are enabled unless the presentation sets `subtitles` to false. `beatCaptions` maps storyboard clip IDs to subtitle text in that cut. Use an empty string to suppress the caption on a clip. The cut-wide `captionStyle` applies to clips without a style. `beatCaptionStyles` maps storyboard clip IDs to a style for that cut. Use `null` for a clip to inherit the cut style even when the storyboard clip has a shared `captionStyle`. Styles take effect when subtitles are enabled on that cut. Independent titles remain visible when subtitles are off.
+Each presentation may define `title`, `cameraStyle`, `backgroundShader`, `titles`, `captionStyle`, `beatCaptions`, `beatCaptionStyles`, `subtitles`, `pictureStartFrame`, `audioClips`, `aspectRatio`, `outputHeight` and `format`. Use `16:9`, `9:16`, `1:1` or `4:5` for the aspect ratio and `mp4` or `webm` for the format. `outputHeight` is the short side in pixels. Subtitles are enabled unless the presentation sets `subtitles` to false. `beatCaptions` maps storyboard clip IDs to subtitle text in that cut. Use an empty string to suppress the caption on a clip. The cut-wide `captionStyle` applies to clips without a style. `beatCaptionStyles` maps storyboard clip IDs to a style for that cut. Use `null` for a clip to inherit the cut style even when the storyboard clip has a shared `captionStyle`. Styles take effect when subtitles are enabled on that cut. Independent titles remain visible when subtitles are off.
 
 Each title has a unique, stable `id` within its cut, `text` of up to 300 characters, a nonnegative integer `startFrame`, a positive integer `durationFrames`, and a zero-based integer `lane`. Start is inclusive and end is exclusive. Use separate lanes when titles overlap. Use `x` and `y` in the range 0–1 to set the center of the text box in the output frame. `align` sets the alignment of the lines to `left`, `center` or `right`. Use a JSON newline escape to force a line break. Every title has a `style`.
 

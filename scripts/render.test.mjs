@@ -153,7 +153,7 @@ test('Film samples the panned Stage frame, including newly revealed footage at i
     const cut = createCuts(capture, treatments).tutorial;
     const shot = cut.shots[0];
     Object.assign(shot, { zoom: 2, focusX: .5, focusY: .5, panX: .25 });
-    const frame = cameraFrame(capture, shot, false);
+    const frame = cameraFrame(capture, shot, cut);
     const green = x => ctx.getImageData(x, 331, 1, 1).data[1] > 200;
     renderFrame(ctx, source, capture, cut, 0);
     const flat = green(940);
@@ -173,7 +173,7 @@ test('Film handles map back to the source during a perspective camera move', () 
   const { showcase } = createCuts(capture, treatments);
   Object.assign(showcase.shots[1], { zoom: 4, tiltX: -22, tiltY: 32, focusX: .7, panY: .06, transitionSeconds: .8 });
   for (const time of [1, 1.4, 1.85]) {
-    const mapping = filmProjection(capture, shotAt(capture, showcase, time), true);
+    const mapping = filmProjection(capture, shotAt(capture, showcase, time), showcase);
     for (const [x, y] of [[.5, .5], [.66, .52], [.72, .57]]) {
       const film = mapping.sourceToFilm(x, y);
       const source = mapping.filmToSource(film.x, film.y);

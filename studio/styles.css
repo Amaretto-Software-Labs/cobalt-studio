@@ -171,7 +171,6 @@ button.beat:hover { background: var(--panel-raised); }
 .unrehearsed .beat-main { color: var(--muted); }
 
 .viewer { grid-area: viewer; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
-.viewer-format { font-size: 10px; color: var(--muted); letter-spacing: .03em; }
 .preview-deck { position: relative; display: grid; flex: 1; background: var(--color-canvas); }
 .preview-panes { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
 .split-view .preview-panes {
@@ -522,7 +521,7 @@ button.beat:hover { background: var(--panel-raised); }
 
 .header { min-height: 54px; padding: 6px 12px; gap: 6px 12px; }
 .studio { position: relative; }
-.viewer-heading, .viewer-settings { display: flex; align-items: center; gap: 4px; }
+.viewer-heading { display: flex; align-items: center; gap: 4px; }
 .preview-panes > .panel-divider { width: 100%; }
 .timeline-dock > .panel-divider {
   position: absolute; inset: 0 0 auto; width: auto; height: 6px; cursor: row-resize;
@@ -662,7 +661,6 @@ button.beat:hover { background: var(--panel-raised); }
   }
   .viewer-heading h2 { display: none; }
   .view-switcher { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
-  .viewer-format .select-trigger { padding-inline: 4px; gap: 2px; }
   .timeline-bar .add-video { white-space: nowrap; gap: 3px; }
 }
 @media (prefers-reduced-motion: reduce) {

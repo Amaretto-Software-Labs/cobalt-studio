@@ -13,7 +13,7 @@ import { validate } from './storyboard.mjs';
 import { applyCutEditorial, sameRecording, withCutEditorial } from '../studio/script-editorial.mjs';
 import { createCuts, validateCut } from '../studio/composition.mjs';
 import { allVideos } from '../studio/video-clips.mjs';
-import { validPresentationTitle } from '../studio/presentations.mjs';
+import { presentationSpecs, validPresentationTitle } from '../studio/presentations.mjs';
 import { uploadAudio, verifyAudio } from '../studio/audio-store.mjs';
 import { uploadVideo, verifyVideos } from '../studio/video-store.mjs';
 import { uploadBackground, readBackground } from '../studio/background-store.mjs';
@@ -174,6 +174,19 @@ async function saveChanges(body, res) {
   return json(res, 200, project);
 }
 
+function revisePresentations(base, script, cuts, capture) {
+  const after = applyCutEditorial(base, script, cuts, capture);
+  const desired = presentationSpecs(script);
+  const added = Object.keys(desired).filter(id => !Object.hasOwn(cuts, id));
+  if (added.length) {
+    Object.assign(after, createCuts(capture, { ...script, cuts: Object.fromEntries(added.map(id => [id, desired[id]])) }));
+  }
+  const retained = { ...cuts, ...after };
+  const removed = Object.keys(presentationSpecs(base)).filter(id => !Object.hasOwn(desired, id));
+  for (const id of removed) delete retained[id];
+  return { after, retained, removed };
+}
+
 async function applyChat(body, res) {
   const stale = error => json(res, 409, { code: 'stale_project', error });
   if ((project.chatRevision ?? null) !== body.chatRevision) {
@@ -213,7 +226,8 @@ async function applyChat(body, res) {
     if (body.cutEditorial && !isDeepStrictEqual(body.cutEditorial, withCutEditorial(active, snapshot.cuts, active, project.capture).cuts ?? {})) {
       return stale('The text layers changed while the agent was preparing the edit. Try again.');
     }
-    const after = applyCutEditorial(base, script, snapshot.cuts, project.capture);
+    const { after, retained, removed } = revisePresentations(base, script, snapshot.cuts, project.capture);
+    for (const id of removed) delete snapshot.exports[id];
     const before = {};
     for (const [id, cut] of Object.entries(after)) {
       validateCut(cut, project.capture);
@@ -222,7 +236,7 @@ async function applyChat(body, res) {
       delete snapshot.exports[id];
     }
     editorialEdit = { before, after };
-    draft.cuts = { ...snapshot.cuts, ...after };
+    draft.cuts = retained;
     draft.exports = snapshot.exports;
     draft.storyboard = sameJourney ? body.storyboard : { ...withCutEditorial(active, draft.cuts, active, project.capture), conversation };
   }
@@ -255,16 +269,17 @@ async function reuseTake(body, res) {
     throw new Error('Record this storyboard to apply its walkthrough changes.');
   }
   const base = withCutEditorial(project.storyboard, project.cuts, project.storyboard, project.capture);
-  const after = applyCutEditorial(base, body.storyboard, project.cuts, project.capture);
+  const { after, retained, removed } = revisePresentations(base, body.storyboard, project.cuts, project.capture);
   const before = {};
   const exports = { ...project.exports };
+  for (const id of removed) delete exports[id];
   for (const [id, cut] of Object.entries(after)) {
     validateCut(cut, project.capture);
     await verifyAudio(dir, cut);
     before[id] = project.cuts[id];
     delete exports[id];
   }
-  const updated = { ...project, storyboard: body.storyboard, cuts: { ...project.cuts, ...after },
+  const updated = { ...project, storyboard: body.storyboard, cuts: retained,
     exports, chatRevision: randomUUID() };
   delete updated.editorText;
   delete updated.scriptDraft;
@@ -291,7 +306,11 @@ async function serveMedia(req, res, url) {
     }
     headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
   }
-  if (match[2]) headers['Content-Disposition'] = `attachment; filename="${match[2]}.${match[3]}"`;
+  if (match[2]) {
+    const active = Object.entries(project.exports).find(([, urlPath]) => urlPath === url.pathname);
+    const name = active ? active[0] + path.extname(media) : path.basename(media);
+    headers['Content-Disposition'] = `attachment; filename="${name}"`;
+  }
   res.writeHead(range ? 206 : 200, { ...headers, 'Content-Length': end - start + 1 });
   if (req.method === 'HEAD') return res.end();
   const stream = createReadStream(media, { start, end });

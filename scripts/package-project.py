@@ -51,6 +51,23 @@ if args.library:
 files[Path("project/project.json")] = args.project / "project.json"
 if (args.project / "script-library.json").is_file():
     files[Path("project/script-library.json")] = args.project / "script-library.json"
+# Saved scripts may reference an audio asset removed from the current edit.
+scripts_with_audio = [project["storyboard"], project.get("scriptDraft", {})]
+library_path = args.project / "script-library.json"
+if library_path.is_file():
+    scripts_with_audio.extend(entry["storyboard"] for entry in json.loads(library_path.read_text(encoding="utf-8")))
+audio_cuts = list(project["cuts"].values())
+for storyboard in scripts_with_audio:
+    audio_cuts.extend(storyboard.get("cuts", {}).values())
+for cut in audio_cuts:
+    for clip in cut.get("audioClips", []):
+        asset = clip["asset"]
+        if not isinstance(asset, str) or not re.fullmatch(r"[a-f0-9]{64}\.wav", asset):
+            parser.error("Invalid imported audio asset.")
+        for name in (asset, asset + ".json"):
+            relative = Path("audio") / name
+            files[Path("project") / relative] = args.project / relative
+
 for cut in project["cuts"].values():
     videos = [shot["video"] for shot in cut["shots"] if "video" in shot]
     videos.extend(clip["video"] for lane in cut.get("videoLanes", []) for clip in lane)
@@ -60,13 +77,6 @@ for cut in project["cuts"].values():
             parser.error("Invalid imported video asset.")
         for name in (asset, asset + ".json"):
             relative = Path("videos") / name
-            files[Path("project") / relative] = args.project / relative
-    for clip in cut.get("audioClips", []):
-        asset = clip["asset"]
-        if not isinstance(asset, str) or not re.fullmatch(r"[a-f0-9]{64}\.wav", asset):
-            parser.error("Invalid imported audio asset.")
-        for name in (asset, asset + ".json"):
-            relative = Path("audio") / name
             files[Path("project") / relative] = args.project / relative
     image = cut.get("backgroundImage")
     if image is not None:

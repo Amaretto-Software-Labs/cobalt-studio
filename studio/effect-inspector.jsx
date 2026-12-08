@@ -17,7 +17,7 @@ function Amount({ label, value, change }) {
 export function EffectInspector({ shot, beat, capture, cut, time, effect, disabled, select, change }) {
   const [type, setType] = useState('spotlight');
   function add() {
-    const frame = cameraFrame(capture, shotAt(capture, cut, time), cut.cameraStyle === 'angled');
+    const frame = cameraFrame(capture, shotAt(capture, cut, time), cut);
     const bounds = beat.target ?? { x: frame.x + frame.width * .3, y: frame.y + frame.height * .35,
       width: frame.width * .4, height: frame.height * .3 };
     const next = newEffect(type, captureRect(bounds, capture));

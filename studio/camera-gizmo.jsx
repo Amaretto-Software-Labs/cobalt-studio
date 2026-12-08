@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
 import React from 'react';
-import { planeLength, planeWidth } from './stage-renderer.mjs';
 
 // The recording lies in XY. Image rows increase toward negative world Y.
 const axes = [
-  { field: 'panX', name: 'X', label: 'X: move across the recording', color: 'var(--axis-x)', axis: [1, 0, 0], unit: planeWidth },
-  { field: 'panY', name: 'Y', label: 'Y: move along the recording', color: 'var(--axis-y)', axis: [0, 1, 0], unit: -planeLength },
-  { field: 'zoom', name: 'Z', label: 'Z: raise or lower the camera', color: 'var(--axis-z)', axis: [0, 0, 1], unit: 1 },
+  { field: 'panX', name: 'X', label: 'X: move across the recording', color: 'var(--axis-x)', axis: [1, 0, 0] },
+  { field: 'panY', name: 'Y', label: 'Y: move along the recording', color: 'var(--axis-y)', axis: [0, 1, 0] },
+  { field: 'zoom', name: 'Z', label: 'Z: raise or lower the camera', color: 'var(--axis-z)', axis: [0, 0, 1] },
 ];
 const rings = [
   { field: 'tiltX', label: 'Rotate camera pitch', color: 'var(--axis-x)', radius: 25, point: a => [0, -Math.sin(a), Math.cos(a)] },
@@ -14,14 +13,15 @@ const rings = [
 ];
 const offset = (center, direction, length) => center.map((v, i) => v + direction[i] * length);
 
-export function cameraHandles(project, pointOnPlane, camera, scale) {
+export function cameraHandles(project, pointOnPlane, camera, scale, recordingPlane) {
+  const units = { panX: recordingPlane.width, panY: -recordingPlane.length, zoom: 1 };
   const center = project(camera);
   const arrows = axes.map(axis => {
     const unitEnd = project(offset(camera, axis.axis, 0.01));
     const dx = (unitEnd[0] - center[0]) * 100, dy = (unitEnd[1] - center[1]) * 100;
     const length = Math.max(0.001, Math.hypot(dx, dy));
     const direction = [dx / length, dy / length];
-    return { ...axis, direction, pixelsPerUnit: length, end: offset(center, direction, Math.min(60 / scale, 108)) };
+    return { ...axis, direction, unit: units[axis.field], pixelsPerUnit: length, end: offset(center, direction, Math.min(60 / scale, 108)) };
   });
   const arcs = rings.map(ring => {
     const points = Array.from({ length: 65 }, (_, i) => project(offset(camera, ring.point(i * Math.PI / 32), 0.31)));
@@ -32,7 +32,7 @@ export function cameraHandles(project, pointOnPlane, camera, scale) {
   const side = Math.min(60 / scale, 108) / Math.max(arrows[0].pixelsPerUnit, arrows[1].pixelsPerUnit);
   const corners = [[0.15, 0.15], [0.65, 0.15], [0.65, 0.65], [0.15, 0.65]].map(([x, y]) =>
     project([camera[0] + x * side, camera[1] + y * side, camera[2]]));
-  const plane = { field: 'panXY', corners, intersect: point => pointOnPlane(point, camera[2]) };
+  const plane = { field: 'panXY', corners, units, intersect: point => pointOnPlane(point, camera[2]) };
   return { center, arrows, arcs, plane, scale };
 }
 

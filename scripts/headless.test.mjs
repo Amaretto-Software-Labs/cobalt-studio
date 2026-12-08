@@ -21,7 +21,7 @@ test('managed capture uses the selected page and saves an editable project with 
   const previewRoot = 'http://preview.test/api/previews/chosen-preview/content/';
   await page.goto(previewRoot + 'previous');
   const script = path.join(root, 'story.json');
-  const plan = { version: 1, title: 'Save', cuts: { release: { title: 'Release notes' } }, start: '/', viewport: { width: 1280, height: 720 },
+  const plan = { version: 1, title: 'Save', cuts: { release: { title: 'Release notes', format: 'webm', aspectRatio: '9:16', outputHeight: 1080 } }, start: '/', viewport: { width: 1280, height: 720 },
     ready: { role: 'button', name: 'Save' }, clips: [
       { id: 'click', action: 'click', role: 'button', name: 'Save', caption: '', hold: 0 },
       { id: 'check', action: 'expectText', text: 'Saved', caption: 'Saved <on screen>', hold: 0 },
@@ -53,7 +53,10 @@ test('managed capture uses the selected page and saves an editable project with 
   assert.equal(page.url(), previewRoot);
   assert.equal(await page.getByText('Saved').count(), 1);
   assert.equal(disconnects, 1);
-  assert.match(result.film, /release-headless\.mp4$/);
+  assert.match(result.film, /release-headless\.webm$/);
+  const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
+    '-show_entries', 'stream=codec_name,width,height', '-of', 'json', result.film]));
+  assert.deepEqual(probe.streams[0], { codec_name: 'vp9', width: 1080, height: 1920 });
   const reopened = await openProject(dir);
   assert.deepEqual(reopened.storyboard.viewport, { width: 640, height: 360 });
   assert.deepEqual(reopened.capture.timeline.map(b => [b.id, b.start, b.end, b.caption]),

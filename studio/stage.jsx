@@ -21,7 +21,7 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
   const geometry = cameraGeometry(capture, cut, pose ?? neutralCamera);
   const { project, pointOnPlane } = projection(view);
   const scale = Math.min(size.width / WIDTH, size.height / HEIGHT);
-  const handles = cameraHandles(project, pointOnPlane, geometry.camera, scale);
+  const handles = cameraHandles(project, pointOnPlane, geometry.camera, scale, geometry.plane);
   const { events, grab } = useStageGestures({ surface, overlay, view, setView, dragMode, shot, updateShot, busy, pause, scope: (capture?.id ?? '') + '/' + cut.id });
 
   useEffect(() => {

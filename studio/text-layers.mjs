@@ -88,10 +88,10 @@ function wrapText(ctx, text, limit) {
 }
 
 function textLayout(ctx, layer, width, height, caption) {
-  const unit = width / 1280;
+  const unit = Math.min(width, height) / 720;
   const font = `600 ${(caption ? 23 : 68) * unit}px "${FAMILY}", sans-serif`;
   const lineHeight = (caption ? 29 : 80) * unit;
-  const limit = (caption ? 880 : 960) * unit;
+  const limit = (caption ? 880 : 960) * width / 1280;
   ctx.save();
   ctx.font = font;
   const lines = wrapText(ctx, layer.text, limit);

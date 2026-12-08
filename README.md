@@ -34,7 +34,7 @@ Keep your storyboard JSON in a tracked folder such as `storyboards/` and your tw
 
 ## Make your first video
 
-Click **Record demo**. Studio opens a temporary copy of the editor, adds a title, types “Opening night,” applies a gradient and plays the result. The recording appears on the timeline. Click **Film** to preview it, then **Export MP4** and **Download MP4**. Exports are H.264 video at 24 fps. An export includes AAC audio when the presentation has audio clips.
+Click **Record demo**. Studio opens a temporary copy of the editor, adds a title, types “Opening night,” applies a gradient and plays the result. The recording appears on the timeline. Click **Publish** to preview the film, choose its aspect ratio, resolution and format, and export a local file. Studio exports MP4 or WebM at 24 fps, including a mixed audio track when the presentation has audio clips.
 
 | Watch the finished walkthrough | Reproduce it |
 | --- | --- |

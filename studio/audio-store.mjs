@@ -2,6 +2,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
+import { copyFile, mkdir } from 'node:fs/promises';
 import { storeMedia, verifyMedia } from './media-store.mjs';
 import { VIDEO_FPS } from './video-clips.mjs';
 import { audioAssetPattern } from './audio-clips.mjs';
@@ -26,4 +27,16 @@ export function uploadAudio(request, dir) {
 
 export function verifyAudio(dir, cut) {
   return verifyMedia(path.join(dir, 'audio'), cut.audioClips ?? [], audioAssetPattern, 'audio');
+}
+
+export async function copyScriptAudio(storyboard, sourceDir, projectDir) {
+  const clips = Object.values(storyboard.cuts ?? {}).flatMap(cut => cut.audioClips ?? []);
+  if (!clips.length) return;
+  await verifyAudio(sourceDir, { audioClips: clips });
+  await mkdir(path.join(projectDir, 'audio'), { recursive: true });
+  for (const asset of new Set(clips.map(clip => clip.asset))) {
+    for (const name of [asset, asset + '.json']) {
+      await copyFile(path.join(sourceDir, 'audio', name), path.join(projectDir, 'audio', name));
+    }
+  }
 }

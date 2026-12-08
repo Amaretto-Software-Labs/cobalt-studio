@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React, { useEffect, useRef } from 'react';
-import { filmProjection, HEIGHT, shotAt, WIDTH } from './composition.mjs';
+import { filmProjection, shotAt } from './composition.mjs';
 import { effectNames, rectPoints } from './effects.mjs';
 
 const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
@@ -26,7 +26,7 @@ function reposition(rect, mode, start, point, capture) {
 
 export function EffectOverlay({ effect, capture, cut, time, change, preview, pause }) {
   const svg = useRef(null), drag = useRef(null);
-  const projection = filmProjection(capture, shotAt(capture, cut, time), cut.cameraStyle === 'angled');
+  const projection = filmProjection(capture, shotAt(capture, cut, time), cut);
   const points = rectPoints(effect.rect, projection.sourceToFilm);
   useEffect(() => () => preview(null), [preview]);
   function sourcePoint(event) {
@@ -64,7 +64,7 @@ export function EffectOverlay({ effect, capture, cut, time, change, preview, pau
       { x: delta[0] * step / capture.width, y: delta[1] * step / capture.height }, capture);
     change({ ...effect, rect });
   }
-  return <svg ref={svg} className="effect-overlay" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="group"
+  return <svg ref={svg} className="effect-overlay" viewBox={`0 0 ${projection.size.width} ${projection.size.height}`} role="group"
     aria-label={effectNames[effect.type] + ' region'} onPointerDown={begin} onPointerMove={move}
     onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish} onKeyDown={keys}>
     <title>Drag to draw a region. Drag the outline to move it or a corner to resize it.</title>

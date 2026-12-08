@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { useEffect, useRef } from 'react';
 import { defaultView, moveCamera, moveView, zoomBy } from './stage-navigation.mjs';
-import { planeLength, planeWidth } from './stage-renderer.mjs';
 import { ringDrag } from './camera-gizmo.jsx';
 
 const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
@@ -64,8 +63,8 @@ export function useStageGestures({ surface, overlay, view, setView, dragMode, sh
     if (handle.field === 'panXY') {
       const start = drag.planeStart, end = handle.intersect(here);
       if (start && end) updateShot({
-        panX: clamp((origin.panX ?? 0) + (end[0] - start[0]) / planeWidth, -1, 1),
-        panY: clamp((origin.panY ?? 0) - (end[1] - start[1]) / planeLength, -1, 1),
+        panX: clamp((origin.panX ?? 0) + (end[0] - start[0]) / handle.units.panX, -1, 1),
+        panY: clamp((origin.panY ?? 0) + (end[1] - start[1]) / handle.units.panY, -1, 1),
       }, drag.group);
       return;
     }

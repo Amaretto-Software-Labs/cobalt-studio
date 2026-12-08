@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Circle, FolderOpen, Film, LoaderCircle, RotateCw, Save } from 'lucide-react';
 import { sameRecording, withCutEditorial } from './script-editorial.mjs';
@@ -63,6 +63,7 @@ function App() {
   const [confirm, confirmation] = useConfirmation();
   const state = useProject();
   const layout = usePanelLayout();
+  const publishTab = useRef(null);
   const [selectedId, setSelectedId] = useState(null);
   const [cutSettings, setCutSettings] = useState(() => new URLSearchParams(location.search).get('panel') === 'shaders' ? 'shaders' : false);
   const [videoOpen, setVideoOpen] = useState(false);
@@ -287,7 +288,7 @@ function App() {
       title: 'Record a new take?',
       message: hasDrafts
         ? 'This replaces the active capture and discards unsaved cut edits.'
-        : 'This replaces the active capture and resets both cuts.',
+        : 'This replaces the active capture and resets the presentations.',
       confirmLabel: 'Record new take',
       icon: Circle,
     })) return false;
@@ -338,7 +339,10 @@ function App() {
       {confirmation}
       <Header busy={busy} dirty={unsaved} canSave={unsaved} saving={status.action === 'save'}
         edit={() => { playback.pause(); setScriptOpen(true); }} record={recordDraft} save={() => state.save()}
-        publish={() => selectEditorTab('Publish')}>
+        publish={() => {
+          selectEditorTab('Publish');
+          requestAnimationFrame(() => publishTab.current?.focus());
+        }}>
         <Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}
           disabled={busy} busy={busy} error={status.error && ['save', 'presentations'].includes(status.operation) ? status.message : ''} />
       </Header>
@@ -351,7 +355,7 @@ function App() {
             return state.applyChat(script, edited, baseStoryboard, history.recordEditorialEdit, cutEditorial);
           }}
           beats={<BeatList timeline={timeline} currentBeat={currentBeat} select={selectBeat} storyboard={project.storyboard} />} />}
-        inspector={<EditorPanel selected={layout.panels.inspector.tab} select={selectEditorTab}
+        inspector={<EditorPanel selected={layout.panels.inspector.tab} select={selectEditorTab} publishTab={publishTab}
           publish={<PublishPanel cut={cut} change={history.editCut} capture={editedCapture} disabled={editingLocked}
             exporting={status.action === 'export'} canExport={!editingLocked}
             download={dirty ? undefined : project.exports[selected]}

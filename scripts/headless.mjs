@@ -5,6 +5,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { presentationSpecs, validPresentationId } from '../studio/presentations.mjs';
+import { copyScriptAudio } from '../studio/audio-store.mjs';
 import { exportCut } from './export-cut.mjs';
 import { validate } from './storyboard.mjs';
 import { projectFromTake, readJson, writeJson } from '../studio/project-store.mjs';
@@ -41,6 +42,7 @@ export async function headless(args, { connectPreview } = {}) {
   if (!Object.hasOwn(presentations, cutId)) throw new Error('Unknown presentation. Choose --cut ' + Object.keys(presentations).join(' or ') + '.');
   await mkdir(path.dirname(dir), { recursive: true });
   await mkdir(dir);
+  await copyScriptAudio(plan, path.dirname(script), dir);
   const take = path.join(dir, 'takes', 'source');
   if (previewId) {
     const { recordPreview } = await import('./record-preview.mjs');

@@ -4,8 +4,8 @@ import { initialAzimuth } from './stage-navigation.mjs';
 
 export const WIDTH = 1000;
 export const HEIGHT = 562;
-export const planeWidth = 3.7;
-export const planeLength = 2.3;
+const maxPlaneWidth = 3.7;
+const maxPlaneLength = 2.3;
 const screenHeight = 0.045;
 
 const add = (a, b) => a.map((n, i) => n + b[i]);
@@ -42,7 +42,12 @@ export function projection(view) {
   return { project, pointOnPlane };
 }
 
-const screenPoint = (u, v) => [(u - 0.5) * planeWidth, (0.5 - v) * planeLength, screenHeight];
+function recordingPlane(capture) {
+  const ratio = capture ? capture.width / capture.height : maxPlaneWidth / maxPlaneLength;
+  const width = Math.min(maxPlaneWidth, maxPlaneLength * ratio);
+  const length = Math.min(maxPlaneLength, maxPlaneWidth / ratio);
+  return { width, length, point: (u, v) => [(u - 0.5) * width, (0.5 - v) * length, screenHeight] };
+}
 
 function drawLine(ctx, project, points, style, { close = false, fill, width = 1, dash = [] } = {}) {
   ctx.beginPath();
@@ -116,7 +121,7 @@ function drawTriangle(ctx, source, src, dest) {
   ctx.restore();
 }
 
-function drawScreenTexture(ctx, source, project) {
+function drawScreenTexture(ctx, source, project, screenPoint) {
   if (!source || source.readyState < 2) return;
   // Small patches preserve perspective while drawing a video to the overview canvas.
   const columns = 8, rows = 4;
@@ -133,7 +138,9 @@ function drawScreenTexture(ctx, source, project) {
 }
 
 export function cameraGeometry(capture, cut, shot) {
-  const region = capture ? cameraFrame(capture, shot, cut?.cameraStyle === 'angled') : null;
+  const plane = recordingPlane(capture);
+  const screenPoint = plane.point;
+  const region = capture ? cameraFrame(capture, shot, cut) : null;
   const left = region ? region.x / capture.width : 0;
   const right = region ? left + region.width / capture.width : 1;
   const top = region ? region.y / capture.height : 0;
@@ -155,7 +162,7 @@ export function cameraGeometry(capture, cut, shot) {
     focal[2] + distance * Math.cos(yaw) * Math.cos(pitch),
   ];
   const frame = [[left, top], [right, top], [right, bottom], [left, bottom]].map(([u, v]) => screenPoint(u, v));
-  return { camera, focal, frame, focusX, focusY };
+  return { camera, focal, frame, focusX, focusY, plane };
 }
 
 export function renderStage(ctx, source, capture, shot, time, project, geometry, theme) {
@@ -167,6 +174,7 @@ export function renderStage(ctx, source, capture, shot, time, project, geometry,
   ctx.clearRect(-WIDTH * 8, -HEIGHT * 8, WIDTH * 16, HEIGHT * 16);
   ctx.fillStyle = skin;
   ctx.fillRect(-WIDTH * 8, -HEIGHT * 8, WIDTH * 16, HEIGHT * 16);
+  const { camera, focal, frame, focusX, focusY, plane } = geometry;
   const light = theme.scheme === 'light';
   const cameraColor = light ? '#9e481c' : '#ffab7b';
   const focusColor = light ? '#146847' : '#a3efd0';
@@ -180,17 +188,16 @@ export function renderStage(ctx, source, capture, shot, time, project, geometry,
   line([[-4, 0, 0.002], [4, 0, 0.002]], light ? '#b343555c' : '#d3677b49');
   line([[0, -4, 0.002], [0, 4, 0.002]], light ? '#19743965' : '#85df9b64');
 
-  const screen = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => screenPoint(u, v));
+  const screen = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => plane.point(u, v));
   line(screen.map(([x, y]) => [x - 0.06, y - 0.08, 0.005]), null, { close: true, fill: light ? '#10182024' : '#02050bc9' });
   line(screen, null, { close: true, fill: theme.input });
   ctx.save();
   line(screen, null, { close: true });
   ctx.clip();
-  drawScreenTexture(ctx, source, project);
+  drawScreenTexture(ctx, source, project, plane.point);
   ctx.restore();
   line(screen, theme.textMuted, { close: true, width: 1.4 });
 
-  const { camera, focal, frame, focusX, focusY } = geometry;
   if (capture) {
     line(frame.map(([x, y, z]) => [x, y, z + 0.009]), cameraColor, { close: true, width: 1.3, dash: [4, 4] });
     for (const corner of frame) {

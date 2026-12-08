@@ -257,7 +257,12 @@ async function chooseOption(scope, menu, name) {
     .getByRole('option', { name, exact: typeof name === 'string' }).click();
 }
 
+async function openPublish(page) {
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+}
+
 async function submitAndWait(scope, action, button, page = scope) {
+  if (action === 'export') await openPublish(page);
   const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/' + action &&
     response.request().method() === 'POST', { timeout: 95000 });
   await scope.getByRole('button', { name: button, exact: true }).click();
@@ -357,12 +362,14 @@ test('edit and reload per-beat cuts, then export two silent videos from the same
     await route.abort('failed');
   }, { times: 1 });
   await page.route('**/api/exports/*', route => route.abort('failed'), { times: 1 });
+  await openPublish(page);
   await page.getByRole('button', { name: 'Export MP4' }).click();
   await expect(page.getByRole('link', { name: 'Download MP4', exact: true })).toHaveAttribute('href', /\/tutorial-[\w-]+\.mp4$/, { timeout: 45000 });
   const tutorialProject = await getProject();
   const tutorial = await downloadAndInspect(origin, tutorialProject.exports.tutorial, directory, 'tutorial');
 
   await selectPresentation(page, 'Showcase');
+  await page.getByRole('tab', { name: 'Inspector', exact: true }).click();
   await page.getByRole('region', {name:'Script clips', exact:true}).getByRole('button', { name: /Open the picker/ }).click();
   const tilt = page.getByRole('slider', { name: 'Tilt Y', exact: true });
   await tilt.press('ArrowRight');
@@ -391,6 +398,7 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   const { origin, page, directory } = await openStudio(t);
   await page.goto(origin);
   await expect(page.getByRole('button', { name: 'Record demo' })).toBeEnabled();
+  await openPublish(page);
   await expect(page.getByRole('button', { name: 'Export MP4' })).toBeDisabled();
   await page.getByRole('button', { name: 'Load / save scripts' }).click();
   const dialog = page.getByRole('dialog', { name: 'Demo script' });
@@ -494,9 +502,11 @@ test('protect in-progress edits and reject stale edits to the same cut', { timeo
   // An existing take needs confirmation even before a local edit.
   await page.getByRole('button', { name: 'Record demo' }).click();
   const confirmation = page.getByRole('alertdialog', { name: 'Record a new take?' });
-  await expect(confirmation).toContainText('This replaces the active capture and resets both cuts.');
+  await expect(confirmation).toContainText('This replaces the active capture and resets the presentations.');
   await confirmation.getByRole('button', { name: 'Cancel' }).click();
+  await openPublish(page);
   await expect(page.getByRole('button', { name: 'Export MP4' })).toBeEnabled();
+  await page.getByRole('tab', { name: 'Inspector', exact: true }).click();
 
   // A pause during caption editing keeps the underlying cut from moving to another beat.
   await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -686,9 +696,10 @@ test('status bar shows a valid draft title and the live export progress and fail
   await page.route('**/api/exports/*', route => fail
     ? route.fulfill({ status: 500, json: { error: 'Test renderer failed.' } })
     : route.fulfill({ json: { state: 'rendering', progress: 0.42 } }));
+  await openPublish(page);
   const exportButton = page.getByRole('button', { name: 'Export MP4', exact: true });
   await exportButton.click();
-  await expect(status.getByRole('status')).toHaveText('Rendering the MP4…');
+  await expect(status.getByRole('status')).toHaveText('Rendering the video…');
   await expect(status.getByRole('progressbar', { name: 'Export progress' })).toHaveAttribute('value', '0.42');
   await expect(status.getByText('42%')).toBeVisible();
   await expect(exportButton).toBeDisabled();
@@ -743,6 +754,15 @@ test('resize and collapse both panels while switching synchronized preview views
   const { origin, page } = await openStudio(t, { duration, timeline });
   await page.goto(origin);
   await expect(page.getByRole('button', { name: 'Split', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await openPublish(page);
+  const publish = page.getByRole('tab', { name: 'Publish', exact: true });
+  const inspector = page.getByRole('tab', { name: 'Inspector', exact: true });
+  await expect(publish).toBeFocused();
+  await publish.press('ArrowLeft');
+  await expect(inspector).toBeFocused();
+  await expect(inspector).toHaveAttribute('aria-selected', 'true');
+  await inspector.press('ArrowRight');
+  await expect(publish).toBeFocused();
   const resolution = page.getByRole('combobox', { name: 'Export resolution' });
   await resolution.press('ArrowDown');
   await expect(page.getByRole('listbox', { name: 'Export resolution' })).toBeVisible();
@@ -757,13 +777,15 @@ test('resize and collapse both panels while switching synchronized preview views
   await expect(resolution).toHaveText('1920 × 1080');
   await submitAndWait(page, 'save', 'Save');
   await page.reload();
+  await openPublish(page);
   await expect(resolution).toHaveText('1920 × 1080');
+  await page.getByRole('tab', { name: 'Inspector', exact: true }).click();
   const button = name => page.getByRole('button', { name, exact: true });
   const separator = name => page.getByRole('separator', { name: 'Resize ' + name });
   const width = async locator => (await locator.boundingBox()).width;
   await page.getByRole('tab', { name: 'Clips', exact: true }).click();
   for (const [label, delta] of [['Clips', 46], ['Inspector', -46]]) {
-    const panel = page.locator('.side-' + label.toLowerCase());
+    const panel = page.locator(label === 'Clips' ? '.side-beats' : '.side-inspector');
     const handle = separator(label);
     const before = await width(panel);
     const box = await handle.boundingBox();
@@ -835,9 +857,8 @@ test('resize and collapse both panels while switching synchronized preview views
 
   await page.setViewportSize({ width: 390, height: 840 });
   await button('Split').click();
-  const mobileResolution = await resolution.boundingBox();
-  const rightToggle = await button('Expand Inspector').boundingBox();
-  assert.ok(mobileResolution.x + mobileResolution.width <= rightToggle.x);
+  await expect(button('Expand Inspector')).toBeVisible();
+  await expect(button('Publish')).toBeInViewport();
   await button('Expand Clips').click();
   const mobileHandle = separator('Clips');
   await expect(mobileHandle).toHaveAttribute('aria-orientation', 'horizontal');
@@ -1536,6 +1557,7 @@ test('shader title frames in Film match 1080p and 4K exports of a title-only seq
       '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { input: Buffer.from(png, 'base64') });
   }
   await scrub.waitFor().catch(error => { throw new Error([...errors, error.message].join('\n')); });
+  await openPublish(page);
   for (const height of [1080, 2160]) {
     let acknowledgeSave;
     await page.route('**/api/save', async route => {
@@ -1893,7 +1915,7 @@ test('overlapping audio clips stack on separate timeline lanes', async t => {
   await expect(page.getByRole('heading', { name: 'Audio clip', exact: true })).toBeVisible();
 });
 
-test('import, trim, fade and mix audio into an exported MP4', { timeout: 90000 }, async t => {
+test('publish trimmed audio with fades as landscape MP4 and vertical WebM', { timeout: 90000 }, async t => {
   const { page, origin, directory } = await openStudio(t);
   const wav = path.join(directory, 'voice.wav');
   execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', wav]);
@@ -1929,6 +1951,21 @@ test('import, trim, fade and mix audio into an exported MP4', { timeout: 90000 }
   assert.ok(level(.1) < .001, 'Silent before the clip');
   assert.ok(level(.27) < sustained * .3, 'Fade-in starts quietly');
   assert.ok(level(1.7) < sustained * .3, 'Fade-out ends quietly');
+  await openPublish(page);
+  await chooseOption(page, 'Aspect ratio', '9:16');
+  await chooseOption(page, 'Export format', 'WebM');
+  await submitAndWait(page, 'export', 'Export WebM');
+  await expect(page.getByRole('link', {name:'Download WebM'})).toBeVisible({timeout:30000});
+  const published = await state();
+  const url = published.exports.tutorial;
+  assert.match(url, /\.webm$/);
+  const response = await fetch(origin + url, { method: 'HEAD' });
+  assert.equal(response.headers.get('content-type'), 'video/webm');
+  const media = path.join(directory, 'project', url.slice('/media/'.length));
+  const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', media]));
+  const video = probe.streams.find(stream => stream.codec_type === 'video');
+  assert.deepEqual([video.width, video.height, video.codec_name], [720, 1280, 'vp9']);
+  assert.equal(probe.streams.find(stream => stream.codec_type === 'audio').codec_name, 'opus');
 });
 
 test('named presentations preserve pending edits and can be created, duplicated, renamed and deleted', { timeout: 60000 }, async t => {

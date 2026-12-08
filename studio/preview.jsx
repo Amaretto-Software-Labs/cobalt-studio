@@ -2,7 +2,7 @@
 import React, { useRef, useState } from 'react';
 import { Clapperboard, Settings2, Maximize, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import { timecode } from './project.js';
-import { outputSize } from './composition.mjs';
+import { frameSize, outputSize } from './composition.mjs';
 import { clamp, ResizeDivider, useElementSize } from './resize-divider.jsx';
 import { EffectOverlay } from './effect-overlay.jsx';
 import { TitleOverlay } from './title-overlay.jsx';
@@ -73,7 +73,7 @@ export function Preview({ openCutSettings, effect, editEffect, previewEffect, pl
             {effect?.rect && capture && view !== 'stage' && !playing && !busy && <EffectOverlay key={effect.id}
               effect={effect} capture={capture} cut={cut} time={time} change={editEffect} preview={previewEffect} pause={playback.pause} />}
             {shownTitle && playback.textFontReady && view !== 'stage' && !playing && !busy && <TitleOverlay key={title.id}
-              title={title} edit={editTitle} preview={previewTitle} pause={playback.pause} />}
+              title={title} size={frameSize(cut)} edit={editTitle} preview={previewTitle} pause={playback.pause} />}
             {capture ? (
               <canvas ref={canvas} width={filmSize.width} height={filmSize.height} role="img" aria-label={cut.title + ' preview'} />
             ) : (
