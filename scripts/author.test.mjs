@@ -277,11 +277,16 @@ async function expectSaveState(page, enabled) {
   await page.keyboard.press('Escape');
 }
 
-// Save now if anything is unsaved, then wait until autosave or the click has stored everything.
-async function saveProject(page) {
+// Click Save if anything is still unsaved; autosave may already have stored it.
+async function trySave(page) {
   const item = await menuItem(page, 'File', 'Save');
   if (await item.isEnabled()) await item.click({ timeout: 2000 }).catch(() => page.keyboard.press('Escape'));
   else await page.keyboard.press('Escape');
+}
+
+// Save, then wait until autosave or the click has stored everything.
+async function saveProject(page) {
+  await trySave(page);
   await expect(page.locator('.studio-status-bar .studio-operation[data-saved]')).toBeVisible({ timeout: 15000 });
 }
 
@@ -343,8 +348,7 @@ test('edit and reload per-beat cuts, then export two silent videos from the same
   await zoom.press('End');
   const changedZoom = Number(await zoom.inputValue());
   assert.equal(changedZoom, 16);
-  await chooseAction(page, 'File', 'Save');
-  await expect(page.getByRole('status')).toHaveText('Project saved.');
+  await saveProject(page);
   const saved = await getProject();
   const shot = saved.cuts.tutorial.shots.find(shot => shot.beatId === 'review-result');
   assert.equal(shot.caption, 'Read the result.');
@@ -530,7 +534,6 @@ test('protect in-progress edits and reject stale edits to the same cut', { timeo
   const other = await browser.newPage();
   await Promise.all([page.goto(origin), other.goto(origin)]);
   const caption = page.getByLabel('Subtitle text');
-  const save = context => chooseAction(context, 'File', 'Save');
 
   // An existing take needs confirmation even before a local edit.
   await page.getByRole('button', { name: 'Record demo' }).click();
@@ -569,10 +572,9 @@ test('protect in-progress edits and reject stale edits to the same cut', { timeo
   await expectSaveState(page, false);
   await other.reload();
   await other.getByLabel('Subtitle text').fill('Edited in another tab');
-  await save(other);
-  await expect(other.getByText('Project saved.', { exact: true })).toBeVisible();
+  await saveProject(other);
   await caption.fill('My conflicting edit');
-  await save(page);
+  await trySave(page);
   const reload = page.getByRole('button', { name: 'Reload project' });
   await expect(reload).toBeVisible();
   await expect(caption).toHaveValue('My conflicting edit');
@@ -657,13 +659,21 @@ test('the blue Z arrow raises and lowers the camera without panning after orbiti
   const z = page.locator('[data-handle="zoom"]');
   await expect(z.locator('line').last()).toHaveAttribute('stroke', 'var(--axis-z)');
   const heightOnScreen = async () => Number(await page.locator('[data-handle="aim"]').getAttribute('cy'));
+  // Orbiting and loading move the handles over several frames; measure once they stop.
+  const settled = () => expect.poll(async () => {
+    const first = await heightOnScreen();
+    await sleep(150);
+    return first === await heightOnScreen();
+  }).toBe(true);
   for (const orbit of [false, true]) {
     if (orbit) await surface.press('ArrowRight');
+    await settled();
     const before = await heightOnScreen();
     const zoom = Number(await slider('Zoom'));
     await dragCameraHandle(page, 'zoom', 12);
     await expect.poll(heightOnScreen).toBeLessThan(before);
     await expect.poll(async () => Number(await slider('Zoom'))).toBeLessThan(zoom);
+    await settled();
     const raised = await heightOnScreen();
     await dragCameraHandle(page, 'zoom', -12);
     await expect.poll(heightOnScreen).toBeGreaterThan(raised);
