@@ -824,7 +824,8 @@ test('resize and collapse both panels while switching synchronized preview views
   await expect(resolution).toContainText('1280 × 720');
   await page.getByRole('button', { name: 'Redo edit' }).click();
   await expect(resolution).toContainText('1920 × 1080');
-  await submitAndWait(page, 'save', 'Save');
+  // Autosave stores the redo; a manual Save can find nothing left to save.
+  await expect.poll(async () => (await fetch(origin + '/api/project').then(r => r.json())).cuts.tutorial.outputHeight).toBe(1080);
   await page.reload();
   await openPublish(page);
   await expect(resolution).toContainText('1920 × 1080');
