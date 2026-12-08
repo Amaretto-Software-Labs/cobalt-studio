@@ -88,12 +88,10 @@ export function CutInspector({ openBackgroundGallery, cut, capture, updateCut, c
   return <aside className="inspector" aria-label="Cut inspector">
     <div className="panel-title"><h2><SlidersHorizontal size={15} />Cut settings</h2></div>
     <fieldset className="inspector-fields" disabled={disabled}>
-        <BackgroundPicker openGallery={openBackgroundGallery} key={capture?.id + '/' + cut.id} image={cut.backgroundImage} shader={cut.backgroundShader}
-          changeShader={changeBackgroundShader} change={image => {
-          const next = { ...cut };
-          if (image) next.backgroundImage = image;
-          else delete next.backgroundImage;
-          updateCut(next);
+        <BackgroundPicker openGallery={openBackgroundGallery} key={capture?.id + '/' + cut.id} image={cut.backgroundImage} color={cut.backgroundColor} shader={cut.backgroundShader}
+          changeShader={changeBackgroundShader} change={(fill, group) => {
+          const { backgroundImage, backgroundColor, ...rest } = cut;
+          updateCut({ ...rest, ...fill }, group);
         }} />
       {cut.shots.length > 0 && <InspectorSection title="Picture timing"><PictureStart cut={cut} change={changePictureStart} /></InspectorSection>}
       <SubtitleFields cut={cut} updateCut={updateSubtitleCut} />

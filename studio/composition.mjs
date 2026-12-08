@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { ASPECT_RATIOS, presentationSpecs, presentationTitle, validPresentationId, validatePublishSettings } from './presentations.mjs';
+import { ASPECT_RATIOS, presentationSpecs, presentationTitle, validPresentationId, validateBackgroundColor, validatePublishSettings } from './presentations.mjs';
 import { validateAudioClips } from './audio-clips.mjs';
 import { drawTextLayer, validateTextStyle, validateTitles, visibleTitles } from './text-layers.mjs';
 import { drawRegionEffects, filterBackground, validateEffects } from './effects.mjs';
@@ -95,6 +95,7 @@ export function createCuts(capture, storyboard) {
     if (treatment?.subtitles !== undefined) cut.subtitles = treatment.subtitles;
     if (treatment?.audioClips) cut.audioClips = structuredClone(treatment.audioClips);
     if (treatment?.pictureStartFrame !== undefined) cut.pictureStartFrame = treatment.pictureStartFrame;
+    if (treatment?.backgroundColor) cut.backgroundColor = treatment.backgroundColor;
     if (treatment?.backgroundShader) cut.backgroundShader = { ...treatment.backgroundShader };
     if (treatment?.titles !== undefined) cut.titles = structuredClone(treatment.titles);
     if (treatment?.captionStyle !== undefined) cut.captionStyle = { ...treatment.captionStyle };
@@ -161,6 +162,7 @@ export function validateCut(cut, capture) {
   }
   if (cut.cameraStyle !== undefined && !['flat', 'angled'].includes(cut.cameraStyle)) throw new Error('Invalid presentation camera style.');
   validatePublishSettings(cut);
+  validateBackgroundColor(cut.backgroundColor);
   validateBackgroundShader(cut.backgroundShader);
   const beats = new Set((capture?.timeline ?? []).map(beat => beat.id));
   const seen = new Set();
@@ -563,7 +565,12 @@ export function renderFrame(ctx, source, capture, cut, time, bounds = { x: 0, y:
   ctx.save();
   try {
     ctx.setTransform(ctx.canvas.width / width, 0, 0, ctx.canvas.height / height, 0, 0);
-    backdrop(ctx, showcase, size);
+    if (cut.backgroundColor) {
+      ctx.fillStyle = cut.backgroundColor;
+      ctx.fillRect(0, 0, width, height);
+    } else {
+      backdrop(ctx, showcase, size);
+    }
     if (backgroundImage) {
       const scale = Math.max(width / backgroundImage.width, height / backgroundImage.height);
       const w = backgroundImage.width * scale, h = backgroundImage.height * scale;

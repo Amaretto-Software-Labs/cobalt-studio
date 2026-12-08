@@ -7,6 +7,14 @@ import { cameraFrame, filmProjection, outputSize } from '../studio/composition.m
 import { cameraGeometry } from '../studio/stage-renderer.mjs';
 
 const formats = {
+  '21:9': [1680, 720],
+  '16:10': [1152, 720],
+  '3:2': [1080, 720],
+  '4:3': [960, 720],
+  '5:4': [900, 720],
+  '3:4': [720, 960],
+  '2:3': [720, 1080],
+  '10:16': [720, 1152],
   '16:9': [1280, 720],
   '9:16': [720, 1280],
   '1:1': [720, 720],
@@ -34,7 +42,7 @@ test('publish resolution sets the short side and Stage shows the same crop as Fi
     assert.ok(Math.abs(restored.x - .65) < 1e-10 && Math.abs(restored.y - .6) < 1e-10);
   }
   assert.deepEqual(outputSize({}), { width: 1280, height: 720 });
-  assert.throws(() => outputSize({ aspectRatio: '3:2' }), /supported aspect ratio/);
+  assert.throws(() => outputSize({ aspectRatio: '0:2' }), /supported aspect ratio/);
 });
 
 test('native portrait and square renders preserve source and insert proportions, titles and captions', async t => {
@@ -72,7 +80,7 @@ test('native portrait and square renders preserve source and insert proportions,
     }
     const red = (r, g, b) => r > 215 && g < 40 && b < 40;
     const white = (r, g, b) => r > 225 && g > 225 && b > 225;
-    return ['9:16', '1:1', '4:5'].map(aspectRatio => {
+    return ['9:16', '10:16', '16:10', '1:1', '4:5'].map(aspectRatio => {
       const { main: cut } = createCuts(capture);
       cut.aspectRatio = aspectRatio;
       cut.titles = [{ id: 'test-title', text: 'Square pixels', startFrame: 0, durationFrames: 24,

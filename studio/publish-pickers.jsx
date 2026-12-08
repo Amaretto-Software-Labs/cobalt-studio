@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
 import React, { useId } from 'react';
-import { ASPECT_RATIOS, OUTPUT_RESOLUTIONS } from './presentations.mjs';
+import { ASPECT_LABELS, ASPECT_RATIOS, OUTPUT_RESOLUTIONS } from './presentations.mjs';
 import { outputSize } from './composition.mjs';
 import { SelectMenu } from './select-menu.jsx';
 
-const shapeNames = { '16:9': 'Wide', '9:16': 'Vertical', '1:1': 'Square', '4:5': 'Portrait' };
 const qualities = { 720: 'HD', 1080: 'Full HD', 1440: 'QHD', 2160: '4K' };
 
 function FrameShape({ ratio, scale = 1 }) {
@@ -27,7 +26,7 @@ export function PublishPickers({ cut, change, disabled }) {
         {ASPECT_RATIOS.map(ratio => <label key={ratio} className="aspect-choice">
           <input type="radio" name={group} checked={aspectRatio === ratio} onChange={() => change({ ...cut, aspectRatio: ratio })} />
           <span className="shape-well"><FrameShape ratio={ratio} /></span>
-          <strong>{ratio}</strong><span>{shapeNames[ratio]}</span>
+          <strong>{ratio}</strong><span>{ASPECT_LABELS[ratio]}</span>
         </label>)}
       </div>
     </fieldset>

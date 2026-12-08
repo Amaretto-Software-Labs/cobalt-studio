@@ -18,7 +18,7 @@ function equal(left, right) {
   return canonicalJson(left) === canonicalJson(right);
 }
 
-const cutFields = ['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'audioClips', 'backgroundShader', 'titles', 'captionStyle', 'pictureStartFrame', 'subtitles'];
+const cutFields = ['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'audioClips', 'backgroundColor', 'backgroundShader', 'titles', 'captionStyle', 'pictureStartFrame', 'subtitles'];
 
 function recordingScript({ cuts, conversation, clips, ...script }) {
   return { ...script, clips: clips.map(beat => {

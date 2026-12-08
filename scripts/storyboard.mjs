@@ -1,4 +1,4 @@
-import { validPresentationId, validPresentationTitle, validatePublishSettings } from '../studio/presentations.mjs';
+import { validPresentationId, validPresentationTitle, validatePublishSettings, validateBackgroundColor } from '../studio/presentations.mjs';
 import { validateAudioClips } from '../studio/audio-clips.mjs';
 import { MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM } from '../studio/composition.mjs';
 import { validateBackgroundShader } from '../studio/radiant.mjs';
@@ -54,12 +54,13 @@ function validateCutEditorial(cuts, beatIds) {
     throw new Error('Provide at least one named presentation with a valid ID.');
   for (const cut of Object.values(cuts)) {
     if (!cut || typeof cut !== 'object' || Array.isArray(cut) ||
-        Object.keys(cut).some(key => !['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'audioClips', 'backgroundShader', 'titles', 'captionStyle', 'beatCaptionStyles', 'pictureStartFrame', 'subtitles', 'beatCaptions'].includes(key)))
+        Object.keys(cut).some(key => !['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'audioClips', 'backgroundColor', 'backgroundShader', 'titles', 'captionStyle', 'beatCaptionStyles', 'pictureStartFrame', 'subtitles', 'beatCaptions'].includes(key)))
       throw new Error('Invalid storyboard cut settings.');
     if (cut.title !== undefined && !validPresentationTitle(cut.title)) throw new Error('Invalid presentation name.');
     if (cut.cameraStyle !== undefined && !['flat', 'angled'].includes(cut.cameraStyle)) throw new Error('Invalid presentation camera style.');
     if (cut.subtitles !== undefined && typeof cut.subtitles !== 'boolean')
       throw new Error('Cut subtitles must be true or false.');
+    validateBackgroundColor(cut.backgroundColor);
     validateBackgroundShader(cut.backgroundShader);
     validateAudioClips(cut.audioClips);
     validatePublishSettings(cut);

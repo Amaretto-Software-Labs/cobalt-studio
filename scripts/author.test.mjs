@@ -1393,6 +1393,33 @@ test('autosave preserves later edits and background images survive reload and MP
   await expect.poll(corner).not.toEqual([255, 0, 255]);
 });
 
+test('solid background and monitor aspect ratios match Film and published files', { timeout: 95000 }, async t => {
+  const { origin, page, directory } = await openStudio(t, { duration, timeline });
+  await page.goto(origin);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const state = () => fetch(origin + '/api/project').then(response => response.json());
+  await button('Cut settings').click();
+  await button('Solid color').click();
+  await button('Background color').click();
+  await button('Cyan').click();
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await state()).cuts.tutorial.backgroundColor).toBe('#22d3ee');
+  await page.reload();
+  const film = page.getByRole('img', { name: 'Tutorial preview' });
+  await expect.poll(() => film.evaluate(canvas => [...canvas.getContext('2d').getImageData(1, 1, 1, 1).data])).toEqual([34, 211, 238, 255]);
+  for (const [ratio, width, height, format] of [['16:10 Laptop', 1152, 720, 'MP4'], ['10:16 Portrait', 720, 1152, 'WebM']]) {
+    await openPublish(page);
+    await page.getByRole('radio', { name: ratio, exact: true }).check();
+    await chooseOption(page, 'Export format', format);
+    await submitAndWait(page, 'export', 'Export ' + format);
+    const file = path.join(directory, 'project', (await state()).exports.tutorial.slice('/media/'.length));
+    const dimensions = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' });
+    assert.equal(dimensions.trim(), [width, height].join(','));
+    const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', 'crop=2:2:0:0', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+    assert.ok([34, 211, 238].every((value, i) => Math.abs(rgb[i] - value) < 8));
+  }
+});
+
 test('edit anchored Film effects, trim their track, and export the same layers', { timeout: 95000 }, async t => {
   const { origin, page, directory } = await openStudio(t, { duration, timeline });
   await page.goto(origin);
