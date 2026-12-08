@@ -2,20 +2,19 @@
 import React from 'react';
 import { LoaderCircle } from 'lucide-react';
 
-const views = { film: 'Film', stage: 'Stage', split: 'Split' };
 const taskLabels = { project: 'Loading project…', save: 'Saving project…', export: 'Rendering the video…' };
 
-export function StudioStatusBar({ title, cut, view, beat, beats, dirty, status = {}, progress, reload }) {
+export function StudioStatusBar({ title, cut, beat, beats, dirty, status = {}, progress, reload }) {
   const operation = status.message || taskLabels[status.action] || (dirty ? 'Unsaved changes' : 'Saved');
+  const saved = !dirty && !status.action && !status.error && (!status.message || status.message === 'Project saved.');
   return (
     <footer className="studio-status-bar" aria-label="Studio status">
       <div className="studio-status-details">
         {title && <span className="studio-status-title" title={title}>{title}</span>}
         {cut && <span>{cut}</span>}
-        {view && <span>{views[view]} view</span>}
         {beats > 0 && <span className="mono">{beat > 0 ? 'Clip ' + beat + ' / ' + beats : beats + ' clips'}</span>}
         {cut && <span className={'studio-operation' + (status.error ? ' operation-error' : '')}
-          role={status.error ? 'alert' : 'status'}>
+          data-saved={saved || undefined} role={status.error ? 'alert' : 'status'}>
           {status.action && <LoaderCircle size={12} className="spin" aria-hidden="true" />}
           {operation}
           {status.action === 'export' && <progress aria-label="Export progress" max="1" value={progress} />}

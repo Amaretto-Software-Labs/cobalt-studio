@@ -11,6 +11,7 @@
     "start": "node scripts/author.mjs",
     "record": "node scripts/record.mjs",
     "test": "node --test --test-concurrency=1 \"scripts/*.test.mjs\"",
+    "shaders:previews": "node scripts/shader-previews.mjs",
     "walkthroughs": "node scripts/walkthroughs.mjs",
     "package:project": "python3 scripts/package-project.py",
     "headless": "node scripts/headless.mjs"

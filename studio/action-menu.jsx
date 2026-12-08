@@ -58,7 +58,7 @@ export function ActionMenu({ label, menuLabel = label, icon: Icon, iconOnly = fa
         initialItem.current = event.key === 'ArrowUp' ? -1 : 0;
         menu.current.showPopover();
       }}>
-      <Icon size={15} aria-hidden="true" />
+      {Icon && <Icon size={15} aria-hidden="true" />}
       {!iconOnly && <><span>{label}</span><ChevronDown size={12} aria-hidden="true" /></>}
     </button>
     <div ref={menu} id={menuId} popover="auto" role="menu" aria-label={menuLabel} className="action-menu"

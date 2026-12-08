@@ -101,6 +101,8 @@ Studio bundles 88 shaders from Paul Bakaus’s **Radiant** library for title and
 
 Studio uses the [MIT license](LICENSE). The bundled Inter font uses the SIL Open Font License. [Inter](https://github.com/rsms/inter) · [Font license](licenses/LICENSE-Inter.txt) · [Open-source libraries used by Studio](https://studio.cobaltcode.ai/docs/libraries/)
 
+To extend the gallery, register a canvas preset and rebuild its thumbnails with `npm run shaders:previews`. [Add a shader to the gallery](https://studio.cobaltcode.ai/docs/add-a-shader/)
+
 ## Share an editable project
 
 Run `npm run package:project -- projects/my-cut my-cut.zip` from the repository root. Recipients can unzip, run `npm ci`, and reopen the saved timeline with `npm start`. Include a static app for re-recording with `--stage path/to/dist`. A custom storyboard catalog can be included with `--library path/to/scripts --default-script intro.json`. The catalog uses the same `samples.json` format as the bundled examples.

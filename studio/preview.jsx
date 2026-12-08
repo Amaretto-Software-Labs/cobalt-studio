@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React, { useRef, useState } from 'react';
-import { Clapperboard, Settings2, Maximize, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
+import { Box, Clapperboard, Columns2, Settings2, Maximize, MonitorPlay, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import { timecode } from './project.js';
 import { frameSize, outputSize } from './composition.mjs';
 import { clamp, ResizeDivider, useElementSize } from './resize-divider.jsx';
@@ -40,9 +40,9 @@ export function Preview({ openCutSettings, effect, editEffect, previewEffect, pl
           <button type="button" className="icon-button" title="Cut settings" aria-label="Cut settings" onClick={openCutSettings}><Settings2 size={15} /></button>
         </div>
         <div className="view-switcher" role="group" aria-label="Preview view">
-          {['Film', 'Stage', 'Split'].map(label => (
+          {[['Film', MonitorPlay], ['Stage', Box], ['Split', Columns2]].map(([label, Icon]) => (
             <button type="button" key={label} aria-pressed={view === label.toLowerCase()}
-              onClick={() => setView(label.toLowerCase())}>{label}</button>
+              onClick={() => setView(label.toLowerCase())}><Icon size={13} aria-hidden="true" />{label}</button>
           ))}
         </div>
         <span aria-hidden="true" />

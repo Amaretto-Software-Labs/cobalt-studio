@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
+import { radiantLibrary } from '../studio/radiant-library.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
@@ -672,9 +673,12 @@ test('stage view controls and the status bar track the active edit without chang
   const files = header.getByRole('group', { name: 'Project actions' });
   assert.deepEqual(await files.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['File', 'Undo edit', 'Redo edit', 'Record demo']);
   const brand = await header.getByText('Cobalt Studio', { exact: true }).boundingBox();
-  const gap = (await files.boundingBox()).x - (brand.x + brand.width);
-  assert.ok(gap >= 0 && gap <= 16);
-  await expect(status.getByText('Split view')).toHaveCSS('border-inline-start-width', '1px');
+  const divider = await header.locator('.header-divider').first().boundingBox();
+  const gaps = [divider.x - (brand.x + brand.width), (await files.boundingBox()).x - (divider.x + divider.width)];
+  assert.ok(gaps.every(gap => gap >= 0 && gap <= 16));
+  await expect(status.getByText('Split view')).toHaveCount(0);
+  await expect(status.getByRole('status')).toHaveAttribute('data-saved', 'true');
+  await expect(status.getByRole('status')).toHaveCSS('border-inline-start-width', '1px');
   await expect(status).toHaveCSS('font-size', '10px');
   await expect(status.getByText('Clip 1 / ' + timeline.length)).toBeVisible();
   await expect(status.getByRole('link', { name: 'Cobalt Code Inc.' })).toHaveAttribute('href', 'https://cobaltcode.ai/');
@@ -683,7 +687,7 @@ test('stage view controls and the status bar track the active edit without chang
   await expect(status.getByText('Clip 2 / ' + timeline.length)).toBeVisible();
 
   await page.getByRole('button', { name: 'Stage', exact: true }).click();
-  await expect(status.getByText('Stage view')).toBeVisible();
+  await expect(status.getByText('Stage view')).toHaveCount(0);
   const surface = page.getByRole('group', { name: 'Stage viewport' });
   const controls = page.getByRole('group', { name: 'Stage view controls' });
   const angle = controls.getByRole('combobox', { name: 'Stage angle' });
@@ -731,6 +735,7 @@ test('status bar shows a valid draft title and the live export progress and fail
   const exportButton = page.getByRole('button', { name: 'Export MP4', exact: true });
   await exportButton.click();
   await expect(status.getByRole('status')).toHaveText('Rendering the video…');
+  await expect(status.locator('[data-saved]')).toHaveCount(0);
   await expect(status.getByRole('progressbar', { name: 'Export progress' })).toHaveAttribute('value', '0.42');
   await expect(status.getByText('42%')).toBeVisible();
   await expect(exportButton).toBeDisabled();
@@ -1796,7 +1801,7 @@ test('Radiant gallery renders repeatable film backgrounds and title fills throug
   await expect(page.getByRole('region', {name:'Video preview'}).getByRole('button', {name:/shader/i})).toHaveCount(0);
   await page.getByRole('complementary', {name:'Cut inspector'}).getByRole('button', {name:'Background shader', exact:true}).click();
   const gallery = page.getByRole('dialog', {name:'Background shader gallery'});
-  await expect(gallery.locator('.shader-tile')).toHaveCount(89);
+  await expect(gallery.locator('.shader-tile')).toHaveCount(1 + radiantLibrary.length);
   await expect(gallery.getByRole('link', {name:'Open-source libraries'})).toHaveAttribute('href', 'https://studio.cobaltcode.ai/docs/libraries/');
   const tile = gallery.getByRole('button', {name:'Liquid Gold', exact:true});
   assert.ok(await tile.evaluate(el => el.lastElementChild.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom),

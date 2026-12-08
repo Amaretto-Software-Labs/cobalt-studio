@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, X } from 'lucide-react';
-import { radiantLibrary } from './radiant-library.mjs';
+import { previewColumns, radiantLibrary } from './radiant-library.mjs';
 import { LiveOptionPreview } from './option-preview.jsx';
 
 const native = [{ id:'plain', name:'Plain' }, { id:'gradient', name:'Gradient sweep' }, { id:'glow', name:'Soft glow' }];
 const none = { id:'none', name:'No shader' };
 const library = radiantLibrary.map((entry, index) => ({ ...entry, index }));
+const previewRows = Math.ceil(library.length / previewColumns);
 const thumbnails = new URL('./radiant-previews.webp', import.meta.url).href;
 
 function Swatch({ item }) {
   const style = item.index === undefined ? undefined : {
-    backgroundImage: 'url(' + thumbnails + ')', backgroundSize:'800% 1100%',
-    backgroundPosition: (item.index % 8) * 100 / 7 + '% ' + Math.floor(item.index / 8) * 10 + '%',
+    backgroundImage: 'url(' + thumbnails + ')', backgroundSize: previewColumns * 100 + '% ' + previewRows * 100 + '%',
+    backgroundPosition: (item.index % previewColumns) * 100 / (previewColumns - 1) + '% ' + Math.floor(item.index / previewColumns) * 100 / Math.max(1, previewRows - 1) + '%',
   };
   return <span aria-hidden="true" className={'shader-swatch ' + (style ? '' : 'swatch-' + item.id)} style={style}>
     {native.includes(item) ? 'Aa' : ''}

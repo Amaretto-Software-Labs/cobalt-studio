@@ -47,8 +47,9 @@ function Header({ busy, record, edit, save, canSave, history }) {
         </svg>
         <span className="brand-name">Cobalt Studio</span>
       </div>
+      <span className="header-divider" aria-hidden="true" />
       <div className="header-actions" role="group" aria-label="Project actions">
-        <ActionMenu label="File" icon={FolderOpen} disabled={busy && !history} items={[
+        <ActionMenu label="File" disabled={busy && !history} items={[
           { label: 'Load', icon: FolderOpen, onSelect: edit, disabled: busy },
           { label: 'Save', icon: Save, onSelect: save, disabled: busy || !canSave },
         ]} />
@@ -58,6 +59,7 @@ function Header({ busy, record, edit, save, canSave, history }) {
           <button type="button" className="quiet-button" disabled={!history?.canRedo} onClick={history?.redo}
             aria-label="Redo edit" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y" title="Redo edit (⌘⇧Z / Ctrl+Shift+Z / Ctrl+Y)"><Redo2 size={15} /></button>
         </div>
+        <span className="header-divider" aria-hidden="true" />
         <button type="button" className="button record-button" aria-label="Record demo" title="Record demo" onClick={record} disabled={busy}><Circle size={10} fill="currentColor" /><span>Record demo</span></button>
       </div>
       <div className="header-utilities">
@@ -373,7 +375,7 @@ function App() {
             updateSubtitleShot={(patch, group) => updateSubtitleShot(shot, patch, group)} effect={effect} effectTime={playback.time} selectEffect={item => selectEffect(currentBeat, item)} editEffect={editEffect} shot={shot} updateShot={updateShot} beat={currentBeat} cut={cut} capture={editedCapture} disabled={editingLocked} onFocus={playback.pauseAtDisplayedTime} />} />}>
         <Preview openCutSettings={openCutSettings} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} busy={editingLocked} />
       </Workbench>
-      <StudioStatusBar title={titleInEditor} cut={cut.title} view={playback.view}
+      <StudioStatusBar title={titleInEditor} cut={cut.title}
         beat={beatIndex + 1} beats={timeline.length} dirty={unsaved} status={status}
         progress={state.progress} reload={reloadProject} />
       {videoOpen && <VideoImport key={selected + '/' + capture?.id} cut={cut} beatIndex={beatIndex} time={playback.time}
