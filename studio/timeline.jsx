@@ -117,12 +117,12 @@ export function Timeline({ presentations, timeline, currentBeat, select, playbac
             onClick={() => zoomTo(zoom * 2)}><Plus size={14} aria-hidden="true" /></button>
         </div>
         <div className="timeline-actions">
+          {duration > 0 && <span className="mono timeline-meta">{timecode(duration)}</span>}
           <ActionMenu label="Add" icon={Plus} align="end" disabled={busy} items={[
             { label: 'Video', icon: Video, onSelect: addVideo },
             { label: 'Title', icon: Type, onSelect: addTitle },
             { label: 'Audio', icon: Music, onSelect: addAudio },
           ]} />
-          {duration > 0 && <span className="mono timeline-meta">{timecode(duration)}</span>}
         </div>
       </div>
       <div className="timeline-grid" ref={grid} style={{'--timeline-zoom': zoom, gridTemplateRows: ['26px', ...(cut.videoLanes ?? []).map(() => '24px'), 'minmax(22px, 2fr)', ...(hasEffects ? ['auto'] : []), ...titleLanes(titles).map(() => '24px'), 'minmax(24px, 1fr)', ...audio.map(() => '24px')].join(' ')}}>
