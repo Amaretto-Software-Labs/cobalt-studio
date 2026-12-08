@@ -899,7 +899,7 @@ test('script library and JSON restore manual text layers on the existing take', 
   assert.equal(projected.cuts.showcase.beatCaptions[id], 'Edit the title');
   assert.equal(projected.cuts.showcase.beatCaptionStyles[id].preset, 'glow');
   assert.equal(projected.cuts.showcase.subtitles, true);
-  assert.equal(projected.cuts.tutorial, undefined);
+  assert.deepEqual(projected.cuts.tutorial, initial.storyboard.cuts.tutorial);
 
   await button('Save to library').click();
   await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Script saved to this project.');
@@ -948,6 +948,7 @@ test('a recorded select beat can choose a Studio menu option by value or label',
   await page.goto(origin);
   const sample = JSON.parse(await readFile(path.join(root, 'examples/timeline-title.json'), 'utf8'));
   const beat = sample.clips.find(beat => beat.action === 'select');
+  await openPublish(page);
   const menu = page.getByRole('combobox', { name: beat.name });
   await playBeat(page, { ...beat, text: '1920 × 1080' });
   await expect(menu).toHaveText('1920 × 1080');
@@ -1403,7 +1404,11 @@ test('edit anchored Film effects, trim their track, and export the same layers',
   await expect.poll(() => pixel(900, 200)).toEqual(original);
 
   await add('Background tint');
-  await page.getByLabel('Color', {exact:true}).fill('#ff00ff');
+  await button('Color').click();
+  const tint = page.getByRole('dialog', { name: 'Color', exact: true }).getByRole('textbox', { name: 'Hex', exact: true });
+  await tint.fill('#ff00ff');
+  await tint.press('Enter');
+  await tint.press('Escape');
   await slider('Effect strength').fill('1');
   await expect.poll(() => pixel(1, 1)).toEqual([255, 0, 255]);
   await expect.poll(() => pixel(900, 200)).toEqual(original);
