@@ -1318,9 +1318,14 @@ test('autosave preserves later edits and background images survive reload and MP
   await button('Load / save scripts').click();
   await expect(editor).toHaveValue('{');
   const script = JSON.stringify({ ...original.storyboard, title: 'Saved without recording' }, null, 2);
+  // Hold the autosave timer while exercising the manual Save button.
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1000));
   await editor.fill(script);
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(async () => (await project()).editorText).toBe(script);
+  await page.clock.resume();
   assert.equal((await project()).capture.id, original.capture.id);
   await button('Close script').click();
 
