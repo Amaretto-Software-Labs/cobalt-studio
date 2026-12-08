@@ -7,10 +7,10 @@ import { SelectMenu } from './select-menu.jsx';
 import './presentations.css';
 
 const actions = {
-  create: { label: 'New presentation', Icon: Plus },
-  rename: { label: 'Rename presentation', Icon: Pencil },
-  duplicate: { label: 'Duplicate presentation', Icon: Copy },
-  delete: { label: 'Delete presentation', Icon: Trash2 },
+  create: { label: 'New', Icon: Plus },
+  rename: { label: 'Rename', Icon: Pencil },
+  duplicate: { label: 'Duplicate', Icon: Copy },
+  delete: { label: 'Delete', Icon: Trash2 },
 };
 
 export function Presentations({ cuts, selected, select, manage, disabled, busy, error }) {
@@ -39,8 +39,8 @@ export function Presentations({ cuts, selected, select, manage, disabled, busy, 
   return <div className="presentation-controls">
     <SelectMenu label="Presentation" value={selected} options={options} onChange={select} disabled={disabled} />
     <ActionMenu label="Manage presentations" menuLabel="Presentation actions" icon={Settings2} iconOnly align="end"
-      triggerRef={trigger} disabled={disabled} items={Object.entries(actions).map(([action, { label, Icon }]) => ({
-        label, icon: Icon, danger: action === 'delete', disabled: action === 'delete' && options.length < 2,
+      triggerRef={trigger} disabled={busy} items={Object.entries(actions).map(([action, { label, Icon }]) => ({
+        label, icon: Icon, danger: action === 'delete', separatorBefore: action === 'delete', disabled: action === 'delete' && options.length < 2,
         onSelect: () => void choose(action),
       }))} />
     {editing && <PresentationDialog {...editing} busy={busy} error={error} close={closeEditor} manage={manage} />}
@@ -76,12 +76,12 @@ function PresentationDialog({ action, cut, busy, error, close, manage }) {
 
   return <dialog ref={dialog} className="script-dialog presentation-dialog" aria-labelledby={heading}
     onCancel={event => { event.preventDefault(); if (!locked) close(); }}>
-    <h2 id={heading}>{actions[action].label}</h2>
+    <h2 id={heading}>{actions[action].label} presentation</h2>
     <form onSubmit={apply}>
       <label>Presentation name<input ref={input} value={title} onChange={event => setTitle(event.target.value)} disabled={locked} required /></label>
       <div className="dialog-actions">
         <button type="button" className="button" disabled={locked} onClick={close}>Cancel</button>
-        <button type="submit" className="button primary" disabled={locked || !title.trim()}>{actions[action].label}</button>
+        <button type="submit" className="button primary" disabled={locked || !title.trim()}>{actions[action].label} presentation</button>
       </div>
     </form>
     {error && <p className="presentation-error" role="alert">{error}</p>}

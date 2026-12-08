@@ -30,3 +30,4 @@
 .action-menu button:hover, .action-menu button:focus-visible { background: var(--panel-raised); }
 .action-menu button[aria-disabled="true"] { color: var(--muted); cursor: default; }
 .action-menu button.danger:not([aria-disabled]) { color: var(--error); }
+.action-menu hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--border); }

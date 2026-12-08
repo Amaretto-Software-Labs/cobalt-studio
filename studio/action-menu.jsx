@@ -71,13 +71,15 @@ export function ActionMenu({ label, menuLabel = label, icon: Icon, iconOnly = fa
           initialItem.current = 0;
         }
       }}>
-      {items.map(({ label: name, icon: ItemIcon, disabled: unavailable, onSelect, danger }) =>
-        <button key={name} type="button" role="menuitem" tabIndex={-1} aria-disabled={disabled || unavailable || undefined}
+      {items.map(({ label: name, icon: ItemIcon, disabled: unavailable, onSelect, danger, separatorBefore }) => <React.Fragment key={name}>
+        {separatorBefore && <hr role="separator" />}
+        <button type="button" role="menuitem" tabIndex={-1} aria-disabled={disabled || unavailable || undefined}
           className={danger ? 'danger' : undefined} onClick={() => {
             if (disabled || unavailable) return;
             dismissMenu();
             onSelect();
-          }}><ItemIcon size={15} aria-hidden="true" />{name}</button>)}
+          }}><ItemIcon size={15} aria-hidden="true" />{name}</button>
+      </React.Fragment>)}
     </div>
   </>;
 }
