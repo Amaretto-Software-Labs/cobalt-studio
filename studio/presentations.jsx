@@ -2,6 +2,7 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Copy, Pencil, Plus, Settings2, Trash2 } from 'lucide-react';
 import { useConfirmation } from './confirmation-dialog.jsx';
+import { ActionMenu } from './action-menu.jsx';
 import { SelectMenu } from './select-menu.jsx';
 import './presentations.css';
 
@@ -15,56 +16,12 @@ const actions = {
 export function Presentations({ cuts, selected, select, manage, disabled, busy, error }) {
   const options = Object.values(cuts).map(cut => ({ value: cut.id, label: cut.title }));
   const trigger = useRef(null);
-  const menu = useRef(null);
-  const menuId = useId();
-  const initialItem = useRef(0);
-  const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirm, confirmation] = useConfirmation();
-
-  function positionMenu() {
-    const button = trigger.current.getBoundingClientRect();
-    const { width, height } = menu.current.getBoundingClientRect();
-    const left = Math.max(8, Math.min(button.right - width, innerWidth - width - 8));
-    const top = button.bottom + height + 14 <= innerHeight ? button.bottom + 6 : Math.max(8, button.top - height - 6);
-    Object.assign(menu.current.style, { left: `${left}px`, top: `${top}px` });
-  }
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    window.addEventListener('resize', positionMenu);
-    window.addEventListener('scroll', positionMenu, true);
-    return () => {
-      window.removeEventListener('resize', positionMenu);
-      window.removeEventListener('scroll', positionMenu, true);
-    };
-  }, [open]);
-
-  function dismissMenu() {
-    menu.current.hidePopover();
-    trigger.current.focus();
-  }
-
-  function navigate(event) {
-    const items = [...menu.current.querySelectorAll('[role="menuitem"]')];
-    const current = items.indexOf(document.activeElement);
-    const next = { ArrowDown: (current + 1) % items.length, ArrowUp: (current - 1 + items.length) % items.length,
-      Home: 0, End: items.length - 1 }[event.key];
-    if (event.key === 'Tab') dismissMenu();
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      dismissMenu();
-    }
-    if (next === undefined) return;
-    event.preventDefault();
-    items[next].focus();
-  }
 
   async function choose(action) {
     if (disabled || (action === 'delete' && options.length < 2)) return;
     const cut = cuts[selected];
-    dismissMenu();
     if (action !== 'delete') {
       setEditing({ action, cut });
     } else if (await confirm({ title: 'Delete presentation?', message: `Delete “${cut.title}” and its edits.`,
@@ -81,28 +38,11 @@ export function Presentations({ cuts, selected, select, manage, disabled, busy, 
 
   return <div className="presentation-controls">
     <SelectMenu label="Presentation" value={selected} options={options} onChange={select} disabled={disabled} />
-    <button ref={trigger} type="button" className="icon-button" aria-label="Manage presentations" title="Manage presentations"
-      aria-haspopup="menu" aria-expanded={open} aria-controls={menuId} popoverTarget={menuId} disabled={disabled}
-      onKeyDown={event => {
-        if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-        event.preventDefault();
-        initialItem.current = event.key === 'ArrowUp' ? -1 : 0;
-        menu.current.showPopover();
-      }}><Settings2 size={16} aria-hidden="true" /></button>
-    <div ref={menu} id={menuId} popover="auto" role="menu" aria-label="Presentation actions" className="presentation-menu"
-      onKeyDown={navigate} onToggle={event => {
-        const showing = event.newState === 'open';
-        setOpen(showing);
-        if (showing) {
-          positionMenu();
-          [...event.currentTarget.querySelectorAll('[role="menuitem"]')].at(initialItem.current)?.focus();
-          initialItem.current = 0;
-        }
-      }}>
-      {Object.entries(actions).map(([action, { label, Icon }]) => <button key={action} type="button" role="menuitem" tabIndex={-1}
-        aria-disabled={disabled || (action === 'delete' && options.length < 2) || undefined}
-        onClick={() => void choose(action)}><Icon size={15} aria-hidden="true" />{label}</button>)}
-    </div>
+    <ActionMenu label="Manage presentations" menuLabel="Presentation actions" icon={Settings2} iconOnly align="end"
+      triggerRef={trigger} disabled={disabled} items={Object.entries(actions).map(([action, { label, Icon }]) => ({
+        label, icon: Icon, danger: action === 'delete', disabled: action === 'delete' && options.length < 2,
+        onSelect: () => void choose(action),
+      }))} />
     {editing && <PresentationDialog {...editing} busy={busy} error={error} close={closeEditor} manage={manage} />}
     {confirmation}
   </div>;

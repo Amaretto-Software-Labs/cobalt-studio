@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { ActionMenu } from './action-menu.jsx';
 import { BeatTrack } from './beat-track.jsx';
 import { VideoLanes } from './video-lanes.jsx';
 import { TitleTracks, titleLanes } from './text-track.jsx';
 import { EffectTrack } from './effect-track.jsx';
 import { AudioTracks, audioLanes } from './audio-track.jsx';
-import { Captions, Clapperboard, Film, Minus, Music, Plus, Redo2, Sparkles, Type, Undo2, Video } from 'lucide-react';
+import { Captions, Clapperboard, Film, Minus, Music, Plus, Sparkles, Type, Video } from 'lucide-react';
 import { timecode } from './project.js';
 import './timeline-zoom.css';
 
@@ -99,17 +100,10 @@ export function Timeline({ presentations, timeline, currentBeat, select, playbac
   return (
     <section className="timeline" aria-label="Timeline">
       <div className="timeline-bar">
-        <h2><Film size={15} aria-hidden="true" /><span>Timeline</span></h2>
-        {presentations}
-        <div className="timeline-history">
-          <button type="button" className="quiet-button" disabled={!history.canUndo} onClick={history.undo}
-            aria-label="Undo edit" aria-keyshortcuts="Meta+Z Control+Z" title="Undo edit (⌘Z / Ctrl+Z)"><Undo2 size={15} /></button>
-          <button type="button" className="quiet-button" disabled={!history.canRedo} onClick={history.redo}
-            aria-label="Redo edit" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y" title="Redo edit (⌘⇧Z / Ctrl+Shift+Z / Ctrl+Y)"><Redo2 size={15} /></button>
+        <div className="timeline-heading">
+          <h2><Film size={15} aria-hidden="true" /><span>Timeline</span></h2>
+          {presentations}
         </div>
-        <button type="button" className="button add-video" aria-label="Add video" title="Add video" disabled={busy} onClick={addVideo}><Video size={13} aria-hidden="true" /><span>Add video</span></button>
-        <button type="button" className="button add-video" aria-label="Add title" title="Add title" disabled={busy} onClick={addTitle}><Type size={13} aria-hidden="true" /><span>Add title</span></button>
-        <button type="button" className="button add-video" aria-label="Add audio" title="Add audio" disabled={busy} onClick={addAudio}><Music size={13} aria-hidden="true" /><span>Add audio</span></button>
         <div className="timeline-zoom" role="group" aria-label="Timeline zoom">
           <button type="button" className="quiet-button" aria-label="Zoom out" title="Zoom out" disabled={zoom === 1}
             onClick={() => zoomTo(zoom / 2)}><Minus size={14} aria-hidden="true" /></button>
@@ -118,7 +112,14 @@ export function Timeline({ presentations, timeline, currentBeat, select, playbac
           <button type="button" className="quiet-button" aria-label="Zoom in" title="Zoom in" disabled={!duration || zoom === maxZoom}
             onClick={() => zoomTo(zoom * 2)}><Plus size={14} aria-hidden="true" /></button>
         </div>
-        {duration > 0 && <span className="mono timeline-meta">{timecode(duration)}</span>}
+        <div className="timeline-actions">
+          <ActionMenu label="Add" icon={Plus} align="end" disabled={busy} items={[
+            { label: 'Video', icon: Video, onSelect: addVideo },
+            { label: 'Title', icon: Type, onSelect: addTitle },
+            { label: 'Audio', icon: Music, onSelect: addAudio },
+          ]} />
+          {duration > 0 && <span className="mono timeline-meta">{timecode(duration)}</span>}
+        </div>
       </div>
       <div className="timeline-grid" ref={grid} style={{'--timeline-zoom': zoom, gridTemplateRows: ['26px', ...(cut.videoLanes ?? []).map(() => '24px'), 'minmax(22px, 2fr)', ...(hasEffects ? ['auto'] : []), ...titleLanes(titles).map(() => '24px'), 'minmax(24px, 1fr)', ...audio.map(() => '24px')].join(' ')}}>
         <span className="timeline-ruler-label" aria-hidden="true" />

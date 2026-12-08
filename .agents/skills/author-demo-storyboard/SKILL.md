@@ -5,7 +5,7 @@ description: Write or revise Cobalt Studio storyboards, edit timeline titles and
 
 # Author a Demo Studio storyboard
 
-Deliver a JSON file that Studio can open with **Load / save scripts → Load JSON**. One storyboard records the UI interactions shared by its presentations. A clip can set an opening zoom for its shot. Presentations remain editable in Studio, including tilt, transition duration, cursor pulse and export settings. The storyboard controls what happens on screen, what the captions say, how long each clip holds, and the titles and caption treatments in each cut.
+Deliver a JSON file that Studio can open with **File → Load → Load JSON**. One storyboard records the UI interactions shared by its presentations. A clip can set an opening zoom for its shot. Presentations remain editable in Studio, including tilt, transition duration, cursor pulse and export settings. The storyboard controls what happens on screen, what the captions say, how long each clip holds, and the titles and caption treatments in each cut.
 
 ## Translate the workflow into clips
 
@@ -108,7 +108,7 @@ For a chat edit, preserve other cuts and existing title IDs. A text-layer edit a
 
 ## Add audio
 
-In Studio, **Add audio** places an imported clip at the playhead. Select it to adjust its timeline position, source in and out, volume and fades. Overlapping audio clips mix in Film and the exported MP4. Keep imported audio assets with the project when sharing editable work.
+In Studio, **Add → Audio** places an imported clip at the playhead. Select it to adjust its timeline position, source in and out, volume and fades. Overlapping audio clips mix in Film and the exported MP4. Keep imported audio assets with the project when sharing editable work.
 
 ## Validate and hand off
 

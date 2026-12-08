@@ -1,6 +1,6 @@
 :where(.theme-menu) button { background: transparent; border: 0; font: inherit; }
 .theme-switcher { display: inline-flex; align-items: center; }
-.theme-switcher .theme-switcher-more { display: inline-flex; align-items: center; gap: 3px; width: auto; padding: 0 6px; font-size: 12px; font-weight: 550; }
+.theme-switcher .theme-switcher-more { width: 26px; }
 
 .theme-menu-panel {
   position: fixed;

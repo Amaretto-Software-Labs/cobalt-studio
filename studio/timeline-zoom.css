@@ -14,6 +14,14 @@
   background: var(--panel);
 }
 
+.timeline .timeline-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.timeline-heading, .timeline-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.timeline-actions { justify-self: end; }
+.timeline-heading .presentation-controls, .timeline-heading .select-menu { min-width: 0; }
+.timeline-heading .presentation-controls > .icon-button { flex: none; }
 .timeline-ruler .ticks { overflow: hidden; }
 .timeline-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-zoom { display: flex; flex: none; align-items: center; }
@@ -24,10 +32,9 @@
     --timeline-label-width: 67px;
     margin-inline: 8px;
   }
-  .timeline .timeline-bar { flex: 0 0 auto; height: auto; min-height: 32px; justify-content: flex-start; flex-wrap: wrap; gap: 3px; padding: 2px 6px; }
+  .timeline .timeline-bar { flex: 0 0 auto; height: auto; min-height: 32px; gap: 3px; padding: 2px 6px; }
   .timeline-bar .presentation-controls { gap: 2px; }
-  .timeline-bar h2 span,
-  .timeline-bar .add-video span {
+  .timeline-bar h2 span {
     position: absolute;
     width: 1px;
     height: 1px;

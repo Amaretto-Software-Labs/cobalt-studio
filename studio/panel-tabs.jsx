@@ -13,7 +13,7 @@ export function PanelTabs({ label, className, tabs, selected, select }) {
   }
   return <div className={'tabbed-panel ' + className}>
     <div role="tablist" aria-label={label} className="panel-title script-tabs">
-      {tabs.map(({ name, icon: Icon, count, ref }, index) => <button key={name} ref={ref} type="button" role="tab"
+      {tabs.map(({ name, icon: Icon, count }, index) => <button key={name} type="button" role="tab"
         id={id + name} aria-controls={id + name + '-panel'} aria-selected={selected === name}
         tabIndex={selected === name ? 0 : -1} onClick={() => select(name)} onKeyDown={event => navigate(event, index)}>
         <Icon size={14} aria-hidden="true" />{name}

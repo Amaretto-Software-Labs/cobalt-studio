@@ -9,10 +9,10 @@ import './publish-panel.css';
 
 const formats = PUBLISH_FORMATS.map(value => ({ value, label: value === 'webm' ? 'WebM' : 'MP4' }));
 
-export function EditorPanel({ selected, select, inspector, publish, publishTab }) {
+export function EditorPanel({ selected, select, inspector, publish }) {
   return <PanelTabs className="editor-panel" label="Presentation workspace" selected={selected} select={select} tabs={[
     { name: 'Inspector', icon: SlidersHorizontal, panel: inspector },
-    { name: 'Publish', icon: Upload, ref: publishTab, panel: publish },
+    { name: 'Publish', icon: Upload, panel: publish },
   ]} />;
 }
 

@@ -105,8 +105,7 @@ h2, h3, p { margin: 0; }
 }
 .quiet-button { width: 24px; height: 24px; }
 .icon-button:not(:disabled):hover, .quiet-button:not(:disabled):hover { color: var(--text); background: var(--panel-raised); }
-.unsaved, .indicator { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.unsaved { background: light-dark(#945d05, #eabb73); }
+.indicator { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .indicator.empty { background: var(--muted); }
 
 .operation-error, .dialog-error { color: var(--error); }
@@ -297,7 +296,7 @@ button.beat:hover { background: var(--panel-raised); }
 .timeline-dock { position: relative; min-height: 0; padding-top: 6px; background: var(--panel); }
 .timeline { height: 100%; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); border-top: 1px solid var(--border); }
 .timeline-bar { flex: 0 0 32px; }
-.timeline-history { display: flex; margin-right: auto; }
+.header-history { display: flex; }
 .timeline-meta { color: var(--muted); font-size: 10px; }
 .timeline-grid {
   flex: 1; min-height: 0;
@@ -551,7 +550,7 @@ button.beat:hover { background: var(--panel-raised); }
 .effect-overlay circle { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: nwse-resize; }
 .effect-overlay circle:is([data-handle="ne"], [data-handle="sw"]) { cursor: nesw-resize; }
 
-.timeline-bar .add-video { min-height: 24px; padding: 2px 8px; font-size: 11px; }
+.timeline-bar .action-trigger { min-height: 24px; padding: 2px 8px; font-size: 11px; }
 .clip-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .clip-field { margin-block: 8px; font-size: 12px; }
 .clip-field input { background: var(--panel); color: inherit; border: 1px solid var(--border); border-radius: 4px; padding: 4px; }
@@ -661,7 +660,6 @@ button.beat:hover { background: var(--panel-raised); }
   }
   .viewer-heading h2 { display: none; }
   .view-switcher { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
-  .timeline-bar .add-video { white-space: nowrap; gap: 3px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .panel-toggle > svg { transition: none; }
@@ -738,7 +736,7 @@ button.beat:hover { background: var(--panel-raised); }
 }
 .studio-copyright { margin-inline-start: auto; }
 @media (max-width: 760px) {
-  .header .button > span:not(.unsaved), .header .theme-switcher-more span { display: none; }
+  .header .record-button > span { display: none; }
   .header .button { padding-inline: 8px; }
   .header, .header-utilities, .header-actions { gap: 4px; }
 }

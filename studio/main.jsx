@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Circle, FolderOpen, Film, LoaderCircle, RotateCw, Save } from 'lucide-react';
+import { Circle, FolderOpen, LoaderCircle, Redo2, RotateCw, Save, Undo2 } from 'lucide-react';
 import { sameRecording, withCutEditorial } from './script-editorial.mjs';
 import { useConfirmation } from './confirmation-dialog.jsx';
 import { ScriptDialog } from './script-dialog.jsx';
@@ -22,6 +22,7 @@ import { beatAt, parseStoryboard, useProject } from './project.js';
 import { BeatList, Timeline } from './timeline.jsx';
 import { usePanelLayout, Workbench } from './workbench.jsx';
 import { ThemePicker } from './theme-picker.jsx';
+import { ActionMenu } from './action-menu.jsx';
 import { StudioStatusBar } from './status-bar.jsx';
 import { Presentations } from './presentations.jsx';
 import { EditorPanel, PublishPanel } from './publish-panel.jsx';
@@ -36,7 +37,7 @@ function scriptTitle(script, savedTitle) {
   }
 }
 
-function Header({ busy, record, edit, save, saving, canSave, publish, dirty }) {
+function Header({ busy, record, edit, save, canSave, history }) {
   return (
     <header className="header">
       <div className="brand">
@@ -47,14 +48,19 @@ function Header({ busy, record, edit, save, saving, canSave, publish, dirty }) {
         <span className="brand-name">Cobalt Studio</span>
       </div>
       <div className="header-actions" role="group" aria-label="Project actions">
-        <button type="button" className="button" aria-haspopup="dialog" aria-label="Load / save scripts" title="Load / save scripts" onClick={edit} disabled={busy}><FolderOpen size={16} /><span>Load / save scripts</span></button>
-        <button type="button" className="button" onClick={save} disabled={busy || !canSave} aria-label="Save"
-          title={canSave ? 'Save all project changes now' : 'Project changes autosave'}>
-          <Save size={15} /><span>{saving ? 'Saving…' : canSave === false ? 'Saved' : 'Save'}</span>{dirty && <span className="unsaved" aria-hidden="true" title="Unsaved changes" />}</button>
+        <ActionMenu label="File" icon={FolderOpen} disabled={busy && !history} items={[
+          { label: 'Load', icon: FolderOpen, onSelect: edit, disabled: busy },
+          { label: 'Save', icon: Save, onSelect: save, disabled: busy || !canSave },
+        ]} />
+        <div className="header-history">
+          <button type="button" className="quiet-button" disabled={!history?.canUndo} onClick={history?.undo}
+            aria-label="Undo edit" aria-keyshortcuts="Meta+Z Control+Z" title="Undo edit (⌘Z / Ctrl+Z)"><Undo2 size={15} /></button>
+          <button type="button" className="quiet-button" disabled={!history?.canRedo} onClick={history?.redo}
+            aria-label="Redo edit" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y" title="Redo edit (⌘⇧Z / Ctrl+Shift+Z / Ctrl+Y)"><Redo2 size={15} /></button>
+        </div>
         <button type="button" className="button record-button" aria-label="Record demo" title="Record demo" onClick={record} disabled={busy}><Circle size={10} fill="currentColor" /><span>Record demo</span></button>
       </div>
       <div className="header-utilities">
-        <button type="button" className="button primary" aria-label="Publish" title="Publish" onClick={publish} disabled={!publish}><Film size={15} aria-hidden="true" /><span>Publish</span></button>
         <ThemePicker />
       </div>
     </header>
@@ -65,7 +71,6 @@ function App() {
   const [confirm, confirmation] = useConfirmation();
   const state = useProject();
   const layout = usePanelLayout();
-  const publishTab = useRef(null);
   const [selectedId, setSelectedId] = useState(null);
   const [cutSettings, setCutSettings] = useState(() => new URLSearchParams(location.search).get('panel') === 'shaders' ? 'shaders' : false);
   const [videoOpen, setVideoOpen] = useState(false);
@@ -339,12 +344,8 @@ function App() {
   return (
     <div className="studio">
       {confirmation}
-      <Header busy={busy} dirty={unsaved} canSave={unsaved} saving={status.action === 'save'}
-        edit={() => { playback.pause(); setScriptOpen(true); }} record={recordDraft} save={() => state.save()}
-        publish={() => {
-          selectEditorTab('Publish');
-          requestAnimationFrame(() => publishTab.current?.focus());
-        }} />
+      <Header busy={busy} history={history} canSave={unsaved}
+        edit={() => { playback.pause(); setScriptOpen(true); }} record={recordDraft} save={() => state.save()} />
       <Workbench layout={layout} busy={busy}
         timeline={<Timeline presentations={<Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}
           disabled={busy} busy={busy} error={status.error && ['save', 'presentations'].includes(status.operation) ? status.message : ''} />}
@@ -356,7 +357,7 @@ function App() {
             return state.applyChat(script, edited, baseStoryboard, history.recordEditorialEdit, cutEditorial);
           }}
           beats={<BeatList timeline={timeline} currentBeat={currentBeat} select={selectBeat} storyboard={project.storyboard} />} />}
-        inspector={<EditorPanel selected={layout.panels.inspector.tab} select={selectEditorTab} publishTab={publishTab}
+        inspector={<EditorPanel selected={layout.panels.inspector.tab} select={selectEditorTab}
           publish={<PublishPanel cut={cut} change={history.editCut} capture={editedCapture} disabled={editingLocked}
             exporting={status.action === 'export'} canExport={!editingLocked}
             download={dirty ? undefined : project.exports[selected]}

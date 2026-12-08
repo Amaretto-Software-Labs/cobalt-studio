@@ -10,35 +10,3 @@
 .presentation-dialog label { display: grid; gap: 8px; }
 .presentation-dialog input { width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); color: var(--text); font: inherit; }
 .presentation-error { color: var(--error); }
-
-.presentation-menu {
-  position: fixed;
-  inset: auto;
-  width: min(212px, calc(100vw - 16px));
-  margin: 0;
-  padding: 4px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-  box-shadow: 0 8px 26px #0004;
-}
-.presentation-menu button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 32px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-}
-.presentation-menu button:hover, .presentation-menu button:focus-visible { background: var(--panel-raised); }
-.presentation-menu button[aria-disabled="true"] { color: var(--muted); cursor: default; }
-.presentation-menu button:last-child:not([aria-disabled]) { color: var(--error); }

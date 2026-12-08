@@ -72,7 +72,7 @@ async function prepareFixture(directory, fixture) {
     cuts: samplePresentations,
     viewport: { width, height },
     start: '/',
-    ready: { role: 'button', name: 'Add title' },
+    ready: { role: 'button', name: 'Add' },
     clips: timeline.map(({ id, caption }) => ({ id, caption, action: 'expectText', text: caption })),
   };
   await Promise.all([
@@ -223,7 +223,8 @@ test('theme previews include imported Cobalt palettes and survive reload', async
   const { page, origin } = await openStudio(t);
   await page.goto(origin);
   const trigger = page.getByRole('button', { name: 'Choose a theme' });
-  await expect(trigger).toHaveText('Themes');
+  await expect(trigger).toHaveText('');
+  await expect(trigger.locator('svg')).toHaveCount(1);
   await trigger.click();
   const gallery = page.getByRole('dialog', { name: 'Choose a theme' });
   const nord = gallery.getByRole('button', { name: 'Nord', exact: true });
@@ -259,15 +260,32 @@ async function chooseOption(scope, menu, name) {
     .getByRole('option', { name, exact: typeof name === 'string' }).click();
 }
 
+async function menuItem(page, menu, name) {
+  await page.getByRole('button', { name: menu, exact: true }).click();
+  return page.getByRole('menu', { name: menu, exact: true }).getByRole('menuitem', { name, exact: true });
+}
+
+async function chooseAction(page, menu, name) {
+  await (await menuItem(page, menu, name)).click();
+}
+
+async function expectSaveState(page, enabled) {
+  const item = await menuItem(page, 'File', 'Save');
+  if (enabled) await expect(item).toBeEnabled();
+  else await expect(item).toBeDisabled();
+  await page.keyboard.press('Escape');
+}
+
 async function openPublish(page) {
-  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await page.getByRole('tab', { name: 'Publish', exact: true }).click();
 }
 
 async function submitAndWait(scope, action, button, page = scope) {
   if (action === 'export') await openPublish(page);
   const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/' + action &&
     response.request().method() === 'POST', { timeout: 95000 });
-  await scope.getByRole('button', { name: button, exact: true }).click();
+  if (action === 'save') await chooseAction(page, 'File', 'Save');
+  else await scope.getByRole('button', { name: button, exact: true }).click();
   const response = await submitted;
   assert.ok(response.ok(), await response.text());
 }
@@ -317,7 +335,7 @@ test('edit and reload per-beat cuts, then export two silent videos from the same
   await zoom.press('End');
   const changedZoom = Number(await zoom.inputValue());
   assert.equal(changedZoom, 16);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await chooseAction(page, 'File', 'Save');
   await expect(page.getByRole('status')).toHaveText('Project saved.');
   const saved = await getProject();
   const shot = saved.cuts.tutorial.shots.find(shot => shot.beatId === 'review-result');
@@ -402,7 +420,7 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   await expect(page.getByRole('button', { name: 'Record demo' })).toBeEnabled();
   await openPublish(page);
   await expect(page.getByRole('button', { name: 'Export MP4' })).toBeDisabled();
-  await page.getByRole('button', { name: 'Load / save scripts' }).click();
+  await chooseAction(page, 'File', 'Load');
   const dialog = page.getByRole('dialog', { name: 'Demo script' });
   const script = dialog.getByRole('textbox', { name: 'Storyboard JSON', exact: true });
   const template = JSON.parse(await script.inputValue());
@@ -425,7 +443,7 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   const stored = JSON.parse(await readFile(path.join(directory, 'project', 'script-library.json'), 'utf8'));
   assert.deepEqual(stored[0].storyboard, custom);
   await page.reload();
-  await page.getByRole('button', { name: 'Load / save scripts' }).click();
+  await chooseAction(page, 'File', 'Load');
   await chooseOption(dialog, 'Script library', /^Saved script library test · /);
   await expect(script).toHaveValue(JSON.stringify(custom, null, 2));
   const downloading = page.waitForEvent('download');
@@ -442,8 +460,8 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   await expect(dialog.getByRole('button', { name: 'Load to Timeline' })).toBeEnabled();
 
   const settings = { ...template, title: 'Timeline smoke take', viewport: { width: 980, height: 720 },
-    start: '/', ready: { role: 'button', name: 'Add title' },
-    clips: [{ id: 'settings', caption: 'Open settings', role: 'button', name: 'Add title', action: 'expect', hold: 750 }] };
+    start: '/', ready: { role: 'button', name: 'Add' },
+    clips: [{ id: 'settings', caption: 'Open settings', role: 'button', name: 'Add', action: 'expect', hold: 750 }] };
   await page.getByLabel('Load storyboard JSON', { exact: true }).setInputFiles({
     name: 'settings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(settings)),
   });
@@ -499,7 +517,7 @@ test('protect in-progress edits and reject stale edits to the same cut', { timeo
   const other = await browser.newPage();
   await Promise.all([page.goto(origin), other.goto(origin)]);
   const caption = page.getByLabel('Subtitle text');
-  const save = context => context.getByRole('button', { name: 'Save', exact: true }).click();
+  const save = context => chooseAction(context, 'File', 'Save');
 
   // An existing take needs confirmation even before a local edit.
   await page.getByRole('button', { name: 'Record demo' }).click();
@@ -535,7 +553,7 @@ test('protect in-progress edits and reject stale edits to the same cut', { timeo
 
   // Start with the same saved cut in both editors, then commit a competing revision.
   await expect.poll(async () => (await (await page.request.get(origin + '/api/project')).json()).cuts.tutorial.shots[0].caption).toBe('My local draft');
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveText('Saved');
+  await expectSaveState(page, false);
   await other.reload();
   await other.getByLabel('Subtitle text').fill('Edited in another tab');
   await save(other);
@@ -550,7 +568,7 @@ test('protect in-progress edits and reject stale edits to the same cut', { timeo
   await expect(caption).toHaveValue('Edited in another tab');
 
   // Server-side script validation leaves the edited JSON visible.
-  await page.getByRole('button', { name: 'Load / save scripts' }).click();
+  await chooseAction(page, 'File', 'Load');
   const scriptDialog = page.getByRole('dialog', { name: 'Demo script' });
   const invalid = JSON.stringify({ ...JSON.parse(await scriptDialog.getByLabel('Storyboard JSON', { exact: true }).inputValue()), version: 99 });
   await scriptDialog.getByLabel('Storyboard JSON', { exact: true }).fill(invalid);
@@ -648,7 +666,7 @@ test('stage view controls and the status bar track the active edit without chang
   await expect(status.getByText('Inspect the sample', { exact: true })).toBeVisible();
   const header = page.getByRole('banner');
   const files = header.getByRole('group', { name: 'Project actions' });
-  assert.deepEqual(await files.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['Load / save scripts', 'Save', 'Record demo']);
+  assert.deepEqual(await files.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['File', 'Undo edit', 'Redo edit', 'Record demo']);
   const brand = await header.getByText('Cobalt Studio', { exact: true }).boundingBox();
   const gap = (await files.boundingBox()).x - (brand.x + brand.width);
   assert.ok(gap >= 0 && gap <= 16);
@@ -682,14 +700,14 @@ test('stage view controls and the status bar track the active edit without chang
   await controls.getByRole('button', { name: 'Reset stage view' }).click();
   await expect(angle).toHaveText('Perspective');
   await expect(camera).toHaveAttribute('cx', startingX);
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await expectSaveState(page, false);
 });
 
 test('status bar shows a valid draft title and the live export progress and failure', async t => {
   const { origin, page } = await openStudio(t, { duration, timeline });
   await page.goto(origin);
 
-  await page.getByRole('button', { name: 'Load / save scripts' }).click();
+  await chooseAction(page, 'File', 'Load');
   const script = page.getByLabel('Storyboard JSON', { exact: true });
   const draft = { ...JSON.parse(await script.inputValue()), title: 'Revised demo title' };
   await script.fill(JSON.stringify(draft));
@@ -739,7 +757,7 @@ test('navigate the stage independently and save camera drags to the selected bea
   const panned = await cameraPosition();
   await page.mouse.wheel(0, -70);
   await expect.poll(cameraPosition).not.toBe(panned);
-  await expect(button('Save')).toBeDisabled();
+  await expectSaveState(page, false);
   await surface.press('Home');
   await expect.poll(cameraPosition).toBe(original);
 
@@ -877,7 +895,10 @@ test('resize and collapse both panels while switching synchronized preview views
   await page.setViewportSize({ width: 390, height: 840 });
   await button('Split').click();
   await expect(button('Expand Inspector')).toBeVisible();
-  await expect(button('Publish')).toBeInViewport();
+  await expect(button('Publish')).toHaveCount(0);
+  const bar = await page.locator('.timeline-bar').boundingBox();
+  const zoom = await page.getByRole('group', { name: 'Timeline zoom' }).boundingBox();
+  assert.ok(Math.abs((bar.x + bar.width / 2) - (zoom.x + zoom.width / 2)) <= 1);
   await button('Expand Clips').click();
   const mobileHandle = separator('Clips');
   await expect(mobileHandle).toHaveAttribute('aria-orientation', 'horizontal');
@@ -898,7 +919,7 @@ test('script library and JSON restore manual text layers on the existing take', 
   const script = page.getByLabel('Storyboard JSON', { exact: true });
   const id = initial.cuts.showcase.shots[0].beatId;
   await selectPresentation(page, 'Showcase');
-  await button('Add title').click();
+  await chooseAction(page, 'Add', 'Title');
   await page.getByLabel('Title text', { exact: true }).fill('Summer launch');
   await chooseShader(page, 'Title style', 'Gradient sweep');
   await button('Cut settings').click();
@@ -909,7 +930,7 @@ test('script library and JSON restore manual text layers on the existing take', 
   await page.getByLabel('Override subtitle style').check();
   await chooseShader(page, 'Subtitle style', 'Soft glow');
   await page.getByRole('switch', { name: 'Subtitles' }).check();
-  await button('Load / save scripts').click();
+  await chooseAction(page, 'File', 'Load');
 
   const projected = JSON.parse(await script.inputValue());
   assert.equal(projected.cuts.showcase.titles[0].text, 'Summer launch');
@@ -947,7 +968,7 @@ test('script library and JSON restore manual text layers on the existing take', 
   await button('Redo edit').click();
   await expect.poll(async () => (await getProject()).cuts.showcase.shots[0].caption).toBe('Imported caption');
 
-  await button('Load / save scripts').click();
+  await chooseAction(page, 'File', 'Load');
   await chooseOption(page, 'Script library', new RegExp('^' + saved.storyboard.title + ' · '));
   await expect(script).toHaveValue(JSON.stringify(projected, null, 2));
   await button('Load to Timeline').click();
@@ -1014,8 +1035,8 @@ test('Chat automatically records revisions and restores the script conversation 
     if (requests.length === 1) await new Promise(resolve => { release = resolve; });
     const answer = requests.length === 1
       ? { summary: 'Updated the title.', storyboard: { ...body.storyboard, title: 'Revised title',
-          start: '/', ready: { role: 'button', name: 'Add title' },
-          clips: [{ id: 'general', action: 'expect', role: 'button', name: 'Add title', hold: 0 }] } }
+          start: '/', ready: { role: 'button', name: 'Add' },
+          clips: [{ id: 'general', action: 'expect', role: 'button', name: 'Add', hold: 0 }] } }
       : { summary: 'We changed the title.', storyboard: null };
     await route.fulfill({ json: answer });
   });
@@ -1052,7 +1073,7 @@ test('Chat automatically records revisions and restores the script conversation 
   assert.equal((await getProject()).capture.id, revised.capture.id);
   await page.reload();
   await expect(log).toContainText('We changed the title.');
-  await button('Load / save scripts').click();
+  await chooseAction(page, 'File', 'Load');
   assert.equal(JSON.parse(await page.getByLabel('Storyboard JSON', { exact: true }).inputValue()).title, 'Revised title');
   const exported = page.waitForEvent('download');
   await button('Download JSON').click();
@@ -1065,7 +1086,7 @@ test('Chat automatically records revisions and restores the script conversation 
   await chooseOption(page, 'Script library', library.samples[0].storyboard.title);
   await button('Close script').click();
   await expect(log).not.toContainText('Rename this demo');
-  await button('Load / save scripts').click();
+  await chooseAction(page, 'File', 'Load');
   await page.getByLabel('Load storyboard JSON').setInputFiles(file);
   await button('Close script').click();
   await expect(log).toContainText('Rename this demo');
@@ -1078,7 +1099,7 @@ test('Chat automatically records revisions and restores the script conversation 
 
   // A structurally valid but unrecordable action keeps the prior media and the revised conversation.
   const failedDraft = { ...copy, clips: [{ action: 'press', text: 'NotARealPlaywrightKey',
-    role: 'button', name: 'Add title' }], conversation: [...copy.conversation, { instruction: 'Try a shortcut', reply: 'Added a keyboard shortcut.' }] };
+    role: 'button', name: 'Add' }], conversation: [...copy.conversation, { instruction: 'Try a shortcut', reply: 'Added a keyboard shortcut.' }] };
   const failed = await fetch(origin + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ storyboard: failedDraft, edited: true, captureId: revised.capture.id, chatRevision: (await getProject()).chatRevision }) });
   const result = await failed.json();
@@ -1148,7 +1169,6 @@ test('undo and redo follow each cut and include timeline and text edits', { time
   const edge = n => page.getByRole('slider', { name: 'Duration of clip ' + n, exact: true });
   const undo = page.getByRole('button', { name: 'Undo edit' });
   const redo = page.getByRole('button', { name: 'Redo edit' });
-  const save = page.getByRole('button', { name: 'Save', exact: true });
 
   await expect(undo).toBeDisabled();
   await expect(redo).toBeDisabled();
@@ -1160,14 +1180,14 @@ test('undo and redo follow each cut and include timeline and text edits', { time
   await expect(edge(1)).toHaveAttribute('aria-valuenow', '2');
   await page.keyboard.press('Meta+z');
   await expect(edge(1)).toHaveAttribute('aria-valuenow', '1');
-  await expect(save).toBeDisabled();
+  await expectSaveState(page, false);
   await page.keyboard.press('Meta+Shift+z');
   await redo.click();
   await expect(clip(2)).toContainText('Open the picker');
   await expect(edge(2)).toHaveAttribute('aria-valuenow', '2');
   await expect.poll(async () => (await (await page.request.get(origin + '/api/project')).json())
     .cuts.tutorial.shots[1].durationSeconds).toBe(2);
-  await expect(save).toHaveText('Saved');
+  await expectSaveState(page, false);
 
   await selectPresentation(page, 'Showcase');
   await expect(undo).toBeDisabled();
@@ -1176,7 +1196,7 @@ test('undo and redo follow each cut and include timeline and text edits', { time
   await undo.click();
   await expect(clip(1)).toContainText('Open the picker');
   await expect(redo).toBeEnabled();
-  await expect(save).toBeEnabled();
+  await expectSaveState(page, true);
 
   const caption = page.getByLabel('Subtitle text');
   const originalCaption = await caption.inputValue();
@@ -1201,7 +1221,7 @@ test('undo and redo follow each cut and include timeline and text edits', { time
   await undo.click();
   await expect(edge(1)).toHaveAttribute('aria-valuenow', '1');
   await expect.poll(async () => (await (await page.request.get(origin + '/api/project')).json()).cuts.tutorial.shots[0].caption).toBe('Keep this caption');
-  await expect(save).toBeDisabled();
+  await expectSaveState(page, false);
 });
 
 test('camera drags and sliders each undo as one edit and save the restored values', { timeout: 60000 }, async t => {
@@ -1250,7 +1270,7 @@ test('recovers unsaved cuts and scripts across browser reload and close without 
     });
   }
   async function scriptEditor(tab) {
-    await tab.getByRole('button', { name: 'Load / save scripts' }).click();
+    await chooseAction(tab, 'File', 'Load');
     return tab.getByRole('textbox', { name: 'Storyboard JSON', exact: true });
   }
   watchDialogs(page);
@@ -1310,12 +1330,12 @@ test('autosave preserves later edits and background images survive reload and MP
   await expect.poll(async () => (await project()).cuts.tutorial.shots[0].caption).toBe(original.cuts.tutorial.shots[0].caption);
 
   const button = name => page.getByRole('button', { name, exact: true });
-  await button('Load / save scripts').click();
+  await chooseAction(page, 'File', 'Load');
   const editor = page.getByLabel('Storyboard JSON', { exact: true });
   await editor.fill('{');
   await expect.poll(async () => (await project()).editorText).toBe('{');
   await page.reload();
-  await button('Load / save scripts').click();
+  await chooseAction(page, 'File', 'Load');
   await expect(editor).toHaveValue('{');
   const script = JSON.stringify({ ...original.storyboard, title: 'Saved without recording' }, null, 2);
   // Hold the autosave timer while exercising the manual Save button.
@@ -1478,7 +1498,7 @@ test('import video clips and stack timed video lanes with a dissolve in Film and
     const file = path.join(directory, color + '.mp4');
     execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=' + color + ':s=160x90:r=24:d=1',
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file]);
-    await button('Add video').click();
+    await chooseAction(page, 'Add', 'Video');
     const dialog = page.getByRole('dialog', { name: 'Add video' });
     await expect(dialog.getByRole('button', { name: 'Choose file' })).toBeFocused();
     await expect(dialog.getByRole('button', { name: 'Insert video' })).toBeDisabled();
@@ -1545,7 +1565,7 @@ test('a project can start with an imported video and export without recording a 
   await page.goto(origin);
   const file = path.join(directory, 'intro.mp4');
   execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','color=orange:s=160x90:r=24:d=0.25','-c:v','libx264',file]);
-  await page.getByRole('button', {name:'Add video',exact:true}).click();
+  await chooseAction(page, 'Add', 'Video');
   await page.getByLabel('Video file').setInputFiles(file);
   await page.getByRole('button', {name:'Insert video'}).click();
   await expect(page.getByRole('button', {name:'Jump to clip 1'})).toContainText('intro.mp4');
@@ -1641,14 +1661,14 @@ test('edit and trim text on the timeline, position it in Film, and render over a
   const videoFile = path.join(directory, 'cutaway.mp4');
   execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=24:d=1',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', videoFile]);
-  await button('Add video').click();
+  await chooseAction(page, 'Add', 'Video');
   const dialog = page.getByRole('dialog', { name: 'Add video' });
   await dialog.getByLabel('Video file').setInputFiles(videoFile);
   await dialog.getByRole('radio', { name: 'New video lane', exact: true }).check();
   await dialog.getByRole('button', { name: 'Insert video' }).click();
   await expect(dialog).toBeHidden();
 
-  await button('Add title').click();
+  await chooseAction(page, 'Add', 'Title');
   await page.getByLabel('Title text', {exact:true}).fill('Spring\nrelease');
   await chooseShader(page, 'Title style', 'Gradient sweep');
   await expect.poll(async () => (await title())?.text).toBe('Spring\nrelease');
@@ -1721,7 +1741,7 @@ test('Radiant gallery renders repeatable film backgrounds and title fills throug
   const { page, origin, directory } = await openStudio(t);
   await page.goto(origin);
   const button = name => page.getByRole('button', {name, exact:true});
-  await button('Add title').click();
+  await chooseAction(page, 'Add', 'Title');
   await expect(button('Background shader')).toHaveCount(0);
   await button('Title style').click();
   const titleGallery = page.getByRole('dialog', {name:'Title style gallery'});
@@ -1875,7 +1895,7 @@ test('color picker edits hex, swatches, and sliders with one undo step per gestu
   await page.goto(origin);
   const button = name => page.getByRole('button', { name, exact: true });
   const titleColor = () => fetch(origin + '/api/project').then(r => r.json()).then(p => p.cuts.tutorial.titles?.[0]?.style.color);
-  await button('Add title').click();
+  await chooseAction(page, 'Add', 'Title');
   const trigger = button('Fill color');
   await trigger.press('Enter');
   const picker = page.getByRole('dialog', { name: 'Fill color' });
@@ -1950,7 +1970,7 @@ test('publish trimmed audio with fades as landscape MP4 and vertical WebM', { ti
   execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', wav]);
   await page.goto(origin);
   const button = name => page.getByRole('button', { name, exact: true });
-  await button('Add audio').click();
+  await chooseAction(page, 'Add', 'Audio');
   await page.getByLabel('Audio file').setInputFiles(wav);
   await button('Insert audio').click();
   await expect(page.getByRole('heading', { name: 'Audio clip' })).toBeVisible();
@@ -2043,7 +2063,7 @@ test('named presentations preserve pending edits and can be created, duplicated,
   await expect(menu).toBeHidden();
   await expect(page.locator('.title-track')).toHaveCount(0);
   await expect(page.locator('.effect-track')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Add title', exact: true }).click();
+  await chooseAction(page, 'Add', 'Title');
   await expect(page.locator('.title-track')).toHaveCount(1);
   await page.getByLabel('Title text', { exact: true }).fill('Pending edit');
   await namePresentation('Duplicate presentation', 'Client copy');

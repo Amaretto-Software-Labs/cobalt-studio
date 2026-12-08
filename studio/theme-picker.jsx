@@ -41,7 +41,7 @@ export function ThemePicker() {
     </button>
     <button ref={trigger} className="icon-button theme-switcher-more" type="button" aria-label="Choose a theme" title="Choose a theme"
       aria-haspopup="dialog" aria-expanded={!!position} aria-controls={position ? panelId : undefined} onClick={toggleMenu}>
-      <span>Themes</span><ChevronDown size={13} aria-hidden="true" />
+      <ChevronDown size={13} aria-hidden="true" />
     </button>
     {position && createPortal(<div ref={panel} id={panelId} role="dialog" aria-label="Choose a theme" className="theme-menu-panel" style={position}
       onKeyDown={event => {
