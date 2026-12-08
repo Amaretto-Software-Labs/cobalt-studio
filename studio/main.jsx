@@ -21,6 +21,7 @@ import { usePlayback } from './use-playback.js';
 import { beatAt, parseStoryboard, useProject } from './project.js';
 import { BeatList, Timeline } from './timeline.jsx';
 import { usePanelLayout, Workbench } from './workbench.jsx';
+import { ThemePicker } from './theme-picker.jsx';
 import { StudioStatusBar } from './status-bar.jsx';
 import { Presentations } from './presentations.jsx';
 import { EditorPanel, PublishPanel } from './publish-panel.jsx';
@@ -35,7 +36,7 @@ function scriptTitle(script, savedTitle) {
   }
 }
 
-function Header({ children, busy, record, edit, save, saving, canSave, publish, dirty }) {
+function Header({ busy, record, edit, save, saving, canSave, publish, dirty }) {
   return (
     <header className="header">
       <div className="brand">
@@ -45,15 +46,16 @@ function Header({ children, busy, record, edit, save, saving, canSave, publish, 
         </svg>
         <span className="brand-name">Cobalt Studio</span>
       </div>
-      {children}
-      <div className="header-actions">
-        <button type="button" className="button" aria-haspopup="dialog" onClick={edit} disabled={busy}><FolderOpen size={16} /> Load / save scripts</button>
-        <button type="button" className="button record-button" onClick={record} disabled={busy}><Circle size={10} fill="currentColor" /> Record demo</button>
-        <span className="header-divider" />
+      <div className="header-actions" role="group" aria-label="Project actions">
+        <button type="button" className="button" aria-haspopup="dialog" aria-label="Load / save scripts" title="Load / save scripts" onClick={edit} disabled={busy}><FolderOpen size={16} /><span>Load / save scripts</span></button>
         <button type="button" className="button" onClick={save} disabled={busy || !canSave} aria-label="Save"
           title={canSave ? 'Save all project changes now' : 'Project changes autosave'}>
-          <Save size={15} /> {saving ? 'Saving…' : canSave === false ? 'Saved' : 'Save'}{dirty && <span className="unsaved" aria-hidden="true" title="Unsaved changes" />}</button>
-        <button type="button" className="button primary" onClick={publish} disabled={!publish}><Film size={15} aria-hidden="true" /> Publish</button>
+          <Save size={15} /><span>{saving ? 'Saving…' : canSave === false ? 'Saved' : 'Save'}</span>{dirty && <span className="unsaved" aria-hidden="true" title="Unsaved changes" />}</button>
+        <button type="button" className="button record-button" aria-label="Record demo" title="Record demo" onClick={record} disabled={busy}><Circle size={10} fill="currentColor" /><span>Record demo</span></button>
+      </div>
+      <div className="header-utilities">
+        <button type="button" className="button primary" aria-label="Publish" title="Publish" onClick={publish} disabled={!publish}><Film size={15} aria-hidden="true" /><span>Publish</span></button>
+        <ThemePicker />
       </div>
     </header>
   );
@@ -342,12 +344,11 @@ function App() {
         publish={() => {
           selectEditorTab('Publish');
           requestAnimationFrame(() => publishTab.current?.focus());
-        }}>
-        <Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}
-          disabled={busy} busy={busy} error={status.error && ['save', 'presentations'].includes(status.operation) ? status.message : ''} />
-      </Header>
+        }} />
       <Workbench layout={layout} busy={busy}
-        timeline={<Timeline addAudio={() => { playback.pause(); setAudioOpen(true); }} selectedAudio={audio?.id} selectAudio={selectAudio}
+        timeline={<Timeline presentations={<Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}
+          disabled={busy} busy={busy} error={status.error && ['save', 'presentations'].includes(status.operation) ? status.message : ''} />}
+          addAudio={() => { playback.pause(); setAudioOpen(true); }} selectedAudio={audio?.id} selectAudio={selectAudio}
           addTitle={addTitle} selectedTitle={title?.id} selectTitle={selectTitle} captionId={captionSelection?.beatId} selectCaption={selectCaption} addVideo={() => { playback.pause(); setVideoOpen(true); }} selectedVideo={title || captionSelection || audio ? undefined : selectedClip?.id} selectVideo={selectClip} history={history} effectId={effect?.id} selectEffect={selectEffect} key={state.reloadCount + '/' + capture?.id} timeline={timeline} currentBeat={currentBeat} select={selectBeat} playback={playback} cut={cut} capture={capture} busy={editingLocked} />}
         beats={<ScriptPanel layout={layout} count={timeline.length || project.storyboard.clips.length} script={state.script} cutId={selected} cutDrafts={drafts} disabled={editingLocked}
           saving={status.action === 'save'} onWorking={state.setChatWorking} apply={(script, edited, baseStoryboard, cutEditorial) => {

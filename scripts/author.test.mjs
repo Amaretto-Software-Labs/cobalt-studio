@@ -165,7 +165,7 @@ async function selectPresentation(page, name) {
 
 test('expanded theme picker remembers separate palettes and follows the system', async t => {
   const { page, origin } = await openStudio(t);
-  const trigger = page.getByRole('button', { name: 'Choose a theme' });
+  const trigger = page.getByRole('banner').getByRole('button', { name: 'Choose a theme' });
   const gallery = page.getByRole('dialog', { name: 'Choose a theme' });
   const root = page.locator('html');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -175,6 +175,8 @@ test('expanded theme picker remembers separate palettes and follows the system',
   await expect(root).toHaveAttribute('data-theme-id', 'cobalt-light');
   await trigger.click();
   await expect(gallery.locator('[data-theme-card]')).toHaveCount(22);
+  const themeBounds = await trigger.boundingBox();
+  assert.ok((await gallery.boundingBox()).y >= themeBounds.y + themeBounds.height);
   await gallery.getByRole('button', { name: 'Solarized Light', exact: true }).click();
   await expect(gallery.getByRole('radio', { name: 'System', exact: true })).toBeChecked();
   await expect(page.locator('.header')).toHaveCSS('background-color', 'rgb(253, 246, 227)');
@@ -644,10 +646,17 @@ test('stage view controls and the status bar track the active edit without chang
 
   const status = page.getByRole('contentinfo', { name: 'Studio status' });
   await expect(status.getByText('Inspect the sample', { exact: true })).toBeVisible();
-  await expect(status.getByText('Split view')).toBeVisible();
+  const header = page.getByRole('banner');
+  const files = header.getByRole('group', { name: 'Project actions' });
+  assert.deepEqual(await files.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['Load / save scripts', 'Save', 'Record demo']);
+  const brand = await header.getByText('Cobalt Studio', { exact: true }).boundingBox();
+  const gap = (await files.boundingBox()).x - (brand.x + brand.width);
+  assert.ok(gap >= 0 && gap <= 16);
+  await expect(status.getByText('Split view')).toHaveCSS('border-inline-start-width', '1px');
+  await expect(status).toHaveCSS('font-size', '10px');
   await expect(status.getByText('Clip 1 / ' + timeline.length)).toBeVisible();
   await expect(status.getByRole('link', { name: 'Cobalt Code Inc.' })).toHaveAttribute('href', 'https://cobaltcode.ai/');
-  await expect(status.getByRole('button', { name: 'Choose a theme' })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Choose a theme' })).toBeVisible();
   await page.getByRole('button', { name: 'Next clip' }).click();
   await expect(status.getByText('Clip 2 / ' + timeline.length)).toBeVisible();
 
@@ -763,6 +772,16 @@ test('resize and collapse both panels while switching synchronized preview views
   await expect(inspector).toHaveAttribute('aria-selected', 'true');
   await inspector.press('ArrowRight');
   await expect(publish).toBeFocused();
+  const header = label => page.getByRole('tablist', { name: label }).boundingBox();
+  assert.equal((await header('Presentation workspace')).height, (await header('Script workspace')).height);
+  for (const tab of [inspector, publish]) await expect(tab.locator('svg')).toHaveCount(1);
+  const ratio = page.getByRole('group', { name: 'Aspect ratio' });
+  await expect(ratio.getByRole('radio')).toHaveCount(4);
+  const shapes = await ratio.locator('.frame-shape').evaluateAll(nodes => nodes.map(node => {
+    const { width, height } = node.getBoundingClientRect();
+    return width / height;
+  }));
+  assert.ok(shapes[0] > 1.7 && shapes[1] < .6 && shapes[2] === 1 && Math.abs(shapes[3] - .8) < .02);
   const resolution = page.getByRole('combobox', { name: 'Export resolution' });
   await resolution.press('ArrowDown');
   await expect(page.getByRole('listbox', { name: 'Export resolution' })).toBeVisible();
@@ -770,15 +789,15 @@ test('resize and collapse both panels while switching synchronized preview views
   await expect(resolution).toBeFocused();
   await expect(resolution).toHaveAttribute('aria-expanded', 'false');
   await chooseOption(page, 'Export resolution', '1920 × 1080');
-  await expect(resolution).toHaveText('1920 × 1080');
+  await expect(resolution).toContainText('1920 × 1080');
   await page.getByRole('button', { name: 'Undo edit' }).click();
-  await expect(resolution).toHaveText('1280 × 720');
+  await expect(resolution).toContainText('1280 × 720');
   await page.getByRole('button', { name: 'Redo edit' }).click();
-  await expect(resolution).toHaveText('1920 × 1080');
+  await expect(resolution).toContainText('1920 × 1080');
   await submitAndWait(page, 'save', 'Save');
   await page.reload();
   await openPublish(page);
-  await expect(resolution).toHaveText('1920 × 1080');
+  await expect(resolution).toContainText('1920 × 1080');
   await page.getByRole('tab', { name: 'Inspector', exact: true }).click();
   const button = name => page.getByRole('button', { name, exact: true });
   const separator = name => page.getByRole('separator', { name: 'Resize ' + name });
@@ -951,9 +970,9 @@ test('a recorded select beat can choose a Studio menu option by value or label',
   await openPublish(page);
   const menu = page.getByRole('combobox', { name: beat.name });
   await playBeat(page, { ...beat, text: '1920 × 1080' });
-  await expect(menu).toHaveText('1920 × 1080');
+  await expect(menu).toContainText('1920 × 1080');
   await playBeat(page, beat);
-  await expect(menu).toHaveText('1280 × 720');
+  await expect(menu).toContainText('1280 × 720');
 });
 
 test('a failed chat message clears the composer and can be retried without losing a new draft', async t => {
@@ -1957,7 +1976,7 @@ test('publish trimmed audio with fades as landscape MP4 and vertical WebM', { ti
   assert.ok(level(.27) < sustained * .3, 'Fade-in starts quietly');
   assert.ok(level(1.7) < sustained * .3, 'Fade-out ends quietly');
   await openPublish(page);
-  await chooseOption(page, 'Aspect ratio', '9:16');
+  await page.getByRole('radio', { name: '9:16 Vertical' }).check();
   await chooseOption(page, 'Export format', 'WebM');
   await submitAndWait(page, 'export', 'Export WebM');
   await expect(page.getByRole('link', {name:'Download WebM'})).toBeVisible({timeout:30000});
@@ -1977,22 +1996,46 @@ test('named presentations preserve pending edits and can be created, duplicated,
   const { origin, page } = await openStudio(t, undefined, { singlePresentation: true });
   page.setDefaultTimeout(15000);
   await page.goto(origin);
-  const picker = page.getByRole('combobox', { name: 'Presentation', exact: true });
-  const manage = page.getByRole('button', { name: 'Manage presentations', exact: true });
+  const timelineBar = page.getByRole('region', { name: 'Timeline', exact: true });
+  const picker = timelineBar.getByRole('combobox', { name: 'Presentation', exact: true });
+  const manage = timelineBar.getByRole('button', { name: 'Manage presentations', exact: true });
+  const menu = page.getByRole('menu', { name: 'Presentation actions', exact: true });
   const dialog = page.locator('.presentation-dialog');
-  const action = name => dialog.getByRole('button', { name, exact: true });
+  const action = name => menu.getByRole('menuitem', { name, exact: true });
   async function namePresentation(operation, name) {
     await manage.click();
     await action(operation).click();
-    await dialog.getByRole('textbox', { name: 'Presentation name' }).fill(name);
-    await action(operation).click();
+    const input = dialog.getByRole('textbox', { name: 'Presentation name' });
+    await expect(input).toBeFocused();
+    await input.fill(name);
+    await dialog.getByRole('button', { name: operation, exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(picker).toHaveText(name);
   }
   await expect(picker).toHaveText('Main');
-  await manage.click();
+  await expect(picker).toHaveCSS('font-size', '12px');
+  await expect(picker).toHaveCSS('font-weight', '640');
+  await expect(picker).toHaveCSS('min-height', '26px');
+  await picker.click();
+  await expect(page.getByRole('option', { name: 'Main', exact: true })).toHaveCSS('font-size', '12px');
+  await picker.press('Escape');
+  await manage.press('ArrowDown');
+  await expect(action('New presentation')).toBeFocused();
+  const menuBounds = await menu.boundingBox();
+  const manageBounds = await manage.boundingBox();
+  assert.ok(menuBounds.y >= manageBounds.y + manageBounds.height || menuBounds.y + menuBounds.height <= manageBounds.y);
+  assert.ok(manageBounds.x >= menuBounds.x && manageBounds.x < menuBounds.x + menuBounds.width);
+  await expect(dialog).toBeHidden();
+  await page.keyboard.press('End');
+  await expect(action('Delete presentation')).toBeFocused();
   await expect(action('Delete presentation')).toBeDisabled();
-  await action('Close').click();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(manage).toBeFocused();
+  await manage.click();
+  await expect(menu).toBeVisible();
+  await page.getByRole('heading', { name: 'Timeline', exact: true }).click();
+  await expect(menu).toBeHidden();
   await expect(page.locator('.title-track')).toHaveCount(0);
   await expect(page.locator('.effect-track')).toHaveCount(0);
   await page.getByRole('button', { name: 'Add title', exact: true }).click();
@@ -2010,6 +2053,8 @@ test('named presentations preserve pending edits and can be created, duplicated,
   const confirmation = page.getByRole('alertdialog', { name: 'Delete presentation?' });
   await confirmation.getByRole('button', { name: 'Cancel' }).click();
   await expect(picker).toHaveText('Client review');
+  await expect(manage).toBeFocused();
+  await manage.click();
   await action('Delete presentation').click();
   await confirmation.getByRole('button', { name: 'Delete presentation' }).click();
   await expect(dialog).toBeHidden();

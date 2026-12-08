@@ -42,7 +42,7 @@ Click **Record demo**. Studio opens a temporary copy of the editor, adds a title
 | [Give a title an animated fill](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.2.0/style-title.mp4) | [Storyboard](examples/style-title.json) |
 | [Trim a title and export an MP4](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.2.0/timeline-title.mp4) | [Storyboard](examples/timeline-title.json) |
 
-Choose a sample under **Load / save scripts → Script library → Sample scripts**, then **Load to Timeline**. Presentations share the same recording. Choose a presentation at the top of Studio, or use **Manage presentations** to create, rename, duplicate or delete one. Stage shows camera placement and Film shows the exported composition. Edit the recording on the Clips lane and add video, titles, subtitles or audio to the presentation.
+Choose a sample under **Load / save scripts → Script library → Sample scripts**, then **Load to Timeline**. Presentations share the same recording. Choose a presentation on the left of the Timeline header, or use **Manage presentations** to create, rename, duplicate or delete one. Stage shows camera placement and Film shows the exported composition. Edit the recording on the Clips lane and add video, titles, subtitles or audio to the presentation.
 
 Rebuild all three films and their editable projects with `npm run walkthroughs -- artifacts/my-walkthroughs`. Use a fresh output directory for each run.
 

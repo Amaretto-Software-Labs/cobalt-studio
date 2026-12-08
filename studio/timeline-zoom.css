@@ -19,12 +19,13 @@
 .timeline-zoom { display: flex; flex: none; align-items: center; }
 .timeline-fit { font: inherit; font-size: 11px; }
 
-@media (max-width: 500px) {
+@media (max-width: 720px) {
   .timeline .timeline-grid {
     --timeline-label-width: 67px;
     margin-inline: 8px;
   }
-  .timeline .timeline-bar { gap: 4px; padding-inline: 8px; }
+  .timeline .timeline-bar { flex: 0 0 auto; height: auto; min-height: 32px; justify-content: flex-start; flex-wrap: wrap; gap: 3px; padding: 2px 6px; }
+  .timeline-bar .presentation-controls { gap: 2px; }
   .timeline-bar h2 span,
   .timeline-bar .add-video span {
     position: absolute;

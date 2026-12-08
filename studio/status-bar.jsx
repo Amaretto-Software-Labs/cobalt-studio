@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React from 'react';
 import { LoaderCircle } from 'lucide-react';
-import { ThemePicker } from './theme-picker.jsx';
 
 const views = { film: 'Film', stage: 'Stage', split: 'Split' };
 const taskLabels = { project: 'Loading project…', save: 'Saving project…', export: 'Rendering the video…' };
@@ -25,7 +24,6 @@ export function StudioStatusBar({ title, cut, view, beat, beats, dirty, status =
         {status.conflict && <button type="button" className="button studio-reload" onClick={reload}>Reload project</button>}
       </div>
       <span className="studio-copyright">© {new Date().getFullYear()} <a href="https://cobaltcode.ai/" target="_blank" rel="noreferrer">Cobalt Code Inc.</a> All rights reserved.</span>
-      <ThemePicker />
     </footer>
   );
 }

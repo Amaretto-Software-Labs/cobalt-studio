@@ -2,7 +2,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 
-export function SelectMenu({ label, value, options, onChange, disabled, placeholder = 'Select an option', className = '', renderPreview }) {
+export function SelectMenu({ label, value, options, onChange, disabled, placeholder = 'Select an option', className = '', renderPreview, renderLabel }) {
   const id = useId();
   const trigger = useRef(null);
   const menu = useRef(null);
@@ -97,7 +97,7 @@ export function SelectMenu({ label, value, options, onChange, disabled, placehol
       aria-haspopup="listbox" aria-controls={id} aria-expanded={open && !disabled}
       aria-activedescendant={open && options[highlighted] ? id + '-' + highlighted : undefined}
       disabled={disabled || !options.length} onClick={() => open ? setOpen(false) : expand(false)} onKeyDown={navigate}>
-      <span>{options[selected]?.label ?? placeholder}</span><ChevronDown size={13} aria-hidden="true" />
+      <span>{options[selected] ? (renderLabel?.(options[selected]) ?? options[selected].label) : placeholder}</span><ChevronDown size={13} aria-hidden="true" />
     </button>
     <div ref={menu} className="select-options" id={id} role="listbox" aria-label={label} popover="manual" onMouseLeave={() => setHovered(null)}>
       {open && options.map((option, index) => <React.Fragment key={option.value}>
@@ -106,7 +106,7 @@ export function SelectMenu({ label, value, options, onChange, disabled, placehol
           id={id + '-' + index} className="select-option" data-active={index === highlighted}
           onMouseEnter={() => setHovered(index)} onMouseDown={event => event.preventDefault()} onClick={() => choose(index)}>
           {renderPreview?.(option, index === (hovered ?? (keyboard ? active : null)))}
-          <span>{option.label}</span>{index === selected && <Check size={14} aria-hidden="true" />}
+          <span>{renderLabel?.(option) ?? option.label}</span>{index === selected && <Check size={14} aria-hidden="true" />}
         </div>
       </React.Fragment>)}
     </div>

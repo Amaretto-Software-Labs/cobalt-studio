@@ -55,7 +55,7 @@ export function BeatList({ timeline, currentBeat, select, storyboard }) {
   );
 }
 
-export function Timeline({ timeline, currentBeat, select, playback, cut, history, effectId, selectEffect, capture, busy, addVideo, selectedVideo, selectVideo, addTitle, selectedTitle, selectTitle, captionId, selectCaption, addAudio, selectedAudio, selectAudio }) {
+export function Timeline({ presentations, timeline, currentBeat, select, playback, cut, history, effectId, selectEffect, capture, busy, addVideo, selectedVideo, selectVideo, addTitle, selectedTitle, selectTitle, captionId, selectCaption, addAudio, selectedAudio, selectAudio }) {
   const { duration, time, seek } = playback;
   const scale = duration + Math.min(duration * 0.1, 2) || 1;
   const [zoom, setZoom] = useState(1);
@@ -100,6 +100,7 @@ export function Timeline({ timeline, currentBeat, select, playback, cut, history
     <section className="timeline" aria-label="Timeline">
       <div className="timeline-bar">
         <h2><Film size={15} aria-hidden="true" /><span>Timeline</span></h2>
+        {presentations}
         <div className="timeline-history">
           <button type="button" className="quiet-button" disabled={!history.canUndo} onClick={history.undo}
             aria-label="Undo edit" aria-keyshortcuts="Meta+Z Control+Z" title="Undo edit (⌘Z / Ctrl+Z)"><Undo2 size={15} /></button>
@@ -117,7 +118,7 @@ export function Timeline({ timeline, currentBeat, select, playback, cut, history
           <button type="button" className="quiet-button" aria-label="Zoom in" title="Zoom in" disabled={!duration || zoom === maxZoom}
             onClick={() => zoomTo(zoom * 2)}><Plus size={14} aria-hidden="true" /></button>
         </div>
-        <span className="mono timeline-meta">{cut.title}{duration > 0 && ' · ' + timecode(duration)}</span>
+        {duration > 0 && <span className="mono timeline-meta">{timecode(duration)}</span>}
       </div>
       <div className="timeline-grid" ref={grid} style={{'--timeline-zoom': zoom, gridTemplateRows: ['26px', ...(cut.videoLanes ?? []).map(() => '24px'), 'minmax(22px, 2fr)', ...(hasEffects ? ['auto'] : []), ...titleLanes(titles).map(() => '24px'), 'minmax(24px, 1fr)', ...audio.map(() => '24px')].join(' ')}}>
         <span className="timeline-ruler-label" aria-hidden="true" />
