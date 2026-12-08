@@ -1412,9 +1412,11 @@ test('solid background and monitor aspect ratios match Film and published files'
     await page.getByRole('radio', { name: ratio, exact: true }).check();
     await chooseOption(page, 'Export format', format);
     await submitAndWait(page, 'export', 'Export ' + format);
+    await expect(page.getByRole('link', { name: 'Download ' + format })).toBeVisible({ timeout: 30000 });
     const file = path.join(directory, 'project', (await state()).exports.tutorial.slice('/media/'.length));
-    const dimensions = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' });
-    assert.equal(dimensions.trim(), [width, height].join(','));
+    const dimensions = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', file], { encoding: 'utf8' });
+    const [video] = JSON.parse(dimensions).streams;
+    assert.deepEqual([video.width, video.height], [width, height]);
     const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf', 'crop=2:2:0:0', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
     assert.ok([34, 211, 238].every((value, i) => Math.abs(rgb[i] - value) < 8));
   }
