@@ -802,13 +802,16 @@ test('resize and collapse both panels while switching synchronized preview views
   const header = label => page.getByRole('tablist', { name: label }).boundingBox();
   assert.equal((await header('Presentation workspace')).height, (await header('Script workspace')).height);
   for (const tab of [inspector, publish]) await expect(tab.locator('svg')).toHaveCount(1);
-  const ratio = page.getByRole('group', { name: 'Aspect ratio' });
-  await expect(ratio.getByRole('radio')).toHaveCount(4);
-  const shapes = await ratio.locator('.frame-shape').evaluateAll(nodes => nodes.map(node => {
-    const { width, height } = node.getBoundingClientRect();
-    return width / height;
-  }));
-  assert.ok(shapes[0] > 1.7 && shapes[1] < .6 && shapes[2] === 1 && Math.abs(shapes[3] - .8) < .02);
+  const ratio = page.getByRole('combobox', { name: 'Aspect ratio' });
+  await ratio.press('ArrowDown');
+  const shapes = await page.getByRole('listbox', { name: 'Aspect ratio' }).locator('.frame-shape')
+    .evaluateAll(nodes => nodes.map(node => {
+      const { width, height } = node.getBoundingClientRect();
+      return width / height;
+    }));
+  assert.equal(shapes.length, 7);
+  assert.ok(shapes[0] > 1.7 && shapes.at(-1) === 1);
+  await ratio.press('Escape');
   const resolution = page.getByRole('combobox', { name: 'Export resolution' });
   await resolution.press('ArrowDown');
   await expect(page.getByRole('listbox', { name: 'Export resolution' })).toBeVisible();
