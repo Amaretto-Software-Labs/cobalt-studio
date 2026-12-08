@@ -277,6 +277,14 @@ async function expectSaveState(page, enabled) {
   await page.keyboard.press('Escape');
 }
 
+// Save now if anything is unsaved, then wait until autosave or the click has stored everything.
+async function saveProject(page) {
+  const item = await menuItem(page, 'File', 'Save');
+  if (await item.isEnabled()) await item.click({ timeout: 2000 }).catch(() => page.keyboard.press('Escape'));
+  else await page.keyboard.press('Escape');
+  await expect(page.locator('.studio-status-bar .studio-operation[data-saved]')).toBeVisible({ timeout: 15000 });
+}
+
 async function openPublish(page) {
   await page.getByRole('tab', { name: 'Publish', exact: true }).click();
 }
@@ -285,8 +293,7 @@ async function submitAndWait(scope, action, button, page = scope) {
   if (action === 'export') await openPublish(page);
   const submitted = page.waitForResponse(response => new URL(response.url()).pathname === '/api/' + action &&
     response.request().method() === 'POST', { timeout: 95000 });
-  if (action === 'save') await chooseAction(page, 'File', 'Save');
-  else await scope.getByRole('button', { name: button, exact: true }).click();
+  await scope.getByRole('button', { name: button, exact: true }).click();
   const response = await submitted;
   assert.ok(response.ok(), await response.text());
 }
@@ -469,10 +476,15 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   await expect(script).toHaveValue(JSON.stringify(settings));
   const savedTake = page.waitForResponse(response => new URL(response.url()).pathname === '/api/record' &&
     response.request().method() === 'POST', { timeout: 95000 });
+  // Hold the request so the short recording cannot finish before the busy state is checked.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/record', async route => { await held; await route.continue(); }, { times: 1 });
   await dialog.getByRole('button', { name: 'Load to Timeline' }).click();
   await expect(script).toBeDisabled();
   await expect(dialog.getByRole('button', { name: 'Loading to timeline…' })).toBeDisabled();
   await expect(page.locator('.studio-status-bar .studio-operation')).toContainText('Recording the demo…');
+  release();
   const response = await savedTake;
   assert.ok(response.ok(), await response.text());
   await expect(dialog).toBeHidden();
@@ -489,7 +501,7 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   assert.equal(project.cuts.showcase.shots[0].beatId, settings.clips[0].id);
 
   await page.getByLabel('Subtitle text').fill('Keep this edited caption in the previous take.');
-  await submitAndWait(page, 'save', 'Save');
+  await saveProject(page);
   const previous = await fetch(origin + '/api/project').then(result => result.json());
   const recordButton = page.getByRole('button', { name: 'Record demo' });
   await recordButton.click();
@@ -780,7 +792,7 @@ test('navigate the stage independently and save camera drags to the selected bea
   const tilt = Number(await page.getByRole('slider', { name: 'Tilt Y' }).inputValue());
   assert.notEqual(tilt, 0);
   await dragCameraHandle(page, 'zoom');
-  await submitAndWait(page, 'save', 'Save');
+  await saveProject(page);
   const saved = await (await page.request.get(origin + '/api/project')).json();
   assert.equal(saved.cuts.tutorial.shots[0].tiltY, 0);
   assert.ok(Math.abs(saved.cuts.tutorial.shots[1].tiltY - tilt) <= 0.5);
@@ -1153,7 +1165,7 @@ test('dragging beat durations and order updates preview, saved cut and exported 
   await clip(1).dragTo(clip(2), { targetPosition: { x: to.width * 0.8, y: to.height / 2 } });
   await expect(clip(1)).toContainText('Review the result');
   await edge(1).press('ArrowLeft');
-  await submitAndWait(page, 'save', 'Save');
+  await saveProject(page);
   await page.reload();
   await expect(clip(1)).toContainText('Review the result');
   await expect(edge(2)).toHaveAttribute('aria-valuenow', '1.5');
