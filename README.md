@@ -111,4 +111,4 @@ Run `npm run package:project -- projects/my-cut my-cut.zip` from the repository 
 
 Submit editor, documentation and example changes through a public fork and a pull request. [Contributor guide](CONTRIBUTORS.md)
 
-[Amaretto Software](https://amarettosoftware.com/) · [Cobalt Code](https://cobaltcode.ai/) · [Cobalt Studio documentation](https://studio.cobaltcode.ai/docs/)
+[Amaretto Software](https://amarettosoftware.com/) · [Cobalt Code](https://cobaltcode.ai/) · [Cobalt Studio documentation](https://studio.cobaltcode.ai/docs/) · [Docs in this repository](docs/README.md)
