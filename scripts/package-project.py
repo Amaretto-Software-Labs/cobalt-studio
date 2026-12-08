@@ -89,8 +89,8 @@ if project.get("capture"):
     for name in {"demo.mp4", "manifest.json", "storyboard.json", Path(preview).name}:
         files[Path("project") / take / name] = args.project / take / name
 for kind, url in project.get("exports", {}).items():
-    if kind not in {"tutorial", "showcase"} or not isinstance(url, str) or not re.fullmatch(
-        rf"/media/exports/{re.escape(capture_id or 'sequence')}/{kind}-[A-Za-z0-9_-]+\.mp4", url
+    if kind not in project["cuts"] or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", kind) or not isinstance(url, str) or not re.fullmatch(
+        rf"/media/exports/{re.escape(capture_id or 'sequence')}/{kind}-[A-Za-z0-9_-]+\.(?:mp4|webm)", url
     ):
         parser.error("Invalid active capture export path.")
     relative = Path(url.removeprefix("/media/"))

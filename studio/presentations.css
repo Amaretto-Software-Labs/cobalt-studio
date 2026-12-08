@@ -1,0 +1,13 @@
+/* SPDX-License-Identifier: MIT */
+.presentation-controls { display: flex; align-items: center; gap: 5px; }
+.presentation-controls .select-menu { width: clamp(100px, 13vw, 190px); }
+.presentation-controls .select-trigger { min-height: 32px; }
+.presentation-controls .select-trigger span, .presentation-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.script-dialog.presentation-dialog { width: min(390px, calc(100vw - 32px)); padding: 18px; }
+.presentation-dialog h2 { margin: 0 0 12px; }
+.script-dialog.presentation-dialog form { gap: 14px; padding: 0; }
+.presentation-dialog label, .presentation-actions { display: grid; gap: 8px; }
+.presentation-actions { margin-block: 12px; }
+.presentation-actions .button { justify-content: flex-start; }
+.presentation-dialog input { width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); color: var(--text); font: inherit; }
+.presentation-error { color: var(--error); }

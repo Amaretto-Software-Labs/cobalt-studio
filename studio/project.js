@@ -76,6 +76,8 @@ export function useProject() {
   const [drafts, setDrafts] = useState({});
   const [script, setScript] = useState('');
   const [savedScript, setSavedScript] = useState('');
+  const [presentationBusy, setPresentationBusy] = useState(false);
+  const latestProject = useRef(null);
   const [status, setStatus] = useState({ action: 'project', message: '', error: false });
   const pending = useRef(false);
   const saving = useRef(null);
@@ -94,6 +96,7 @@ export function useProject() {
     if (action === 'save') saving.current = payload;
     let message = '';
     if (action === 'chat') message = payload.edited ? 'Applying the script edit…' : 'Saving the conversation…';
+    if (action === 'presentations') message = 'Updating presentations…';
     if (action === 'record') message = payload.reuseCapture ? 'Loading the script into the current take…' : 'Recording the demo…';
     setStatus({ action, message, error: false, automatic });
     try {
@@ -109,12 +112,14 @@ export function useProject() {
           if (JSON.stringify(local) === JSON.stringify(received)) updated.cuts[id] = local;
         }
       }
+      if (action === 'presentations') updated.capture = latestProject.current.capture;
+      latestProject.current = updated;
       setProject(updated);
       if (action === 'project') {
         draftScope.current = result.draftScope;
         setReloadCount(count => count + 1);
       }
-      if (action === 'project' || action === 'record' || action === 'chat') {
+      if (action === 'project' || action === 'record' || action === 'chat' || action === 'presentations') {
         const printed = updated.editorText ?? printStoryboard(updated.scriptDraft ?? updated.storyboard);
         scriptRevision.current = updated.chatRevision ?? null;
         if (action === 'project' && !project) recovered = recoverProjectDraft(draftScope.current, updated, printed);
@@ -144,7 +149,7 @@ export function useProject() {
           }
           return next;
         });
-      } else {
+      } else if (action === 'export') {
         setDrafts(current => {
           if (current[payload.cut.id]?.cut !== payload.cut) return current;
           const next = { ...current };
@@ -159,7 +164,7 @@ export function useProject() {
       } else {
         setStatus({ action: '', message: success, error: false });
       }
-      return true;
+      return action === 'presentations' ? result.selected : true;
     } catch (error) {
       if (action === 'save') failedSave.current = { drafts, script };
       setStatus({ action: '', message: error.message, error: true, operation: action, conflict: error.code === 'stale_project' });
@@ -190,7 +195,7 @@ export function useProject() {
   }, [project, drafts, script, savedScript]);
 
   function record(storyboard, { reuseCapture = false, onEditorialEdit } = {}) {
-    const message = reuseCapture ? 'Script loaded into the current take.' : 'Recording complete. Both cuts now share this capture.';
+    const message = reuseCapture ? 'Script loaded into the current take.' : 'Recording complete. Presentations now share this capture.';
     return run('record', { storyboard, reuseCapture, chatRevision: scriptRevision.current, captureId: project.capture?.id ?? null },
       message, false, onEditorialEdit);
   }
@@ -220,6 +225,18 @@ export function useProject() {
     const payload = { edits, captureId: project.capture?.id ?? null };
     if (script !== savedScript) Object.assign(payload, { script, baseScript: scriptBase.current });
     return run('save', payload, automatic ? '' : 'Project saved.', automatic);
+  }
+
+  async function managePresentation(action, id, title) {
+    if (pending.current) return false;
+    setPresentationBusy(true);
+    try {
+      if (!await save()) return false;
+      const current = latestProject.current;
+      return await run('presentations', { action, id, title, baseCuts: current.cuts, captureId: current.capture?.id ?? null }, 'Presentations updated.');
+    } finally {
+      setPresentationBusy(false);
+    }
   }
 
   function restoreScript() {
@@ -258,7 +275,7 @@ export function useProject() {
   return {
     project, reloadCount, drafts, script, setScript, setChatWorking, scriptDirty: script !== savedScript, status, progress, updateCut, record, applyChat,
     reload: () => run('project'),
-    save, restoreScript,
+    save, restoreScript, managePresentation, presentationBusy,
     exportCut,
   };
 }

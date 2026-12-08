@@ -89,7 +89,7 @@ export async function openUiReplay(browser, videoPath, capture, cut) {
   const cdp = await page.context().newCDPSession(page);
   return async time => {
     const shot = shotAt(capture, cut, time);
-    const frame = cameraFrame(capture, shot, cut.id === 'showcase');
+    const frame = cameraFrame(capture, shot, cut.cameraStyle === 'angled');
     const x = Math.max(0, Math.floor(frame.x));
     const y = Math.max(0, Math.floor(frame.y));
     const width = Math.min(capture.width, Math.ceil(frame.x + frame.width)) - x;

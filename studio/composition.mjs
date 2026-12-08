@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { presentationSpecs, presentationTitle, validPresentationId, validatePublishSettings } from './presentations.mjs';
 import { validateAudioClips } from './audio-clips.mjs';
 import { drawTextLayer, validateTextStyle, validateTitles, visibleTitles } from './text-layers.mjs';
 import { drawRegionEffects, filterBackground, validateEffects } from './effects.mjs';
@@ -73,12 +74,16 @@ export function createCuts(capture, storyboard) {
     Object.assign(tutorialShots[index], framing);
     Object.assign(showcaseShots[index], framing);
   }
-  const cuts = {
-    tutorial: { id: 'tutorial', title: 'Tutorial', subtitles: true, shots: tutorialShots },
-    showcase: { id: 'showcase', title: 'Showcase', subtitles: false, shots: showcaseShots },
-  };
-  for (const cut of Object.values(cuts)) {
-    const treatment = storyboard?.cuts?.[cut.id];
+  const cuts = {};
+  for (const [id, treatment] of Object.entries(presentationSpecs(storyboard))) {
+    const angled = treatment.cameraStyle === 'angled';
+    const cut = { id, title: treatment.title ?? presentationTitle(id), subtitles: true,
+      shots: structuredClone(angled ? showcaseShots : tutorialShots) };
+    if (angled) cut.cameraStyle = 'angled';
+    cuts[id] = cut;
+    for (const key of ['format', 'aspectRatio', 'outputHeight']) {
+      if (treatment[key] !== undefined) cut[key] = treatment[key];
+    }
     if (treatment?.subtitles !== undefined) cut.subtitles = treatment.subtitles;
     if (treatment?.audioClips) cut.audioClips = structuredClone(treatment.audioClips);
     if (treatment?.pictureStartFrame !== undefined) cut.pictureStartFrame = treatment.pictureStartFrame;
@@ -136,7 +141,7 @@ export function sourceTimeAt(beat, time) {
 }
 
 export function validateCut(cut, capture) {
-  if (!cut || !['tutorial', 'showcase'].includes(cut.id) || typeof cut.title !== 'string' ||
+  if (!cut || !validPresentationId(cut.id) || typeof cut.title !== 'string' ||
       !cut.title.trim() || cut.title.length > 120 || typeof cut.subtitles !== 'boolean' || !Array.isArray(cut.shots)) {
     throw new Error('Provide a cut title, subtitle setting and shot list.');
   }
@@ -146,11 +151,13 @@ export function validateCut(cut, capture) {
   if (cut.pictureStartFrame !== undefined && (!Number.isSafeInteger(cut.pictureStartFrame) || cut.pictureStartFrame < 0)) {
     throw new Error('Picture start must be a nonnegative frame number.');
   }
+  if (cut.cameraStyle !== undefined && !['flat', 'angled'].includes(cut.cameraStyle)) throw new Error('Invalid presentation camera style.');
   outputSize(cut);
   validateBackgroundShader(cut.backgroundShader);
   const beats = new Set((capture?.timeline ?? []).map(beat => beat.id));
   const seen = new Set();
   const imported = new Set();
+  validatePublishSettings(cut);
   validateVideoLanes(cut);
   validateAudioClips(cut.audioClips);
   validateTitles(cut.titles);
@@ -212,7 +219,7 @@ export function shotAt(capture, cut, time) {
   const seconds = transitionDuration(shot, beat, !previous);
   const transition = seconds === 0 ? 1 : ease(clamp((time - beat.start) / seconds, 0, 1));
   if (!previous) {
-    if (cut.id === 'showcase' && (shot.tiltX || shot.tiltY)) {
+    if (cut.cameraStyle === 'angled' && (shot.tiltX || shot.tiltY)) {
       return {
         ...shot,
         zoom: lerp(Math.max(MIN_CAMERA_ZOOM, shot.zoom - 0.08), shot.zoom, transition),
@@ -531,7 +538,7 @@ function cursorTick(ctx, capture, shot, region, project, time) {
 }
 
 export function renderFrame(ctx, source, capture, cut, time, bounds = { x: 0, y: 0, width: capture.width, height: capture.height }, backgroundImage, videoSources) {
-  const showcase = cut.id === 'showcase';
+  const showcase = cut.cameraStyle === 'angled';
   const shot = shotAt(capture, cut, time);
   ctx.save();
   try {

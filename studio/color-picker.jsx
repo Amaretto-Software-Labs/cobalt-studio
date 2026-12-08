@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { HexColorPicker } from 'react-colorful';
 import './color-picker.css';
@@ -28,7 +28,7 @@ export function ColorPicker({ label, value, change }) {
   const invalid = hex !== null && !parseHex(hex);
   const [open, setOpen] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     function position() {
       const panel = popover.current;
@@ -65,12 +65,15 @@ export function ColorPicker({ label, value, change }) {
   return <div className="color-field">
     <span id={id + '-label'}>{label}</span>
     <button ref={trigger} type="button" className="color-trigger" aria-labelledby={id + '-label'}
-      aria-describedby={id + '-value'} aria-haspopup="dialog" popoverTarget={id}>
+      aria-describedby={id + '-value'} aria-haspopup="dialog" aria-expanded={open} popoverTarget={id}>
       <span className="color-chip" style={{ backgroundColor: color }} aria-hidden="true" />
       <span className="color-code" id={id + '-value'}>{color.toUpperCase()}</span>
       <ChevronDown size={13} aria-hidden="true" />
     </button>
     <div ref={popover} id={id} role="dialog" aria-labelledby={id + '-label'} className="color-popover" popover="auto"
+      onKeyDown={event => {
+        if (event.code === 'Space' && event.target.matches('[role="slider"]')) event.stopPropagation();
+      }}
       onToggle={event => {
         setOpen(event.newState === 'open');
         if (event.newState === 'closed') {
@@ -90,7 +93,7 @@ export function ColorPicker({ label, value, change }) {
             if ((event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase())) event.stopPropagation();
             if (event.key === 'Enter') {
               event.preventDefault();
-              if (!invalid) event.currentTarget.blur();
+              if (!invalid) commitHex();
             }
             if (event.key === 'Escape') {
               event.preventDefault();

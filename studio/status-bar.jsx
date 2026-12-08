@@ -3,9 +3,8 @@ import React from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { ThemePicker } from './theme-picker.jsx';
 
-const cuts = { tutorial: 'Tutorial', showcase: 'Showcase' };
 const views = { film: 'Film', stage: 'Stage', split: 'Split' };
-const taskLabels = { project: 'Loading project…', save: 'Saving project…', export: 'Rendering the MP4…' };
+const taskLabels = { project: 'Loading project…', save: 'Saving project…', export: 'Rendering the video…' };
 
 export function StudioStatusBar({ title, cut, view, beat, beats, dirty, status = {}, progress, reload }) {
   const operation = status.message || taskLabels[status.action] || (dirty ? 'Unsaved changes' : 'Saved');
@@ -13,7 +12,7 @@ export function StudioStatusBar({ title, cut, view, beat, beats, dirty, status =
     <footer className="studio-status-bar" aria-label="Studio status">
       <div className="studio-status-details">
         {title && <span className="studio-status-title" title={title}>{title}</span>}
-        {cut && <span>{cuts[cut]}</span>}
+        {cut && <span>{cut}</span>}
         {view && <span>{views[view]} view</span>}
         {beats > 0 && <span className="mono">{beat > 0 ? 'Clip ' + beat + ' / ' + beats : beats + ' clips'}</span>}
         {cut && <span className={'studio-operation' + (status.error ? ' operation-error' : '')}

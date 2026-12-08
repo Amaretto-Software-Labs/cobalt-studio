@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Circle, FolderOpen, Download, Film, LoaderCircle, RotateCw, Save } from 'lucide-react';
+import { Circle, FolderOpen, Film, LoaderCircle, RotateCw, Save } from 'lucide-react';
 import { sameRecording, withCutEditorial } from './script-editorial.mjs';
 import { useConfirmation } from './confirmation-dialog.jsx';
 import { ScriptDialog } from './script-dialog.jsx';
@@ -22,6 +22,8 @@ import { beatAt, parseStoryboard, useProject } from './project.js';
 import { BeatList, Timeline } from './timeline.jsx';
 import { usePanelLayout, Workbench } from './workbench.jsx';
 import { StudioStatusBar } from './status-bar.jsx';
+import { Presentations } from './presentations.jsx';
+import { EditorPanel, PublishPanel } from './publish-panel.jsx';
 import './styles.css';
 
 function scriptTitle(script, savedTitle) {
@@ -33,7 +35,7 @@ function scriptTitle(script, savedTitle) {
   }
 }
 
-function Header({ children, busy, record, edit, save, saving, canSave, exportCut, download, capture, dirty }) {
+function Header({ children, busy, record, edit, save, saving, canSave, publish, dirty }) {
   return (
     <header className="header">
       <div className="brand">
@@ -51,8 +53,7 @@ function Header({ children, busy, record, edit, save, saving, canSave, exportCut
         <button type="button" className="button" onClick={save} disabled={busy || !canSave} aria-label="Save"
           title={canSave ? 'Save all project changes now' : 'Project changes autosave'}>
           <Save size={15} /> {saving ? 'Saving…' : canSave === false ? 'Saved' : 'Save'}{dirty && <span className="unsaved" aria-hidden="true" title="Unsaved changes" />}</button>
-        {download && <a className="button outline" href={download} download><Download size={15} /> Download MP4</a>}
-        <button type="button" className={'button ' + (download ? '' : 'primary')} onClick={exportCut} disabled={(busy && !saving) || !capture}><Film size={15} /> Export MP4</button>
+        <button type="button" className="button primary" onClick={publish} disabled={!publish}><Film size={15} aria-hidden="true" /> Publish</button>
       </div>
     </header>
   );
@@ -62,7 +63,7 @@ function App() {
   const [confirm, confirmation] = useConfirmation();
   const state = useProject();
   const layout = usePanelLayout();
-  const [selected, setSelected] = useState('tutorial');
+  const [selectedId, setSelectedId] = useState(null);
   const [cutSettings, setCutSettings] = useState(() => new URLSearchParams(location.search).get('panel') === 'shaders' ? 'shaders' : false);
   const [videoOpen, setVideoOpen] = useState(false);
   const [videoId, setVideoId] = useState(null);
@@ -73,6 +74,7 @@ function App() {
   const projectTitle = project?.scriptDraft?.title ?? project?.storyboard.title;
   const titleInEditor = useMemo(() => scriptTitle(state.script, projectTitle), [state.script, projectTitle]);
   const capture = project?.capture;
+  const selected = project && (Object.hasOwn(project.cuts, selectedId) ? selectedId : Object.keys(project.cuts)[0]);
   const cut = drafts[selected]?.cut ?? project?.cuts[selected];
   const editedCapture = useMemo(() => captureForCut(capture, cut), [capture, cut]);
   const [effectId, setEffectId] = useState(null);
@@ -88,8 +90,8 @@ function App() {
     return cut;
   }, [cut, draftEffect, draftTitle]);
   const playback = usePlayback(editedCapture, filmCut);
-  const busy = Boolean(status.action);
-  const editingLocked = busy && status.action !== 'save';
+  const busy = state.presentationBusy || Boolean(status.action);
+  const editingLocked = state.presentationBusy || (busy && status.action !== 'save');
   const history = useTimelineHistory({ cut, updateCut: state.updateCut, capture, playback, busy: editingLocked || scriptOpen,
     selectVideoId: id => {
       setVideoId(id);
@@ -153,7 +155,11 @@ function App() {
   }
 
   function openInspector() {
-    if (!layout.panels.inspector.open) layout.change('inspector', { open: true });
+    if (!layout.panels.inspector.open || layout.panels.inspector.tab !== 'Inspector') layout.change('inspector', { open: true, tab: 'Inspector' });
+  }
+  function selectEditorTab(tab) {
+    layout.change('inspector', { open: true, tab });
+    if (tab === 'Publish') playback.setView('film');
   }
   function openCutSettings() {
     setAudioId(null);
@@ -217,7 +223,7 @@ function App() {
     setCaptionSelection(null);
     setVideoId(clip.id);
     setEffectId(null);
-    if (!layout.panels.inspector.open) layout.change('inspector', { open: true });
+    openInspector();
     playback.pause();
     playback.seek(clip.lane ? clip.startFrame / VIDEO_FPS : timeline[clip.index].start);
   }
@@ -264,7 +270,7 @@ function App() {
     setVideoId(null);
     setEffectId(item?.id);
     if (!item) return;
-    if (!layout.panels.inspector.open) layout.change('inspector', { open: true });
+    openInspector();
     const progress = (playback.time - beat.start) / (beat.end - beat.start);
     if (progress < item.from || progress >= item.to) playback.seek(beat.start + (item.from + item.to) / 2 * (beat.end - beat.start));
     if (item.rect && playback.view === 'stage') playback.setView('split');
@@ -297,6 +303,26 @@ function App() {
     }
   }
 
+  function selectPresentation(id) {
+    playback.pause();
+    setSelectedId(id);
+    setCutSettings(false);
+    setTitleId(null);
+    setCaptionSelection(null);
+    setEffectId(null);
+    setVideoId(null);
+    setAudioId(null);
+    previewTitle(null);
+    previewEffect(null);
+  }
+
+  async function managePresentation(action, id, title) {
+    playback.pause();
+    const next = await state.managePresentation(action, id, title);
+    if (next) selectPresentation(next);
+    return next;
+  }
+
   async function reloadProject() {
     if (unsaved && !await confirm({
       title: 'Reload the project?',
@@ -310,19 +336,11 @@ function App() {
   return (
     <div className="studio">
       {confirmation}
-      <Header busy={busy} capture={editedCapture} dirty={unsaved} canSave={unsaved} saving={status.action === 'save'}
+      <Header busy={busy} dirty={unsaved} canSave={unsaved} saving={status.action === 'save'}
         edit={() => { playback.pause(); setScriptOpen(true); }} record={recordDraft} save={() => state.save()}
-        exportCut={() => { playback.pause(); void state.exportCut(cut); }}
-        download={dirty ? undefined : project.exports[selected]}>
-        <div className="cut-switcher" role="group" aria-label="Select cut">
-          {['tutorial', 'showcase'].map(id => (
-            <button key={id} type="button" className="cut-button"
-              title={id === 'tutorial' ? 'Step-by-step walkthrough with captions and close-ups' : 'Product demo with angled shots and click highlights'}
-              aria-pressed={selected === id} onClick={() => { setSelected(id); setCutSettings(false); setTitleId(null); setCaptionSelection(null); setEffectId(null); setVideoId(null); setAudioId(null); }}>
-              {id === 'tutorial' ? 'Tutorial' : 'Showcase'}{drafts[id] && <span className="unsaved" aria-hidden="true" title="Unsaved changes" />}
-            </button>
-          ))}
-        </div>
+        publish={() => selectEditorTab('Publish')}>
+        <Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}
+          disabled={busy} busy={busy} error={status.error && ['save', 'presentations'].includes(status.operation) ? status.message : ''} />
       </Header>
       <Workbench layout={layout} busy={busy}
         timeline={<Timeline addAudio={() => { playback.pause(); setAudioOpen(true); }} selectedAudio={audio?.id} selectAudio={selectAudio}
@@ -333,7 +351,12 @@ function App() {
             return state.applyChat(script, edited, baseStoryboard, history.recordEditorialEdit, cutEditorial);
           }}
           beats={<BeatList timeline={timeline} currentBeat={currentBeat} select={selectBeat} storyboard={project.storyboard} />} />}
-        inspector={(cutSettings || (!shot && !title && !captionSelection && !selectedClip && !audio)) ? <CutInspector openBackgroundGallery={cutSettings === 'shaders'}
+        inspector={<EditorPanel selected={layout.panels.inspector.tab} select={selectEditorTab}
+          publish={<PublishPanel cut={cut} change={history.editCut} capture={editedCapture} disabled={editingLocked}
+            exporting={status.action === 'export'} canExport={!editingLocked}
+            download={dirty ? undefined : project.exports[selected]}
+            exportCut={() => { playback.pause(); void state.exportCut(cut); }} />}
+          inspector={(cutSettings || (!shot && !title && !captionSelection && !selectedClip && !audio)) ? <CutInspector openBackgroundGallery={cutSettings === 'shaders'}
           cut={cut} capture={capture} updateCut={history.editCut} changeBackgroundShader={changeBackgroundShader} updateSubtitleCut={updateSubtitleCut}
           changePictureStart={changePictureStart} disabled={editingLocked} /> : title ? <TitleInspector title={title} edit={history.editTitle} disabled={editingLocked} /> :
           captionSelection ? <SubtitleInspector cut={cut} shot={captionShot} updateCut={updateSubtitleCut}
@@ -341,10 +364,10 @@ function App() {
           audio ? <AudioInspector key={audio.id} item={audio} edit={editAudio} busy={editingLocked} /> :
           selectedClip ? <VideoInspector key={selectedClip.id} item={selectedClip} cut={cut} beatIndex={beatIndex} time={playback.time}
           edit={history.editVideo} busy={editingLocked} /> : <Inspector updateSubtitleCut={updateSubtitleCut}
-            updateSubtitleShot={(patch, group) => updateSubtitleShot(shot, patch, group)} effect={effect} effectTime={playback.time} selectEffect={item => selectEffect(currentBeat, item)} editEffect={editEffect} shot={shot} updateShot={updateShot} beat={currentBeat} cut={cut} capture={editedCapture} disabled={editingLocked} onFocus={playback.pauseAtDisplayedTime} />}>
-        <Preview openCutSettings={openCutSettings} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} updateCut={history.editCut} busy={editingLocked} />
+            updateSubtitleShot={(patch, group) => updateSubtitleShot(shot, patch, group)} effect={effect} effectTime={playback.time} selectEffect={item => selectEffect(currentBeat, item)} editEffect={editEffect} shot={shot} updateShot={updateShot} beat={currentBeat} cut={cut} capture={editedCapture} disabled={editingLocked} onFocus={playback.pauseAtDisplayedTime} />} />}>
+        <Preview openCutSettings={openCutSettings} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} busy={editingLocked} />
       </Workbench>
-      <StudioStatusBar title={titleInEditor} cut={selected} view={playback.view}
+      <StudioStatusBar title={titleInEditor} cut={cut.title} view={playback.view}
         beat={beatIndex + 1} beats={timeline.length} dirty={unsaved} status={status}
         progress={state.progress} reload={reloadProject} />
       {videoOpen && <VideoImport key={selected + '/' + capture?.id} cut={cut} beatIndex={beatIndex} time={playback.time}
@@ -353,7 +376,7 @@ function App() {
           setCaptionSelection(null);
           setEffectId(null);
           history.editVideo(before, after);
-          if (!layout.panels.inspector.open) layout.change('inspector', { open: true });
+          openInspector();
           if (playback.view === 'stage') playback.setView('split');
         }} />}
       {audioOpen && <AudioImport key={selected + '/' + capture?.id} time={playback.time}

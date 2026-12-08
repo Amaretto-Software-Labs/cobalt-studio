@@ -20,21 +20,21 @@ for (const name of names) {
     cwd: root, env: { ...process.env, STUDIO_APP_URL: '', STUDIO_STAGE_DIR: '', STUDIO_CAPTURE_MODE: 'video' },
   });
   const project = await projectFromTake(projectDir, take);
-  const cut = project.cuts.tutorial;
+  const cut = Object.values(project.cuts)[0];
   cut.outputHeight = 1080;
   if (name === 'first-recording') {
     // Shorten the wait while the inner editor records its sample on camera.
     cut.shots.find(shot => shot.beatId === 'wait').durationSeconds = 1.5;
   }
   const id = project.capture.id;
-  const relative = 'exports/' + id + '/tutorial-walkthrough.mp4';
+  const relative = 'exports/' + id + '/' + cut.id + '-walkthrough.' + (cut.format ?? 'mp4');
   const output = path.join(projectDir, relative);
   await exportCut({
     capture: project.capture, cut, videoPath: path.join(projectDir, 'takes', id, 'demo.mp4'),
     outputPath: output, videosDir: path.join(projectDir, 'videos'), audioDir: path.join(projectDir, 'audio'),
   });
-  project.exports.tutorial = '/media/' + relative;
+  project.exports[cut.id] = '/media/' + relative;
   await writeJson(path.join(projectDir, 'project.json'), project);
-  await copyFile(output, path.join(dir, name + '.mp4'));
+  await copyFile(output, path.join(dir, name + '.' + (cut.format ?? 'mp4')));
   console.log('Exported ' + name);
 }

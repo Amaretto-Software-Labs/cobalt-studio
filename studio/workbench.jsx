@@ -6,7 +6,7 @@ import { clamp, ResizeDivider, useElementSize } from './resize-divider.jsx';
 const labels = { beats: 'Clips', inspector: 'Inspector' };
 const initial = {
   beats: { tab: 'Chat', open: true, width: 250, height: 310 },
-  inspector: { open: true, width: 282, height: 360 },
+  inspector: { tab: 'Inspector', open: true, width: 282, height: 360 },
 };
 
 export function usePanelLayout() {

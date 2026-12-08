@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { presentationTitle } from './presentations.mjs';
 export function beatId(beat, index) {
   return beat.id ?? 'beat-' + (index + 1);
 }
@@ -17,7 +18,7 @@ function equal(left, right) {
   return canonicalJson(left) === canonicalJson(right);
 }
 
-const cutFields = ['audioClips', 'backgroundShader', 'titles', 'captionStyle', 'pictureStartFrame', 'subtitles'];
+const cutFields = ['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'audioClips', 'backgroundShader', 'titles', 'captionStyle', 'pictureStartFrame', 'subtitles'];
 
 function recordingScript({ cuts, conversation, clips, ...script }) {
   return { ...script, clips: clips.map(beat => {
@@ -46,7 +47,7 @@ export function withCutEditorial(storyboard, cuts, active = storyboard, capture 
     const next = { ...source };
     for (const key of cutFields) {
       if (!equal(source?.[key], current?.[key])) continue;
-      if (key === 'subtitles' && source?.[key] === undefined && cut.subtitles === (id === 'tutorial')) continue;
+      if (key === 'subtitles' && source?.[key] === undefined && cut.subtitles === true) continue;
       if (cut[key] !== undefined) next[key] = cut[key];
       else delete next[key];
     }
@@ -98,7 +99,8 @@ export function applyCutEditorial(base, storyboard, cuts, capture = null) {
     for (const key of cutFields) {
       if (equal(priorCut?.[key], nextCut?.[key])) continue;
       if (nextCut?.[key] !== undefined) next[key] = nextCut[key];
-      else if (key === 'subtitles') next.subtitles = id === 'tutorial';
+      else if (key === 'subtitles') next.subtitles = true;
+      else if (key === 'title') next.title = presentationTitle(id);
       else delete next[key];
     }
     next.shots = cut.shots.map(shot => {

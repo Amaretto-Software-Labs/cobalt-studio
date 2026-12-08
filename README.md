@@ -34,7 +34,7 @@ Keep your storyboard JSON in a tracked folder such as `storyboards/` and your tw
 
 ## Make your first video
 
-Click **Record demo**. Studio opens a temporary copy of the editor, adds a title, types “Opening night,” applies a gradient and plays the result. The recording appears on the timeline. Click **Film** to preview it, then **Export MP4** and **Download MP4**. Exports are silent H.264 video at 24 fps.
+Click **Record demo**. Studio opens a temporary copy of the editor, adds a title, types “Opening night,” applies a gradient and plays the result. The recording appears on the timeline. Click **Film** to preview it, then **Export MP4** and **Download MP4**. Exports are H.264 video at 24 fps. An export includes AAC audio when the presentation has audio clips.
 
 | Watch the finished walkthrough | Reproduce it |
 | --- | --- |
@@ -42,7 +42,7 @@ Click **Record demo**. Studio opens a temporary copy of the editor, adds a title
 | [Give a title an animated fill](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.2.0/style-title.mp4) | [Storyboard](examples/style-title.json) |
 | [Trim a title and export an MP4](https://github.com/Amaretto-Software-Labs/walkthrough-studio/releases/download/v0.2.0/timeline-title.mp4) | [Storyboard](examples/timeline-title.json) |
 
-Choose a sample under **Load / save scripts → Script library → Sample scripts**, then **Load to Timeline**. Tutorial and Showcase are two editable cuts of the same recording. Stage shows camera placement and Film shows the exported composition. Use the Clips, video, title and subtitle lanes to edit the cut.
+Choose a sample under **Load / save scripts → Script library → Sample scripts**, then **Load to Timeline**. Presentations share the same recording. Choose a presentation at the top of Studio, or use **Manage presentations** to create, rename, duplicate or delete one. Stage shows camera placement and Film shows the exported composition. Edit the recording on the Clips lane and add video, titles, subtitles or audio to the presentation.
 
 Rebuild all three films and their editable projects with `npm run walkthroughs -- artifacts/my-walkthroughs`. Use a fresh output directory for each run.
 
@@ -60,20 +60,20 @@ To capture a static digital twin, set `STUDIO_STAGE_DIR` to its built directory 
 
 ### Run in a headless task
 
-An agent can record a storyboard, save an editable project and export its Tutorial or Showcase MP4 in one command. Install Node.js 26, FFmpeg and ffprobe. For local capture or final rendering, install Chromium with Playwright, or point `CHROMIUM_PATH` at an installed browser.
+An agent can record a storyboard, save an editable project and export a named presentation in one command. Install Node.js 26, FFmpeg and ffprobe. For local capture or final rendering, install Chromium with Playwright, or point `CHROMIUM_PATH` at an installed browser.
 
 ```sh
 npm ci
 npx playwright install --with-deps chromium
-npm run --silent headless -- examples/style-title.json artifacts/title-film --cut showcase
+npm run --silent headless -- examples/style-title.json artifacts/title-film --cut main
 ```
 
-This example captures Studio itself. To capture a running app, set `STUDIO_APP_URL` to its loopback origin and supply a storyboard written for that app. For a built digital twin, set `STUDIO_STAGE_DIR` to its directory. Each run needs a fresh output directory. The command prints a JSON object with paths to the project, raw MP4, WebVTT captions and finished film. Reopen the result with `npm start -- --project artifacts/title-film`. Tutorial is the default cut.
+This example captures Studio itself. To capture a running app, set `STUDIO_APP_URL` to its loopback origin and supply a storyboard written for that app. For a built digital twin, set `STUDIO_STAGE_DIR` to its directory. Each run needs a fresh output directory. The command prints a JSON object with paths to the project, raw MP4, WebVTT captions and finished film. Reopen the result with `npm start -- --project artifacts/title-film`. Studio exports the first presentation unless you pass its ID with `--cut`. A storyboard without presentation settings starts with Main.
 
 **Capture with [Enclave](https://enclavehq.io/) in a [Cobalt](https://cobaltcode.ai/) task.** For an app running on the task computer, start its server, call `register_preview` with its port, and use `list_previews` to obtain the preview ID. Open the app in that preview. The Enclave browser reaches the app through Cobalt’s authenticated preview URL. Its `localhost` belongs to the browser host. An external app can also be the target if the selected browser can open it. Studio’s `--preview-id` connector runs inside a Cobalt task in either case. The same storyboard runs through Playwright on the selected page with its existing sign-in, theme and viewport. Enclave records the pixels and supplies clip timings. Final export runs on the task computer with Studio’s Film renderer.
 
 ```sh
-npm run --silent headless -- walkthrough.json artifacts/preview-film --preview-id "$PREVIEW_ID" --cut showcase
+npm run --silent headless -- walkthrough.json artifacts/preview-film --preview-id "$PREVIEW_ID"
 ```
 
 The task image must provide `/opt/cobaltcode/browser/index.mjs` and access to the selected preview. To collect just the editable project and source recording, add `--capture-only`. Capture-only runs with [Enclave](https://enclavehq.io/) require FFmpeg and ffprobe. Local Chromium is required for final export. [Headless guide](https://studio.cobaltcode.ai/docs/headless/)

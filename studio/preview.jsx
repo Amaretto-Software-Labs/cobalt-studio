@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 import React, { useRef, useState } from 'react';
-import { SelectMenu } from './select-menu.jsx';
 import { Clapperboard, Settings2, Maximize, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import { timecode } from './project.js';
-import { HEIGHT, OUTPUT_HEIGHTS, outputSize } from './composition.mjs';
+import { outputSize } from './composition.mjs';
 import { clamp, ResizeDivider, useElementSize } from './resize-divider.jsx';
 import { EffectOverlay } from './effect-overlay.jsx';
 import { TitleOverlay } from './title-overlay.jsx';
@@ -11,7 +10,7 @@ import { visibleTitles } from './text-layers.mjs';
 import { Stage } from './stage.jsx';
 import { defaultView } from './stage-navigation.mjs';
 
-export function Preview({ openCutSettings, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, updateCut, busy, title, editTitle, previewTitle }) {
+export function Preview({ openCutSettings, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, busy, title, editTitle, previewTitle }) {
   const screen = useRef(null);
   const filmSize = outputSize(cut);
   const [panes, { width }] = useElementSize();
@@ -46,11 +45,7 @@ export function Preview({ openCutSettings, effect, editEffect, previewEffect, pl
               onClick={() => setView(label.toLowerCase())}>{label}</button>
           ))}
         </div>
-        <div className="viewer-settings">
-          <SelectMenu className="mono viewer-format" label="Export resolution" disabled={busy || !capture}
-            value={cut.outputHeight ?? HEIGHT} options={OUTPUT_HEIGHTS.map(height => ({ value: height, label: height * 16 / 9 + ' × ' + height }))}
-            onChange={outputHeight => updateCut({ ...cut, outputHeight })} />
-        </div>
+        <span aria-hidden="true" />
       </div>
       <div className={'preview-deck' + (view === 'split' ? ' split-view' : '')}>
         {capture?.videoUrl && (

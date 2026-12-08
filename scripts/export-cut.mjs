@@ -49,7 +49,7 @@ export async function openFramePage(browser, size, background) {
   const site = 'http://127.0.0.1/author/';
   await page.route(site, route => route.fulfill({ contentType: 'text/html',
     body: '<!doctype html><meta charset="utf-8"><canvas></canvas>' }));
-  for (const name of ['composition.mjs', 'audio-clips.mjs', 'effects.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
+  for (const name of ['composition.mjs', 'audio-clips.mjs', 'presentations.mjs', 'effects.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
     'radiant.mjs', 'radiant-library.mjs', TEXT_FONT_FILE]) {
     const body = await readFile(new URL('../studio/' + name, import.meta.url));
     await page.route(site + name, route => route.fulfill({
@@ -175,7 +175,7 @@ async function* withVideoLayers(picture, tailFrames, capture, cut, videosDir) {
 }
 
 // Audio imports use 48 kHz PCM, so each film frame is exactly 2,000 samples.
-function audioMixArgs(clips, audioDir, totalFrames) {
+function audioMixArgs(clips, audioDir, totalFrames, webm) {
   if (!clips.length) return ['-an'];
   const samples = frames => frames * (48000 / FPS);
   const inputs = [];
@@ -196,7 +196,7 @@ function audioMixArgs(clips, audioDir, totalFrames) {
     labels.push(label);
   }
   chains.push(`${labels.join('')}amix=inputs=${clips.length}:normalize=0,apad,atrim=end_sample=${samples(totalFrames)}[mix]`);
-  return [...inputs, '-filter_complex', chains.join(';'), '-map', '[mix]', '-c:a', 'aac', '-b:a', '192k'];
+  return [...inputs, '-filter_complex', chains.join(';'), '-map', '[mix]', '-c:a', webm ? 'libopus' : 'aac', '-b:a', '192k'];
 }
 
 export async function exportCut({ videoPath, capture, cut, outputPath, onProgress, background, videosDir, audioDir }) {
@@ -212,7 +212,9 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
   if (!capture || !filmDuration(capture, cut)) throw new Error('Add a title, video or recorded take before exporting.');
   const output = path.resolve(outputPath);
   await mkdir(path.dirname(output), { recursive: true });
-  const partial = `${output}.${randomUUID()}.partial.mp4`;
+  const format = cut.format ?? 'mp4';
+  const webm = format === 'webm';
+  const partial = `${output}.${randomUUID()}.partial.${format}`;
   let browser;
   let decoder;
   let encoder;
@@ -236,9 +238,11 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
     ], ['ignore', 'pipe', 'pipe']);
     encoder = startFfmpeg([
       '-f', 'image2pipe', '-framerate', String(FPS), '-vcodec', 'mjpeg', '-i', 'pipe:0',
-      ...audioMixArgs(cut.audioClips ?? [], audioDir, totalFrames),
-      '-map', '0:v:0', '-c:v', 'libx264', '-preset', 'fast', '-crf', '17', '-pix_fmt', 'yuv420p',
-      '-threads', '2', '-movflags', '+faststart', partial,
+      ...audioMixArgs(cut.audioClips ?? [], audioDir, totalFrames, webm),
+      '-map', '0:v:0', '-pix_fmt', 'yuv420p', '-threads', '2',
+      ...(webm ? ['-c:v', 'libvpx-vp9', '-row-mt', '1', '-cpu-used', '4', '-b:v', '0', '-crf', '28']
+        : ['-c:v', 'libx264', '-preset', 'fast', '-crf', '17', '-movflags', '+faststart']),
+      partial,
     ], ['pipe', 'ignore', 'pipe']);
     const { stdin } = encoder.process;
     stdin.on('error', () => {});

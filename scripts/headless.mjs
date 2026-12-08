@@ -4,14 +4,15 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { presentationSpecs, validPresentationId } from '../studio/presentations.mjs';
 import { exportCut } from './export-cut.mjs';
 import { validate } from './storyboard.mjs';
 import { projectFromTake, readJson, writeJson } from '../studio/project-store.mjs';
 
-const usage = `Usage: npm run headless -- STORYBOARD OUTPUT_DIR [--preview-id ID] [--cut tutorial|showcase] [--capture-only]
+const usage = `Usage: npm run headless -- STORYBOARD OUTPUT_DIR [--preview-id ID] [--cut PRESENTATION_ID] [--capture-only]
 
 Capture locally by default. Supply --preview-id to use the current Enclave browser in a Cobalt task.
-Studio writes an editable project and a finished MP4. --capture-only skips the final render.
+Studio writes an editable project and a finished film. --capture-only skips the final render.
 Use a fresh output directory. Successful runs print artifact paths as JSON.`;
 
 function recordLocal(script, take) {
@@ -29,13 +30,15 @@ export async function headless(args, { connectPreview } = {}) {
   } });
   if (values.help) return usage;
   if (positionals.length !== 2) throw new Error(usage);
-  const cutId = values.cut ?? 'tutorial';
-  if (!['tutorial', 'showcase'].includes(cutId)) throw new Error('Choose --cut tutorial or --cut showcase.');
+  if (values.cut !== undefined && !validPresentationId(values.cut)) throw new Error('Invalid --cut presentation ID.');
   const previewId = values['preview-id'];
   if (previewId !== undefined && !previewId.trim()) throw new Error('--preview-id requires a preview ID.');
   const [script, dir] = positionals.map(value => path.resolve(value));
   const plan = await readJson(script);
   validate(plan);
+  const presentations = presentationSpecs(plan);
+  const cutId = values.cut ?? Object.keys(presentations)[0];
+  if (!Object.hasOwn(presentations, cutId)) throw new Error('Unknown presentation. Choose --cut ' + Object.keys(presentations).join(' or ') + '.');
   await mkdir(path.dirname(dir), { recursive: true });
   await mkdir(dir);
   const take = path.join(dir, 'takes', 'source');
@@ -52,7 +55,7 @@ export async function headless(args, { connectPreview } = {}) {
   const artifacts = { project: projectFile, recording, captions: path.join(take, 'captions.vtt') };
   if (values['capture-only']) return artifacts;
 
-  const relative = 'exports/source/' + cutId + '-headless.mp4';
+  const relative = 'exports/source/' + cutId + '-headless.' + (project.cuts[cutId].format ?? 'mp4');
   const output = path.join(dir, relative);
   await exportCut({ videoPath: recording, capture: project.capture, cut: project.cuts[cutId],
     outputPath: output, videosDir: path.join(dir, 'videos'), audioDir: path.join(dir, 'audio') });

@@ -11,8 +11,9 @@ import lockfile from 'proper-lockfile';
 import { proposeScript } from './script-agent.mjs';
 import { validate } from './storyboard.mjs';
 import { applyCutEditorial, sameRecording, withCutEditorial } from '../studio/script-editorial.mjs';
-import { validateCut } from '../studio/composition.mjs';
+import { createCuts, validateCut } from '../studio/composition.mjs';
 import { allVideos } from '../studio/video-clips.mjs';
+import { validPresentationTitle } from '../studio/presentations.mjs';
 import { uploadAudio, verifyAudio } from '../studio/audio-store.mjs';
 import { uploadVideo, verifyVideos } from '../studio/video-store.mjs';
 import { uploadBackground, readBackground } from '../studio/background-store.mjs';
@@ -97,11 +98,56 @@ async function archiveCutProject(previous) {
   await writeJson(path.join(folder, 'project.json'), previous);
 }
 
+async function editPresentations({ action, id, title, baseCuts }, res) {
+  if (!isDeepStrictEqual(baseCuts, project.cuts)) {
+    return json(res, 409, { code: 'stale_project', error: 'Presentations changed in another editor. Reload the project.' });
+  }
+  if (!['create', 'rename', 'duplicate', 'delete'].includes(action)) throw new Error('Unknown presentation operation.');
+  if (action !== 'delete' && !validPresentationTitle(title)) throw new Error('Enter a presentation name of up to 120 characters.');
+  if (action !== 'create' && !Object.hasOwn(project.cuts, id)) throw new Error('Select an existing presentation.');
+  const cuts = { ...project.cuts };
+  const exports = { ...project.exports };
+  let selected = id;
+  if (action === 'delete') {
+    if (Object.keys(cuts).length === 1) throw new Error('Keep at least one presentation.');
+    delete cuts[id];
+    delete exports[id];
+    selected = Object.keys(cuts)[0];
+  } else if (action === 'rename') {
+    cuts[id] = { ...cuts[id], title: title.trim() };
+  } else {
+    selected = 'p-' + randomUUID();
+    cuts[selected] = action === 'duplicate'
+      ? { ...structuredClone(cuts[id]), id: selected, title: title.trim() }
+      : createCuts(project.capture, { ...project.storyboard, cuts: { [selected]: { title: title.trim() } } })[selected];
+  }
+  function updateScript(script) {
+    const next = withCutEditorial(script, project.cuts, project.storyboard, project.capture);
+    const specs = { ...next.cuts };
+    if (action === 'delete') delete specs[id];
+    else if (action === 'rename') specs[id] = { ...specs[id], title: cuts[id].title };
+    else specs[selected] = { ...(action === 'duplicate' ? specs[id] : {}), title: cuts[selected].title };
+    return { ...next, cuts: specs };
+  }
+  const next = { ...project, cuts, storyboard: updateScript(project.storyboard), exports, chatRevision: randomUUID() };
+  if (project.scriptDraft) next.scriptDraft = updateScript(project.scriptDraft);
+  if (project.editorText) {
+    try {
+      const draft = JSON.parse(project.editorText);
+      validate(draft);
+      next.editorText = JSON.stringify(updateScript(draft), null, 2);
+    } catch { /* Preserve incomplete JSON while the user is editing. */ }
+  }
+  await persistProject(next);
+  return json(res, 200, { project: next, selected });
+}
+
 async function saveChanges(body, res) {
   const updated = { ...project, cuts: { ...project.cuts }, exports: { ...project.exports } };
-  if (!Array.isArray(body.edits) || body.edits.length > 2) throw new Error('Provide the cut edits to save.');
+  if (!Array.isArray(body.edits) || body.edits.length > Object.keys(project.cuts).length) throw new Error('Provide the cut edits to save.');
   for (const { cut, baseCut } of body.edits) {
     validateCut(cut, project.capture);
+    if (!Object.hasOwn(project.cuts, cut.id)) throw new Error('Unknown presentation.');
     if (!isDeepStrictEqual(baseCut, project.cuts[cut.id]) && !isDeepStrictEqual(cut, project.cuts[cut.id])) {
       return json(res, 409, { code: 'stale_project', error: 'This cut changed in another editor. Reload the project to continue.' });
     }
@@ -227,12 +273,12 @@ async function reuseTake(body, res) {
 }
 
 async function serveMedia(req, res, url) {
-  const match = /^\/media\/(audio\/[a-f0-9]{64}\.wav|videos\/[a-f0-9]{64}\.mp4|takes\/[\w-]+\/(?:demo|preview)\.mp4|exports\/[\w-]+\/(tutorial|showcase)-[\w-]+\.mp4)$/.exec(url.pathname);
+  const match = /^\/media\/(audio\/[a-f0-9]{64}\.wav|videos\/[a-f0-9]{64}\.mp4|takes\/[\w-]+\/(?:demo|preview)\.mp4|exports\/[\w-]+\/([a-z0-9-]+)-[\w-]+\.(mp4|webm))$/.exec(url.pathname);
   if (!match) return json(res, 404, { error: 'Media not found.' });
   const media = path.join(dir, match[1]);
   const { size } = await stat(media);
   let start = 0, end = size - 1;
-  const headers = { 'Content-Type': media.endsWith('.wav') ? 'audio/wav' : 'video/mp4', 'Accept-Ranges': 'bytes' };
+  const headers = { 'Content-Type': media.endsWith('.wav') ? 'audio/wav' : media.endsWith('.webm') ? 'video/webm' : 'video/mp4', 'Accept-Ranges': 'bytes' };
   const range = req.headers.range;
   if (range) {
     const parts = /^bytes=(\d*)-(\d*)$/.exec(range);
@@ -245,7 +291,7 @@ async function serveMedia(req, res, url) {
     }
     headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
   }
-  if (match[2]) headers['Content-Disposition'] = `attachment; filename="${match[2]}.mp4"`;
+  if (match[2]) headers['Content-Disposition'] = `attachment; filename="${match[2]}.${match[3]}"`;
   res.writeHead(range ? 206 : 200, { ...headers, 'Content-Length': end - start + 1 });
   if (req.method === 'HEAD') return res.end();
   const stream = createReadStream(media, { start, end });
@@ -257,7 +303,7 @@ async function serveMedia(req, res, url) {
 async function finishExport(job, updated, cut, videoPath) {
   try {
     const { exportCut } = await import('./export-cut.mjs');
-    const relative = `exports/${updated.capture?.id ?? 'sequence'}/${cut.id}-${job.id}.mp4`;
+    const relative = `exports/${updated.capture?.id ?? 'sequence'}/${cut.id}-${job.id}.${cut.format ?? 'mp4'}`;
     const background = cut.backgroundImage ? await readBackground(dir, cut.backgroundImage) : null;
     await exportCut({ videoPath, background, videosDir: path.join(dir, 'videos'), audioDir: path.join(dir, 'audio'), capture: updated.capture, cut, outputPath: path.join(dir, relative),
       onProgress: progress => { job.progress = progress; } });
@@ -303,7 +349,7 @@ async function middleware(req, res, next) {
     })));
     return json(res, 200, { saved: await savedScripts(dir), samples });
   }
-  if (req.method !== 'POST' || !['/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
+  if (req.method !== 'POST' || !['/api/presentations', '/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
     return json(res, 404, { error: 'Unknown authoring operation.' });
   }
   if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { error: 'Origin mismatch.' });
@@ -338,11 +384,12 @@ async function middleware(req, res, next) {
   if (operation) return json(res, 409, { error: 'Another authoring operation is in progress.' });
   operation = { action: url.pathname.slice(5), progress: 0 };
   try {
-    const body = await requestJson(req, ['/api/save', '/api/chat'].includes(url.pathname) ? 6 * 1024 * 1024 : undefined);
+    const body = await requestJson(req, ['/api/save', '/api/chat', '/api/presentations'].includes(url.pathname) ? 6 * 1024 * 1024 : undefined);
     if (url.pathname === '/api/scripts') return json(res, 200, { saved: await saveScript(dir, body.storyboard) });
     if (body.captureId !== (project.capture?.id ?? null)) {
       return json(res, 409, { code: 'stale_project', error: 'The current take changed. Reload the project to continue.' });
     }
+    if (url.pathname === '/api/presentations') return await editPresentations(body, res);
     if (url.pathname === '/api/save') return await saveChanges(body, res);
     if (url.pathname === '/api/chat') {
       chatUpdate = applyChat(body, res);

@@ -60,6 +60,8 @@ test('a zero-hold action is visible in the last encoded frame', async t => {
   assert.match(captions.replaceAll('\r\n', '\n'), /Start red\n[^\n]*\nEnd green/);
 });
 
+const samplePresentations = { tutorial: { title: 'Tutorial' }, showcase: { title: 'Showcase', cameraStyle: 'angled', subtitles: false } };
+
 async function prepareFixture(directory, fixture) {
   await mkdir(directory);
   const { duration, timeline, trimTop = 0 } = fixture;
@@ -67,6 +69,7 @@ async function prepareFixture(directory, fixture) {
   const storyboard = {
     version: 1,
     title: manifest.title,
+    cuts: samplePresentations,
     viewport: { width, height },
     start: '/',
     ready: { role: 'button', name: 'Add title' },
@@ -83,10 +86,16 @@ async function prepareFixture(directory, fixture) {
     '-c:v', 'libx264', '-c:a', 'aac', '-pix_fmt', 'yuv420p', path.join(directory, 'demo.mp4')]);
 }
 
-async function startAuthor(projectDir, fixtureDir, registerCleanup) {
+async function startAuthor(projectDir, fixtureDir, registerCleanup, singlePresentation = false) {
   const args = ['scripts/author.mjs', '--project', projectDir, '--port', '0'];
   if (fixtureDir) args.push('--import-take', fixtureDir);
   const env = { ...process.env };
+  if (!fixtureDir && !singlePresentation) {
+    const template = JSON.parse(await readFile(path.join(root, 'examples/style-title.json')));
+    template.cuts = samplePresentations;
+    env.STUDIO_DEFAULT_SCRIPT = path.join(path.dirname(projectDir), 'test-presentations.json');
+    await writeFile(env.STUDIO_DEFAULT_SCRIPT, JSON.stringify(template));
+  }
   if (!env.STUDIO_STAGE_DIR && existsSync(path.join(packagedStage, 'index.html'))) {
     env.STUDIO_STAGE_DIR = packagedStage;
   }
@@ -127,7 +136,7 @@ async function chooseShader(page, label, name) {
   await gallery.getByRole('button', { name, exact: true }).click();
 }
 
-async function openStudio(t, fixture, { softwareRenderer = true } = {}) {
+async function openStudio(t, fixture, { softwareRenderer = true, singlePresentation = false } = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), 'studio-author-tests-'));
   const cleanups = [() => rm(directory, { recursive: true, force: true })];
   t.after(async () => {
@@ -135,7 +144,7 @@ async function openStudio(t, fixture, { softwareRenderer = true } = {}) {
   });
   const fixtureDir = fixture ? path.join(directory, 'fixture') : undefined;
   if (fixtureDir) await prepareFixture(fixtureDir, fixture);
-  const origin = await startAuthor(path.join(directory, 'project'), fixtureDir, cleanup => cleanups.push(cleanup));
+  const origin = await startAuthor(path.join(directory, 'project'), fixtureDir, cleanup => cleanups.push(cleanup), singlePresentation);
 
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
@@ -147,6 +156,11 @@ async function openStudio(t, fixture, { softwareRenderer = true } = {}) {
   page.setDefaultTimeout(5000);
   page.setDefaultNavigationTimeout(30000);
   return { origin, directory, page, browser };
+}
+
+async function selectPresentation(page, name) {
+  await page.getByRole('combobox', { name: 'Presentation', exact: true }).click();
+  await page.getByRole('option', { name, exact: true }).click();
 }
 
 test('expanded theme picker remembers separate palettes and follows the system', async t => {
@@ -284,7 +298,7 @@ test('edit and reload per-beat cuts, then export two silent videos from the same
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(origin);
 
-  await page.getByRole('button', { name: 'Tutorial', exact: true }).click();
+  await selectPresentation(page, 'Tutorial');
   await page.getByRole('tab', { name: 'Clips', exact: true }).click();
   await page.getByRole('region', {name:'Script clips', exact:true}).getByRole('button', { name: /Review the result/ }).click();
   const caption = page.getByLabel('Subtitle text');
@@ -348,7 +362,7 @@ test('edit and reload per-beat cuts, then export two silent videos from the same
   const tutorialProject = await getProject();
   const tutorial = await downloadAndInspect(origin, tutorialProject.exports.tutorial, directory, 'tutorial');
 
-  await page.getByRole('button', { name: 'Showcase', exact: true }).click();
+  await selectPresentation(page, 'Showcase');
   await page.getByRole('region', {name:'Script clips', exact:true}).getByRole('button', { name: /Open the picker/ }).click();
   const tilt = page.getByRole('slider', { name: 'Tilt Y', exact: true });
   await tilt.press('ArrowRight');
@@ -843,7 +857,7 @@ test('script library and JSON restore manual text layers on the existing take', 
   const button = name => page.getByRole('button', { name, exact: true });
   const script = page.getByLabel('Storyboard JSON', { exact: true });
   const id = initial.cuts.showcase.shots[0].beatId;
-  await button('Showcase').click();
+  await selectPresentation(page, 'Showcase');
   await button('Add title').click();
   await page.getByLabel('Title text', { exact: true }).fill('Summer launch');
   await chooseShader(page, 'Title style', 'Gradient sweep');
@@ -1070,9 +1084,9 @@ test('dragging beat durations and order updates preview, saved cut and exported 
   await expect.poll(() => page.locator('video').evaluate(video => video.currentTime)).toBeCloseTo(1 + 4 / 24);
   await scrub.fill('2.35');
   await expect.poll(() => page.locator('video').evaluate(video => video.currentTime)).toBeCloseTo(23 / 24);
-  await page.getByRole('button', { name: 'Showcase', exact: true }).click();
+  await selectPresentation(page, 'Showcase');
   await expect(clip(1)).toContainText('Open the picker');
-  await page.getByRole('button', { name: 'Tutorial', exact: true }).click();
+  await selectPresentation(page, 'Tutorial');
   await submitAndWait(page, 'export', 'Export MP4');
   await expect(page.getByRole('link', { name: 'Download MP4' })).toBeVisible({ timeout: 30000 });
   const project = await fetch(origin + '/api/project').then(r => r.json());
@@ -1114,10 +1128,10 @@ test('undo and redo follow each cut and include timeline and text edits', { time
     .cuts.tutorial.shots[1].durationSeconds).toBe(2);
   await expect(save).toHaveText('Saved');
 
-  await page.getByRole('button', { name: 'Showcase', exact: true }).click();
+  await selectPresentation(page, 'Showcase');
   await expect(undo).toBeDisabled();
   await edge(1).press('ArrowLeft');
-  await page.getByRole('button', { name: 'Tutorial', exact: true }).click();
+  await selectPresentation(page, 'Tutorial');
   await undo.click();
   await expect(clip(1)).toContainText('Open the picker');
   await expect(redo).toBeEnabled();
@@ -1142,7 +1156,7 @@ test('undo and redo follow each cut and include timeline and text edits', { time
   await caption.fill('Keep this caption');
   await expect(redo).toBeDisabled();
 
-  await page.getByRole('button', { name: 'Showcase', exact: true }).click();
+  await selectPresentation(page, 'Showcase');
   await undo.click();
   await expect(edge(1)).toHaveAttribute('aria-valuenow', '1');
   await expect.poll(async () => (await (await page.request.get(origin + '/api/project')).json()).cuts.tutorial.shots[0].caption).toBe('Keep this caption');
@@ -1815,6 +1829,9 @@ test('color picker edits hex, swatches, and sliders with one undo step per gestu
   await trigger.press('Enter');
   const picker = page.getByRole('dialog', { name: 'Fill color' });
   await expect(picker).toBeVisible();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await trigger.press('Tab');
+  await expect(picker.getByRole('slider', { name: 'Color' })).toBeFocused();
   const hex = picker.getByRole('textbox', { name: 'Hex' });
   await hex.fill('#xyz');
   await expect(hex).toHaveAttribute('aria-invalid', 'true');
@@ -1852,7 +1869,7 @@ test('overlapping audio clips stack on separate timeline lanes', async t => {
     const response = await route.fetch();
     const project = await response.json();
     const asset = 'a'.repeat(64) + '.wav';
-    project.cuts.tutorial.audioClips = [
+    Object.values(project.cuts)[0].audioClips = [
       { id: 'later', name: 'Later.wav', startFrame: 24 },
       { id: 'first', name: 'First.wav', startFrame: 0 },
       { id: 'overlapping', name: 'Overlapping.wav', startFrame: 12 },
@@ -1912,4 +1929,49 @@ test('import, trim, fade and mix audio into an exported MP4', { timeout: 90000 }
   assert.ok(level(.1) < .001, 'Silent before the clip');
   assert.ok(level(.27) < sustained * .3, 'Fade-in starts quietly');
   assert.ok(level(1.7) < sustained * .3, 'Fade-out ends quietly');
+});
+
+test('named presentations preserve pending edits and can be created, duplicated, renamed and deleted', { timeout: 60000 }, async t => {
+  const { origin, page } = await openStudio(t, undefined, { singlePresentation: true });
+  page.setDefaultTimeout(15000);
+  await page.goto(origin);
+  const picker = page.getByRole('combobox', { name: 'Presentation', exact: true });
+  const manage = page.getByRole('button', { name: 'Manage presentations', exact: true });
+  const dialog = page.locator('.presentation-dialog');
+  const action = name => dialog.getByRole('button', { name, exact: true });
+  async function namePresentation(operation, name) {
+    await manage.click();
+    await action(operation).click();
+    await dialog.getByRole('textbox', { name: 'Presentation name' }).fill(name);
+    await action(operation).click();
+    await expect(dialog).toBeHidden();
+    await expect(picker).toHaveText(name);
+  }
+  await expect(picker).toHaveText('Main');
+  await manage.click();
+  await expect(action('Delete presentation')).toBeDisabled();
+  await action('Close').click();
+  await expect(page.locator('.title-track')).toHaveCount(0);
+  await expect(page.locator('.effect-track')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add title', exact: true }).click();
+  await expect(page.locator('.title-track')).toHaveCount(1);
+  await page.getByLabel('Title text', { exact: true }).fill('Pending edit');
+  await namePresentation('Duplicate presentation', 'Client copy');
+  await expect(page.getByRole('button', { name: 'Select title: Pending edit' })).toBeVisible();
+  await namePresentation('Rename presentation', 'Client review');
+  await namePresentation('New presentation', 'Alternative');
+  await expect(page.locator('.title-track')).toHaveCount(0);
+  await selectPresentation(page, 'Client review');
+  await expect(page.getByRole('button', { name: 'Select title: Pending edit' })).toBeVisible();
+  await manage.click();
+  await action('Delete presentation').click();
+  const confirmation = page.getByRole('alertdialog', { name: 'Delete presentation?' });
+  await confirmation.getByRole('button', { name: 'Cancel' }).click();
+  await expect(picker).toHaveText('Client review');
+  await action('Delete presentation').click();
+  await confirmation.getByRole('button', { name: 'Delete presentation' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(picker).toHaveText('Main');
+  const project = await (await page.request.get(origin + '/api/project')).json();
+  assert.deepEqual(Object.values(project.cuts).map(cut => cut.title), ['Main', 'Alternative']);
 });

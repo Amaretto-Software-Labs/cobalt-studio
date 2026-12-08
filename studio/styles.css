@@ -109,29 +109,6 @@ h2, h3, p { margin: 0; }
 .unsaved { background: light-dark(#945d05, #eabb73); }
 .indicator.empty { background: var(--muted); }
 
-.cut-switcher {
-  display: flex;
-  gap: 3px;
-  padding: 3px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.cut-button {
-  min-height: 29px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 14px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 650;
-}
-.cut-button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent-border); background: var(--accent-low); }
-.cut-button:hover { color: var(--accent); }
 .operation-error, .dialog-error { color: var(--error); }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

@@ -3,7 +3,7 @@ import React, { useRef, useState } from 'react';
 import { Type } from 'lucide-react';
 import { VIDEO_FPS } from './video-clips.mjs';
 
-export const titleLanes = titles => [...new Set([0, ...titles.map(title => title.lane)])].sort((a, b) => b - a);
+export const titleLanes = titles => [...new Set(titles.map(title => title.lane))].sort((a, b) => b - a);
 const endFrame = title => title.startFrame + title.durationFrames;
 
 export function placeTitle(titles, title) {

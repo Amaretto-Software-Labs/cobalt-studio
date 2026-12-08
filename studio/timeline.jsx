@@ -64,6 +64,7 @@ export function Timeline({ timeline, currentBeat, select, playback, cut, history
   const anchor = useRef(null);
   const ticks = rulerTicks(duration, zoom);
   const titles = cut.titles ?? [];
+  const hasEffects = cut.shots.some(shot => shot.effects?.length);
   const audio = audioLanes(cut.audioClips ?? []);
   const position = duration ? Math.min(100, time / scale * 100) : 0;
 
@@ -118,7 +119,7 @@ export function Timeline({ timeline, currentBeat, select, playback, cut, history
         </div>
         <span className="mono timeline-meta">{cut.title}{duration > 0 && ' · ' + timecode(duration)}</span>
       </div>
-      <div className="timeline-grid" ref={grid} style={{'--timeline-zoom': zoom, gridTemplateRows: ['26px', ...(cut.videoLanes ?? []).map(() => '24px'), 'minmax(22px, 2fr) auto', ...titleLanes(titles).map(() => '24px'), 'minmax(24px, 1fr)', ...audio.map(() => '24px')].join(' ')}}>
+      <div className="timeline-grid" ref={grid} style={{'--timeline-zoom': zoom, gridTemplateRows: ['26px', ...(cut.videoLanes ?? []).map(() => '24px'), 'minmax(22px, 2fr)', ...(hasEffects ? ['auto'] : []), ...titleLanes(titles).map(() => '24px'), 'minmax(24px, 1fr)', ...audio.map(() => '24px')].join(' ')}}>
         <span className="timeline-ruler-label" aria-hidden="true" />
         <div className="timeline-ruler" ref={ruler}>
           <div className="ticks mono" aria-hidden="true">
@@ -131,9 +132,11 @@ export function Timeline({ timeline, currentBeat, select, playback, cut, history
         <span className="timeline-label"><Clapperboard size={13} aria-hidden="true" />Clips</span>
         <BeatTrack timeline={timeline} currentBeat={currentBeat} select={select} playback={playback} cut={cut}
           commit={history.commit} capture={capture} busy={busy} scale={scale} />
-        <span className="timeline-label"><Sparkles size={13} aria-hidden="true" />Effects</span>
-        <EffectTrack timeline={timeline} cut={cut} scale={scale} position={position} selectedId={effectId}
-          select={selectEffect} commit={history.editEffect} busy={busy} />
+        {hasEffects && <>
+          <span className="timeline-label"><Sparkles size={13} aria-hidden="true" />Effects</span>
+          <EffectTrack timeline={timeline} cut={cut} scale={scale} position={position} selectedId={effectId}
+            select={selectEffect} commit={history.editEffect} busy={busy} />
+        </>}
         <TitleTracks titles={titles} scale={scale} position={position} selected={selectedTitle}
           select={selectTitle} edit={history.editTitle} busy={busy} />
         <button type="button" className="timeline-label subtitle-label" onClick={() => selectCaption(null)}

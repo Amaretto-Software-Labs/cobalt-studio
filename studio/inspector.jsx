@@ -19,7 +19,7 @@ function Range({ label, value, min, max, step = 1, display, change }) {
 
 export function Inspector({ effect, effectTime, selectEffect, editEffect, shot, updateShot, beat, capture, cut, disabled, onFocus, updateSubtitleCut, updateSubtitleShot }) {
   const opening = capture?.timeline[0]?.id === beat?.id;
-  const hasTransition = !opening || (cut.id === 'showcase' && Boolean(shot?.tiltX || shot?.tiltY));
+  const hasTransition = !opening || (cut.cameraStyle === 'angled' && Boolean(shot?.tiltX || shot?.tiltY));
   return (
     <aside className="inspector" aria-label={effect ? "Effect inspector" : "Shot inspector"}>
       <div className="panel-title">

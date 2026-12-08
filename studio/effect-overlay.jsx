@@ -26,7 +26,7 @@ function reposition(rect, mode, start, point, capture) {
 
 export function EffectOverlay({ effect, capture, cut, time, change, preview, pause }) {
   const svg = useRef(null), drag = useRef(null);
-  const projection = filmProjection(capture, shotAt(capture, cut, time), cut.id === 'showcase');
+  const projection = filmProjection(capture, shotAt(capture, cut, time), cut.cameraStyle === 'angled');
   const points = rectPoints(effect.rect, projection.sourceToFilm);
   useEffect(() => () => preview(null), [preview]);
   function sourcePoint(event) {

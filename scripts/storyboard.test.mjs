@@ -13,7 +13,7 @@ const storyboard = {
   version: 1, title: 'Test', start: '/', viewport: { width: 1280, height: 720 },
   ready: { role: 'heading', name: 'Ready' },
   clips: [{ action: 'expect', role: 'heading', name: 'Ready', captionStyle: glow }],
-  cuts: { showcase: { titles: [title], captionStyle: gradient, subtitles: true, pictureStartFrame: 24,
+  cuts: { tutorial: { title: 'Tutorial' }, showcase: { title: 'Showcase', cameraStyle: 'angled', titles: [title], captionStyle: gradient, subtitles: true, pictureStartFrame: 24,
     beatCaptions: { 'beat-1': 'Showcase caption' }, beatCaptionStyles: { 'beat-1': null } } },
 };
 const capture = { width: 1280, height: 720, duration: 2,

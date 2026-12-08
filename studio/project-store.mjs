@@ -163,7 +163,8 @@ export async function openProject(dir, template, importTake, trim) {
     if (importTake) throw new Error('This project already exists. Open it without --import-take, or choose a fresh project directory.');
     validate(saved.storyboard);
     if (saved.scriptDraft) validate(saved.scriptDraft);
-    for (const id of ['tutorial', 'showcase']) {
+    if (!saved.cuts || !Object.keys(saved.cuts).length) throw new Error('The saved project needs a presentation.');
+    for (const id of Object.keys(saved.cuts)) {
       if (saved.cuts?.[id]?.id !== id) throw new Error('Missing saved ' + id + ' cut.');
       validateCut(saved.cuts[id], saved.capture);
     }
@@ -171,8 +172,8 @@ export async function openProject(dir, template, importTake, trim) {
       throw new Error('Invalid saved project exports.');
     }
     for (const [kind, url] of Object.entries(saved.exports)) {
-      const match = typeof url === 'string' && /^\/media\/exports\/([\w-]+)\/(tutorial|showcase)-[\w-]+\.mp4$/.exec(url);
-      if (!match || match[1] !== (saved.capture?.id ?? 'sequence') || match[2] !== kind) throw new Error('Invalid saved project export path.');
+      const match = typeof url === 'string' && /^\/media\/exports\/([\w-]+)\/([\w-]+)\.(?:mp4|webm)$/.exec(url);
+      if (!match || match[1] !== (saved.capture?.id ?? 'sequence') || !Object.hasOwn(saved.cuts, kind) || !match[2].startsWith(kind + '-')) throw new Error('Invalid saved project export path.');
     }
     if (saved.capture) {
       const c = saved.capture;

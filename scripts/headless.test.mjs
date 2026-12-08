@@ -21,7 +21,7 @@ test('managed capture uses the selected page and saves an editable project with 
   const previewRoot = 'http://preview.test/api/previews/chosen-preview/content/';
   await page.goto(previewRoot + 'previous');
   const script = path.join(root, 'story.json');
-  const plan = { version: 1, title: 'Save', start: '/', viewport: { width: 1280, height: 720 },
+  const plan = { version: 1, title: 'Save', cuts: { release: { title: 'Release notes' } }, start: '/', viewport: { width: 1280, height: 720 },
     ready: { role: 'button', name: 'Save' }, clips: [
       { id: 'click', action: 'click', role: 'button', name: 'Save', caption: '', hold: 0 },
       { id: 'check', action: 'expectText', text: 'Saved', caption: 'Saved <on screen>', hold: 0 },
@@ -48,12 +48,12 @@ test('managed capture uses the selected page and saves an editable project with 
     return session;
   };
   const dir = path.join(root, 'new-project');
-  const args = [script, dir, '--preview-id', 'chosen-preview', '--cut', 'showcase'];
+  const args = [script, dir, '--preview-id', 'chosen-preview', '--cut', 'release'];
   const result = await headless(args, { connectPreview });
   assert.equal(page.url(), previewRoot);
   assert.equal(await page.getByText('Saved').count(), 1);
   assert.equal(disconnects, 1);
-  assert.match(result.film, /showcase-headless\.mp4$/);
+  assert.match(result.film, /release-headless\.mp4$/);
   const reopened = await openProject(dir);
   assert.deepEqual(reopened.storyboard.viewport, { width: 640, height: 360 });
   assert.deepEqual(reopened.capture.timeline.map(b => [b.id, b.start, b.end, b.caption]),
@@ -73,7 +73,7 @@ test('managed capture uses the selected page and saves an editable project with 
 test('headless help and invalid invocations work without a task browser or editor', async () => {
   assert.match(await headless(['--help']), /--capture-only/);
   await assert.rejects(() => headless([]), /Usage:/);
-  await assert.rejects(() => headless(['script', 'output', '--cut', 'other']), /--cut tutorial or/);
+  await assert.rejects(() => headless(['script', 'output', '--cut', '../other']), /Invalid --cut/);
   await assert.rejects(() => headless(['script', 'output', '--preview-id', ' ']), /requires a preview ID/);
 });
 

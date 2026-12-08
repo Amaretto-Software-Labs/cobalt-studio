@@ -133,7 +133,7 @@ function drawScreenTexture(ctx, source, project) {
 }
 
 export function cameraGeometry(capture, cut, shot) {
-  const region = capture ? cameraFrame(capture, shot, cut?.id === 'showcase') : null;
+  const region = capture ? cameraFrame(capture, shot, cut?.cameraStyle === 'angled') : null;
   const left = region ? region.x / capture.width : 0;
   const right = region ? left + region.width / capture.width : 1;
   const top = region ? region.y / capture.height : 0;

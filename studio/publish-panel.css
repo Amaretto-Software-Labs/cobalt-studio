@@ -1,0 +1,12 @@
+/* SPDX-License-Identifier: MIT */
+.editor-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.editor-panel > .panel-title { flex: 0 0 40px; }
+.editor-panel > [role="tabpanel"]:not([hidden]) { flex: 1; min-height: 0; }
+.editor-panel > [role="tabpanel"] > .inspector { height: 100%; }
+.publish-panel { display: grid; align-content: start; gap: 18px; height: 100%; overflow: auto; padding: 14px; }
+.publish-heading h2 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.publish-heading p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.publish-settings, .publish-actions { display: grid; gap: 10px; }
+.publish-settings > div { display: grid; gap: 4px; font-size: 11px; }
+.publish-actions .button { justify-content: center; }
+.publish-file { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
