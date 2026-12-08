@@ -665,6 +665,10 @@ test('stage view controls and the status bar track the active edit without chang
   const status = page.getByRole('contentinfo', { name: 'Studio status' });
   await expect(status.getByText('Inspect the sample', { exact: true })).toBeVisible();
   const header = page.getByRole('banner');
+  const thumbnail = page.locator('.clip .clip-thumbnail').first();
+  await expect.poll(() => thumbnail.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  await page.getByRole('tab', { name: 'Clips', exact: true }).click();
+  await expect(page.locator('.beat-poster img').first()).toHaveAttribute('src', await thumbnail.getAttribute('src'));
   const files = header.getByRole('group', { name: 'Project actions' });
   assert.deepEqual(await files.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['File', 'Undo edit', 'Redo edit', 'Record demo']);
   const brand = await header.getByText('Cobalt Studio', { exact: true }).boundingBox();
@@ -1061,7 +1065,10 @@ test('Chat automatically records revisions and restores the script conversation 
   await button('Collapse Chat').click();
   await button('Expand Chat').click();
   await expect(log).toContainText('Rename this demo');
+  const picker = page.locator('.chat-composer').getByRole('combobox', { name: 'Agent' });
+  await expect(picker.locator('[data-brand-icon="codex"]')).toBeVisible();
   await chooseOption(page, 'Agent', 'Claude Code');
+  await expect(picker.locator('[data-brand-icon="claude-code"]')).toBeVisible();
   await page.getByRole('textbox', { name: 'Message Claude Code' }).fill('What did we change?');
   const saved = page.waitForResponse(r => r.url().endsWith('/api/chat'));
   await button('Send').click();

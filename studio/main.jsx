@@ -356,7 +356,7 @@ function App() {
             if (edited) playback.pause();
             return state.applyChat(script, edited, baseStoryboard, history.recordEditorialEdit, cutEditorial);
           }}
-          beats={<BeatList timeline={timeline} currentBeat={currentBeat} select={selectBeat} storyboard={project.storyboard} />} />}
+          beats={<BeatList capture={capture} timeline={timeline} currentBeat={currentBeat} select={selectBeat} storyboard={project.storyboard} />} />}
         inspector={<EditorPanel selected={layout.panels.inspector.tab} select={selectEditorTab}
           publish={<PublishPanel cut={cut} change={history.editCut} capture={editedCapture} disabled={editingLocked}
             exporting={status.action === 'export'} canExport={!editingLocked}

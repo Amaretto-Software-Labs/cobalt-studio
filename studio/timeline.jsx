@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { ClipThumbnail } from './clip-thumbnail.jsx';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { ActionMenu } from './action-menu.jsx';
 import { BeatTrack } from './beat-track.jsx';
@@ -20,7 +21,7 @@ function rulerTicks(duration, zoom) {
     (_, index) => Number((index * interval).toFixed(3)));
 }
 
-export function BeatList({ timeline, currentBeat, select, storyboard }) {
+export function BeatList({ capture, timeline, currentBeat, select, storyboard }) {
   return (
     <section className="beats" aria-label="Script clips">
       {timeline.length ? (
@@ -33,7 +34,10 @@ export function BeatList({ timeline, currentBeat, select, storyboard }) {
                 aria-current={beat.id === currentBeat?.id ? 'step' : undefined}
                 onClick={() => select(beat)}
               >
-                <span className="beat-number mono" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                <span className="beat-poster">
+                  <ClipThumbnail capture={capture} beat={beat} />
+                  <span className="beat-number mono" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                </span>
                 <span className="beat-main">
                   <span>{beat.caption}</span>
                   <span className="beat-duration mono" aria-hidden="true">{timecode(beat.start)} · {(beat.end - beat.start).toFixed(1)} s</span>

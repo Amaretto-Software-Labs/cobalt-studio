@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { ClipThumbnail } from './clip-thumbnail.jsx';
 import React, { useRef, useState } from 'react';
 import { FPS } from './composition.mjs';
 
@@ -68,6 +69,7 @@ export function BeatTrack({ timeline, currentBeat, select, playback, cut, commit
           title={beat.caption + ' · Drag to reorder'} aria-label={'Jump to clip ' + (index + 1)}
           aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" onPointerDown={e => begin(e, beat, false)} {...pointerEvents}
           onKeyDown={e => keys(e, beat, index, false)} onClick={e => { if (!e.detail || !ignoreClick.current) select(beat); }}>
+          <ClipThumbnail capture={capture} beat={beat} />
           <span className="mono">{String(index + 1).padStart(2, '0')}</span><span>{beat.caption}</span>
         </button>
         <div className="beat-edge" role="slider" aria-label={'Duration of clip ' + (index + 1)}

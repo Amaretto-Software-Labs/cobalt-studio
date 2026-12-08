@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: MIT
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ClaudeCodeIcon, CodexIcon } from './agent-icons.jsx';
 import { SelectMenu } from './select-menu.jsx';
 import { LoaderCircle, Send, Square } from 'lucide-react';
 import { parseStoryboard, requestProject } from './project.js';
+
+const agents = [
+  { value: 'codex', label: 'Codex', icon: CodexIcon },
+  { value: 'claude', label: 'Claude Code', icon: ClaudeCodeIcon },
+];
+
+function agentLabel({ label, icon: Icon }) {
+  return <span className="composer-agent-label"><Icon />{label}</span>;
+}
 
 export function ScriptChat({ script, cutId, cutDrafts, apply, disabled, visible, saving, onWorking }) {
   const [provider, setProvider] = useState(() => localStorage.getItem('studio-chat-agent') === 'claude' ? 'claude' : 'codex');
@@ -72,12 +82,6 @@ export function ScriptChat({ script, cutId, cutDrafts, apply, disabled, visible,
           </div>
         </div>)}
       </div>
-      <div className="chat-provider">Agent <SelectMenu label="Agent" value={provider} disabled={working}
-        options={[{ value: 'codex', label: 'Codex' }, { value: 'claude', label: 'Claude Code' }]}
-        onChange={next => {
-          setProvider(next);
-          localStorage.setItem('studio-chat-agent', next);
-        }} /></div>
       <form className="chat-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
         <textarea aria-label={'Message ' + label} value={input} maxLength={8000} rows={1}
           placeholder={'Message ' + label + '…'} onChange={event => setInput(event.target.value)}
@@ -86,9 +90,16 @@ export function ScriptChat({ script, cutId, cutDrafts, apply, disabled, visible,
               event.preventDefault(); void send();
             }
           }} />
-        {working && !disabled
-          ? <button className="button" type="button" aria-label="Stop" title="Stop" onClick={() => request.current?.abort()}><Square size={13} aria-hidden="true" /></button>
-          : <button className="button primary" type="submit" aria-label="Send" title="Send" disabled={disabled || saving || working || !input.trim()}><Send size={14} aria-hidden="true" /></button>}
+        <div className="composer-tools">
+          <SelectMenu label="Agent" className="composer-agent" value={provider} disabled={working || disabled}
+            options={agents} renderLabel={agentLabel} onChange={next => {
+              setProvider(next);
+              localStorage.setItem('studio-chat-agent', next);
+            }} />
+          {working && !disabled
+            ? <button className="button" type="button" aria-label="Stop" title="Stop" onClick={() => request.current?.abort()}><Square size={13} aria-hidden="true" /></button>
+            : <button className="button primary" type="submit" aria-label="Send" title="Send" disabled={disabled || saving || working || !input.trim()}><Send size={14} aria-hidden="true" /></button>}
+        </div>
       </form>
     </div>
   );

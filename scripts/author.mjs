@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, stat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
+import { clipThumbnail } from './clip-thumbnail.mjs';
 import { createServer } from 'vite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -340,6 +341,13 @@ async function finishExport(job, updated, cut, videoPath) {
 async function middleware(req, res, next) {
   const url = new URL(req.url, 'http://localhost');
   if (!url.pathname.startsWith('/media/') && !url.pathname.startsWith('/api/')) return next();
+  if (url.pathname === '/media/clip-thumbnail' && req.method === 'GET') {
+    const bytes = await clipThumbnail(dir, project.capture, url.searchParams);
+    if (!bytes) return json(res, 404, { error: 'Clip thumbnail unavailable.' });
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': bytes.length,
+      'Cache-Control': 'private, max-age=31536000, immutable' });
+    return res.end(bytes);
+  }
   if (url.pathname.startsWith('/media/backgrounds/') && ['GET', 'HEAD'].includes(req.method)) {
     const id = url.pathname.slice('/media/backgrounds/'.length);
     const bytes = await readBackground(dir, id);
