@@ -278,7 +278,10 @@ test('hosted agent connections adapt to the server and keep controls usable in a
   await panel.getByRole('button', { name: 'Copy Server URL' }).click();
   assert.equal(await page.evaluate(() => window.copiedText), 'https://studio.example.com/deployments/long-studio-name/mcp');
   await expect(panel.getByRole('status').filter({ hasText: 'Server URL copied.' })).toBeVisible();
-  await panel.getByLabel('Client').selectOption('other');
+  const client = panel.getByRole('combobox', { name: 'Client' });
+  await client.press('ArrowDown');
+  await client.press('End');
+  await client.press('Enter');
   await expect(panel.getByRole('link', { name: 'Open ChatGPT' })).toHaveCount(0);
   await expect(panel.getByText('Streamable HTTP', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Collapse Chat' }).click();

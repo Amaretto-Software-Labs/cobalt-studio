@@ -3,7 +3,13 @@ import React, { useId, useState } from 'react';
 import { Copy, ExternalLink, ListVideo, MessagesSquare } from 'lucide-react';
 import { PanelTabs } from './panel-tabs.jsx';
 import { ScriptChat } from './script-agent.jsx';
+import { SelectMenu } from './select-menu.jsx';
 import { hostCapability } from './host.mjs';
+
+const agentClients = [
+  { value: 'chatgpt', label: 'ChatGPT' },
+  { value: 'other', label: 'Another MCP client' },
+];
 
 function CopyFeedback({ feedback, label }) {
   const active = feedback?.label === label;
@@ -46,19 +52,17 @@ function AgentHandoff({ agent }) {
 
   return <section className="agent-handoff" aria-labelledby={titleId}>
     <h2 id={titleId}>Connect an agent</h2>
-    {supportsChatGpt && <label className="agent-client">
-      Client
-      <select value={client} onChange={event => { setClient(event.target.value); setFeedback(null); }}>
-        <option value="chatgpt">ChatGPT</option>
-        <option value="other">Another MCP client</option>
-      </select>
-    </label>}
+    {supportsChatGpt && <div className="agent-client">
+      <span>Client</span>
+      <SelectMenu label="Client" value={client} options={agentClients}
+        onChange={value => { setClient(value); setFeedback(null); }} />
+    </div>}
     {!supportsChatGpt && <p>Use an MCP client that can reach this server. ChatGPT requires a public HTTPS endpoint.</p>}
 
     <ol className="agent-steps">
       <li>
         <h3>Add the Studio server</h3>
-        <p>{chatGpt ? 'In ChatGPT Plugins, add a custom MCP server. Paste the Studio server URL and sign in when prompted.'
+        <p>{chatGpt ? 'In ChatGPT settings, add a custom MCP server. Paste the Studio server URL and sign in when prompted.'
           : 'Add a remote MCP server in your client. Paste the Studio server URL, select Streamable HTTP if asked, then sign in.'}</p>
         <AgentAddress label="Server URL" value={agent.mcpUrl} copy={copy} feedback={feedback} />
         {chatGpt && <a className="button primary agent-action" href={agent.chatGptUrl ?? 'https://chatgpt.com/'} target="_blank" rel="noreferrer">
