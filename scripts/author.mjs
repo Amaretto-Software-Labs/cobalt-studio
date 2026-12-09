@@ -423,7 +423,7 @@ async function middleware(req, res, next) {
 }
 
 const server = await createServer({
-  configFile: false, root: ui, cacheDir: path.join(root, 'node_modules/.vite/authoring'),
+  configFile: false, root: ui, cacheDir: path.join(dir, '.vite'),
   server: { host: '127.0.0.1', port, strictPort: true, hmr: false },
   plugins: [{ name: 'studio-author-api', configureServer(vite) {
     vite.middlewares.use((req, res, next) => void middleware(req, res, next).catch(error => {
