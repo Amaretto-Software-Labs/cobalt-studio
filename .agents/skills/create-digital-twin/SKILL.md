@@ -17,4 +17,6 @@ STUDIO_STAGE_DIR=/absolute/path/to/twin/dist npm start -- --project projects/twi
 
 Studio serves the directory on an ephemeral loopback port for each take. For a twin with its own server, use the [running-app workflow](../capture-running-app/SKILL.md).
 
+Give any animatable nodes a stable `data-studio-element` ID and a readable `data-studio-label`. Mark the specific node that should move, such as a reply bubble or result row. Derive repeated IDs from the fixture’s logical item or turn. Keep them unique among visible nodes and consistent across takes. For example, mark the second reply with `data-studio-element="assistant-reply-2" data-studio-label="Assistant reply 2"`. This preserves existing accessibility roles and names. Record with DOM replay enabled to make the named targets available in Studio.
+
 Write the interactions using the [storyboard skill](../author-demo-storyboard/SKILL.md). Record the same journey twice from a clean state, confirm that both runs reach the expected result, and inspect the exported film. Tell the user which screen or behavior was simulated and where the twin, storyboard and MP4 live.

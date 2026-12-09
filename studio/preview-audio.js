@@ -99,6 +99,10 @@ export function createPreviewAudio(reportError) {
     }
   }
 
+  function unlock() {
+    if (context?.state === 'suspended') void context.resume().catch(() => {});
+  }
+
   function sync(clips, readTime) {
     stop();
     if (!clips.length) return;
@@ -144,5 +148,5 @@ export function createPreviewAudio(reportError) {
     master = null;
   }
 
-  return { sync, stop, mute, prepare, dispose };
+  return { sync, stop, mute, prepare, unlock, dispose };
 }

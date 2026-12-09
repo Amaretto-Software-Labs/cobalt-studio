@@ -1,3 +1,4 @@
+import { validateElementAnimations } from '../studio/element-animations.mjs';
 import { validPresentationId, validPresentationTitle, validatePublishSettings, validateBackgroundColor } from '../studio/presentations.mjs';
 import { validateAudioClips } from '../studio/audio-clips.mjs';
 import { MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM } from '../studio/composition.mjs';
@@ -54,7 +55,7 @@ function validateCutEditorial(cuts, beatIds) {
     throw new Error('Provide at least one named presentation with a valid ID.');
   for (const cut of Object.values(cuts)) {
     if (!cut || typeof cut !== 'object' || Array.isArray(cut) ||
-        Object.keys(cut).some(key => !['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'audioClips', 'backgroundColor', 'backgroundShader', 'titles', 'captionStyle', 'beatCaptionStyles', 'pictureStartFrame', 'subtitles', 'beatCaptions'].includes(key)))
+        Object.keys(cut).some(key => !['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'audioClips', 'backgroundColor', 'backgroundShader', 'titles', 'captionStyle', 'beatCaptionStyles', 'pictureStartFrame', 'subtitles', 'beatCaptions', 'beatElementAnimations'].includes(key)))
       throw new Error('Invalid storyboard cut settings.');
     if (cut.title !== undefined && !validPresentationTitle(cut.title)) throw new Error('Invalid presentation name.');
     if (cut.cameraStyle !== undefined && !['flat', 'angled'].includes(cut.cameraStyle)) throw new Error('Invalid presentation camera style.');
@@ -74,6 +75,15 @@ function validateCutEditorial(cuts, beatIds) {
       for (const [id, caption] of Object.entries(cut.beatCaptions)) {
         if (!beatIds.has(id) || typeof caption !== 'string' || caption.length > 300)
           throw new Error('Invalid cut caption or clip ID: ' + id);
+      }
+    }
+    if (cut.beatElementAnimations !== undefined) {
+      if (!cut.beatElementAnimations || typeof cut.beatElementAnimations !== 'object' || Array.isArray(cut.beatElementAnimations)) {
+        throw new Error('Cut beatElementAnimations must be keyed by storyboard clip ID.');
+      }
+      for (const [id, animations] of Object.entries(cut.beatElementAnimations)) {
+        if (!beatIds.has(id)) throw new Error('Unknown clip ID in cut beatElementAnimations: ' + id);
+        validateElementAnimations(animations);
       }
     }
     if (cut.beatCaptionStyles === undefined) continue;

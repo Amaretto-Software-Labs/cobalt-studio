@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { validateElementAnimations, validateElementAnimationTiming } from './element-animations.mjs';
 import { ASPECT_RATIOS, presentationSpecs, presentationTitle, validPresentationId, validateBackgroundColor, validatePublishSettings } from './presentations.mjs';
 import { validateAudioClips } from './audio-clips.mjs';
 import { drawTextLayer, validateTextStyle, validateTitles, visibleTitles } from './text-layers.mjs';
@@ -102,10 +103,14 @@ export function createCuts(capture, storyboard) {
     const overrides = treatment?.beatCaptionStyles ?? {};
     for (const [index, shot] of cut.shots.entries()) {
       const style = Object.hasOwn(overrides, shot.beatId) ? overrides[shot.beatId] : storyboard?.clips?.[index]?.captionStyle;
+      if (Object.hasOwn(treatment?.beatElementAnimations ?? {}, shot.beatId)) {
+        shot.elementAnimations = structuredClone(treatment.beatElementAnimations[shot.beatId]);
+      }
       if (style) shot.captionStyle = { ...style };
       if (Object.hasOwn(treatment?.beatCaptions ?? {}, shot.beatId)) shot.caption = treatment.beatCaptions[shot.beatId];
     }
   }
+  if (capture) for (const cut of Object.values(cuts)) validateNewCutElementTiming(cut, capture);
   return cuts;
 }
 
@@ -142,6 +147,25 @@ export function captureForCut(capture, cut) {
   return { ...capture, timeline, duration: end };
 }
 
+export function elementClipFrames(capture, index) {
+  const beat = capture.timeline[index];
+  const end = capture.timeline[index + 1]?.start ?? capture.duration;
+  const toFrame = seconds => Math.ceil(seconds * FPS - 1e-8);
+  const first = toFrame(beat.start);
+  return { first, count: toFrame(end) - first, actionFrame: toFrame(beat.actionAt ?? beat.start) - first };
+}
+
+export function validateNewCutElementTiming(cut, capture, previousCut) {
+  if (!capture || !cut.shots.some(shot => shot.elementAnimations?.length)) return;
+  const presentation = captureForCut(capture, cut);
+  const previous = new Map(previousCut?.shots.map(shot => [shot.beatId, shot.elementAnimations]));
+  for (const [index, shot] of cut.shots.entries()) {
+    if (!shot.elementAnimations?.length) continue;
+    validateElementAnimationTiming(shot.elementAnimations, previous.get(shot.beatId), shot.beatId,
+      elementClipFrames(presentation, index).count);
+  }
+}
+
 export function sourceTimeAt(beat, time) {
   if (beat?.sourceStart === undefined) return time;
   // Extending a shot holds the last source frame before the following action.
@@ -164,7 +188,7 @@ export function validateCut(cut, capture) {
   validatePublishSettings(cut);
   validateBackgroundColor(cut.backgroundColor);
   validateBackgroundShader(cut.backgroundShader);
-  const beats = new Set((capture?.timeline ?? []).map(beat => beat.id));
+  const beats = new Map((capture?.timeline ?? []).map(beat => [beat.id, beat]));
   const seen = new Set();
   const imported = new Set();
   validateVideoLanes(cut);
@@ -177,6 +201,7 @@ export function validateCut(cut, capture) {
       throw new Error('Shot captions must have at most 300 characters.');
     }
     if (shot?.video) {
+      if (shot.elementAnimations !== undefined) throw new Error('Named elements require a captured UI clip.');
       if (typeof shot.beatId !== 'string' || !shot.beatId || beats.has(shot.beatId) || imported.has(shot.beatId)) throw new Error('Invalid video clip ID.');
       imported.add(shot.beatId);
       continue;
@@ -184,6 +209,10 @@ export function validateCut(cut, capture) {
     if (!shot || !beats.has(shot.beatId) || seen.has(shot.beatId)) throw new Error('Each cut shot needs a unique captured clip.');
     seen.add(shot.beatId);
     validateEffects(shot.effects);
+    if (shot.elementAnimations?.length && !capture.uiReplaySha256) {
+      throw new Error('Named element animations require an editable UI recording.');
+    }
+    validateElementAnimations(shot.elementAnimations, beats.get(shot.beatId).elements ?? []);
     const length = shot.durationSeconds;
     if (length !== undefined && (!Number.isFinite(length) || length < 1 / FPS || length > capture.duration + 30)) {
       throw new Error('Invalid clip duration.');

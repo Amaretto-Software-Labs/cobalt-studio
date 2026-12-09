@@ -52,7 +52,7 @@ export async function openFramePage(browser, size, background) {
   const site = 'http://127.0.0.1/author/';
   await page.route(site, route => route.fulfill({ contentType: 'text/html',
     body: '<!doctype html><meta charset="utf-8"><canvas></canvas>' }));
-  for (const name of ['composition.mjs', 'audio-clips.mjs', 'presentations.mjs', 'effects.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
+  for (const name of ['composition.mjs', 'audio-clips.mjs', 'presentations.mjs', 'effects.mjs', 'element-animations.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
     'radiant.mjs', 'radiant-library.mjs', TEXT_FONT_FILE]) {
     const body = await readFile(new URL('../studio/' + name, import.meta.url));
     await page.route(site + name, route => route.fulfill({
@@ -202,6 +202,13 @@ function audioMixArgs(clips, audioDir, totalFrames, webm) {
   return [...inputs, '-filter_complex', chains.join(';'), '-map', '[mix]', '-c:a', webm ? 'libopus' : 'aac', '-b:a', '192k'];
 }
 
+function launchRenderer() {
+  return chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    args: ['--disable-gpu-rasterization', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+  });
+}
+
 export async function exportCut({ videoPath, capture, cut, outputPath, onProgress, background, videosDir, audioDir }) {
   const trimTop = capture?.trimTop ?? 0;
   if (capture && (!Array.isArray(capture.timeline) || !capture.timeline.length || !Number.isFinite(capture.duration) || capture.duration <= 0 ||
@@ -222,10 +229,7 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
   let decoder;
   let encoder;
   try {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || undefined,
-      args: ['--disable-gpu-rasterization', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
-    });
+    browser = await launchRenderer();
     const page = await openFramePage(browser, outputSize(cut), background);
     // Manifests round video durations to microseconds. Avoid adding a frame when
     // decimal rounding places an exact source frame count just above an integer.
@@ -282,4 +286,30 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
     await Promise.allSettled([decoder?.done, encoder?.done, browser?.close()]);
     await rm(partial, { force: true });
   }
+}
+
+export async function sampleExportFrames({ videoPath, capture, cut, frames, background, videosDir }) {
+  const browser = await launchRenderer();
+  try {
+    const render = await openUiReplay(browser, videoPath, capture, cut);
+    const page = await openFramePage(browser, outputSize(cut), background);
+    const samples = [];
+    for (const frame of frames) {
+      const time = frame / FPS;
+      const input = await render(time);
+      input.layers = [];
+      for (const layer of visibleVideos(capture, cut, time)) {
+        const reader = clipImages(path.join(videosDir, layer.video.asset), layer.frame);
+        try {
+          const { value, done } = await reader.next();
+          if (done) throw new Error('The imported video ended before its saved trim point.');
+          input.layers.push({ id: layer.id, data: value });
+        } finally { await reader.return(); }
+      }
+      const [data] = await page.evaluate(({ input, frame, capture, cut }) =>
+        window.renderCutFrames([input], frame, capture, cut), { input, frame, capture, cut });
+      samples.push(data);
+    }
+    return samples;
+  } finally { await browser.close(); }
 }

@@ -6,6 +6,7 @@ import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createCuts, validateCut } from './composition.mjs';
+import { isElementId } from './element-animations.mjs';
 import { replayFile } from '../scripts/ui-replay.mjs';
 import { beatId, validate } from '../scripts/storyboard.mjs';
 
@@ -115,12 +116,30 @@ function captureMetadata(storyboard, manifest, trim) {
         (point !== null && (!Number.isFinite(point.x) || !Number.isFinite(point.y)))) {
       throw new Error('Invalid capture caption, action time or cursor position at clip ' + (i + 1));
     }
+    const elements = row.elements;
+    if (elements !== undefined) validateRecordedElements(elements, manifest.uiReplaySha256, i);
     return { id, caption, start: row.start, end: row.end, action: storyboard.clips[i].action,
-      actionAt, point, target: row.target ?? null };
+      actionAt, point, target: row.target ?? null, ...(elements === undefined ? {} : { elements }) };
   });
   const trimTop = Number(trim ?? manifest.trimTop ?? 0);
   if (!Number.isFinite(trimTop) || trimTop < 0 || trimTop >= height) throw new Error('Invalid capture top trim.');
   return { width, height, duration, timeline, trimTop };
+}
+
+function validateRecordedElements(elements, replay, clipIndex) {
+  const seen = new Set();
+  const invalid = () => new Error('Invalid element catalog at clip ' + (clipIndex + 1));
+  if (!replay || !Array.isArray(elements) || elements.length > 128) throw invalid();
+  for (const element of elements) {
+    if (!element || !isElementId(element.id) || seen.has(element.id) || typeof element.label !== 'string' ||
+        !element.label.trim() || element.label.length > 120 || !['x', 'y', 'width', 'height'].every(key => Number.isFinite(element[key])) ||
+        element.x < 0 || element.y < 0 || element.width <= 0 || element.height <= 0 ||
+        element.x + element.width > 1 + 1e-8 || element.y + element.height > 1 + 1e-8) throw invalid();
+    if ((element.firstFrame !== undefined || element.lastFrame !== undefined) &&
+        (!Number.isSafeInteger(element.firstFrame) || !Number.isSafeInteger(element.lastFrame) ||
+          element.firstFrame < 0 || element.lastFrame < element.firstFrame)) throw invalid();
+    seen.add(element.id);
+  }
 }
 
 export async function projectFromTake(dir, take, { copy = true, trim = undefined } = {}) {
@@ -148,7 +167,9 @@ export async function projectFromTake(dir, take, { copy = true, trim = undefined
     const media = await browserMedia(targetDir, metadata.width, metadata.height, metadata.duration);
     const sha256 = await hashFile(path.join(targetDir, 'demo.mp4'));
     const capture = { id, title: storyboard.title, sha256, videoUrl: '/media/takes/' + id + '/' + media, ...metadata };
-    return { storyboard, capture, cuts: createCuts(capture, storyboard), exports: {} };
+    const cuts = createCuts(capture, storyboard);
+    for (const cut of Object.values(cuts)) validateCut(cut, capture);
+    return { storyboard, capture, cuts, exports: {} };
   } catch (error) {
     if (copy) await rm(targetDir, { recursive: true, force: true });
     throw error;

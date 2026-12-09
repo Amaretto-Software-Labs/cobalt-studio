@@ -6,7 +6,7 @@ import { sameRecording, withCutEditorial } from './script-editorial.mjs';
 import { useConfirmation } from './confirmation-dialog.jsx';
 import { ScriptDialog } from './script-dialog.jsx';
 import { ScriptPanel } from './script-panel.jsx';
-import { captureForCut } from './composition.mjs';
+import { captureForCut, elementClipFrames } from './composition.mjs';
 import { clipFrames, videoPlacement, VIDEO_FPS } from './video-clips.mjs';
 import { AudioImport, AudioInspector } from './audio-editor.jsx';
 import { VideoImport } from './video-import.jsx';
@@ -16,8 +16,10 @@ import { defaultTextStyle } from './text-layers.mjs';
 import { SubtitleInspector, TitleInspector } from './text-inspector.jsx';
 import { CutInspector, Inspector } from './inspector.jsx';
 import { Preview } from './preview.jsx';
+import { useElementUpdates } from './use-element-updates.js';
 import { useTimelineHistory } from './use-timeline-history.js';
 import { usePlayback } from './use-playback.js';
+import { hostCapability } from './host.mjs';
 import { beatAt, parseStoryboard, useProject } from './project.js';
 import { BeatList, Timeline } from './timeline.jsx';
 import { usePanelLayout, Workbench } from './workbench.jsx';
@@ -91,6 +93,7 @@ export function App() {
   const selected = project && (Object.hasOwn(project.cuts, selectedId) ? selectedId : Object.keys(project.cuts)[0]);
   const cut = drafts[selected]?.cut ?? project?.cuts[selected];
   const editedCapture = useMemo(() => captureForCut(capture, cut), [capture, cut]);
+  const [elementSelection, setElementSelection] = useState(null);
   const [effectId, setEffectId] = useState(null);
   const [titleId, setTitleId] = useState(null);
   const [captionSelection, setCaptionSelection] = useState(null);
@@ -124,6 +127,7 @@ export function App() {
         setAudioId(null);
       }
     } });
+  useElementUpdates(project, state.acceptElementEdit, history.recordEditorialEdit);
   const dirty = Boolean(drafts[selected]);
   const hasDrafts = Object.keys(drafts).length > 0;
   const unsaved = hasDrafts || state.scriptDirty;
@@ -184,6 +188,56 @@ export function App() {
     if (editingLocked || !shot) return;
     history.editShot(shot.beatId, patch, group);
   }
+
+  const elementScope = cut.id + '/' + currentBeat?.id;
+  const activeElementSelection = elementSelection?.scope === elementScope && elementSelection.captureId === capture?.id
+    ? elementSelection : null;
+  const frames = shot ? elementClipFrames(editedCapture, beatIndex) : null;
+  const animations = shot?.elementAnimations ?? [];
+  const targets = shot ? currentBeat.elements ?? [] : [];
+
+  function showElementInspector() {
+    setAudioId(null);
+    setCaptionSelection(null);
+    setCutSettings(false);
+    setTitleId(null);
+    setEffectId(null);
+    setVideoId(null);
+    playback.pause();
+    openInspector();
+  }
+
+  function selectElement(id) {
+    if (!shot || editingLocked) return;
+    showElementInspector();
+    setElementSelection({ scope: elementScope, captureId: capture?.id, target: id });
+    if (frames.count && playback.frame < frames.first) playback.seek(frames.first / VIDEO_FPS);
+  }
+
+  function selectElementAnimation(beat, animation) {
+    if (editingLocked) return;
+    const index = timeline.indexOf(beat);
+    if (index < 0) return;
+    const { first, count } = elementClipFrames(editedCapture, index);
+    showElementInspector();
+    setElementSelection({ scope: cut.id + '/' + beat.id, captureId: capture?.id, target: animation.target, animationId: animation.id });
+    if (count) {
+      const start = first + Math.min(count - 1, animation.startFrame);
+      const end = first + Math.min(count, animation.startFrame + animation.durationFrames);
+      if (currentBeat !== beat || playback.frame < start || playback.frame >= end) {
+        playback.seek(Math.floor((start + end - 1) / 2) / VIDEO_FPS);
+      }
+    }
+    if (playback.view === 'stage') playback.setView('split');
+  }
+
+  const selectedTargetAnimations = animations.filter(item => item.target === activeElementSelection?.target);
+  const selectedAnimation = selectedTargetAnimations.find(item => item.id === activeElementSelection?.animationId) ?? selectedTargetAnimations[0];
+  const elements = hostCapability('replayFrames') && capture?.uiReplaySha256 ? {
+    scope: elementScope, selectedId: activeElementSelection?.target, animationId: selectedAnimation?.id,
+    targets, animations, frames, playheadFrame: playback.frame,
+    select: selectElement, selectAnimation: selectElementAnimation, edit: history.editElementAnimation,
+  } : undefined;
 
   function openInspector() {
     if (!layout.panels.inspector.open || layout.panels.inspector.tab !== 'Inspector') layout.change('inspector', { open: true, tab: 'Inspector' });
@@ -373,7 +427,7 @@ export function App() {
         timeline={<Timeline presentations={<Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}
           disabled={editingLocked} busy={busy} error={status.error && ['save', 'presentations'].includes(status.operation) ? status.message : ''} />}
           addAudio={() => { playback.pause(); setAudioOpen(true); }} selectedAudio={audio?.id} selectAudio={selectAudio}
-          addTitle={addTitle} selectedTitle={title?.id} selectTitle={selectTitle} captionId={captionSelection?.beatId} selectCaption={selectCaption} addVideo={() => { playback.pause(); setVideoOpen(true); }} selectedVideo={title || captionSelection || audio ? undefined : selectedClip?.id} selectVideo={selectClip} history={history} effectId={effect?.id} selectEffect={selectEffect} key={state.reloadCount + '/' + capture?.id} timeline={timeline} currentBeat={currentBeat} select={selectBeat} playback={playback} cut={cut} capture={capture} busy={editingLocked} />}
+          addTitle={addTitle} selectedTitle={title?.id} selectTitle={selectTitle} captionId={captionSelection?.beatId} selectCaption={selectCaption} addVideo={() => { playback.pause(); setVideoOpen(true); }} selectedVideo={title || captionSelection || audio ? undefined : selectedClip?.id} selectVideo={selectClip} history={history} elements={elements} presentation={editedCapture} effectId={effect?.id} selectEffect={selectEffect} key={state.reloadCount + '/' + capture?.id} timeline={timeline} currentBeat={currentBeat} select={selectBeat} playback={playback} cut={cut} capture={capture} busy={editingLocked} />}
         beats={<ScriptPanel layout={layout} count={timeline.length || project.storyboard.clips.length} script={state.script} cutId={selected} cutDrafts={drafts} disabled={editingLocked}
           saving={status.action === 'save'} onWorking={state.setChatWorking} apply={(script, edited, baseStoryboard, cutEditorial) => {
             if (edited) playback.pause();
@@ -392,9 +446,9 @@ export function App() {
             updateShot={(patch, group) => updateSubtitleShot(captionShot, patch, group)} disabled={editingLocked} /> :
           audio ? <AudioInspector key={audio.id} item={audio} edit={editAudio} busy={editingLocked} /> :
           selectedClip ? <VideoInspector key={selectedClip.id} item={selectedClip} cut={cut} beatIndex={beatIndex} time={playback.time}
-          edit={history.editVideo} busy={editingLocked} /> : <Inspector updateSubtitleCut={updateSubtitleCut}
+          edit={history.editVideo} busy={editingLocked} /> : <Inspector elements={elements} updateSubtitleCut={updateSubtitleCut}
             updateSubtitleShot={(patch, group) => updateSubtitleShot(shot, patch, group)} effect={effect} effectTime={playback.time} selectEffect={item => selectEffect(currentBeat, item)} editEffect={editEffect} shot={shot} updateShot={updateShot} beat={currentBeat} cut={cut} capture={editedCapture} disabled={editingLocked} onFocus={playback.pauseAtDisplayedTime} />} />}>
-        <Preview openCutSettings={openCutSettings} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} busy={editingLocked} />
+        <Preview elements={elements} openCutSettings={openCutSettings} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} busy={editingLocked} />
       </Workbench>
       <StudioStatusBar title={titleInEditor} cut={cut.title}
         beat={beatIndex + 1} beats={timeline.length} dirty={unsaved} status={status}

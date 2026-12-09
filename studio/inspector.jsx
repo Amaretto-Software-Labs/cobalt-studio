@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import React from 'react';
 import { InspectorSection } from './inspector-section.jsx';
+import { ElementInspector } from './element-inspector.jsx';
 import { EffectInspector } from './effect-inspector.jsx';
 import { BackgroundPicker } from './background-picker.jsx';
 import { MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM, transitionDuration } from './composition.mjs';
@@ -17,7 +18,7 @@ function Range({ label, value, min, max, step = 1, display, change }) {
   );
 }
 
-export function Inspector({ effect, effectTime, selectEffect, editEffect, shot, updateShot, beat, capture, cut, disabled, onFocus, updateSubtitleCut, updateSubtitleShot }) {
+export function Inspector({ effect, effectTime, selectEffect, editEffect, shot, updateShot, beat, capture, cut, disabled, onFocus, updateSubtitleCut, updateSubtitleShot, elements }) {
   const opening = capture?.timeline[0]?.id === beat?.id;
   const hasTransition = !opening || (cut.cameraStyle === 'angled' && Boolean(shot?.tiltX || shot?.tiltY));
   return (
@@ -26,6 +27,8 @@ export function Inspector({ effect, effectTime, selectEffect, editEffect, shot, 
         <h2><SlidersHorizontal size={15} /> {effect ? "Effect" : "Shot"}</h2>
       </div>
       <fieldset className="inspector-fields" disabled={disabled} onFocus={onFocus}>
+        {!effect && shot && Boolean(elements?.targets.length) && <ElementInspector elements={elements}
+          beat={beat} disabled={disabled} />}
         {!effect && shot && (
           <>
             <InspectorSection title="Framing" action={

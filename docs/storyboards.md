@@ -78,6 +78,24 @@ Each clip is one Playwright action, found by its accessible **role** and exact *
 - **`showActionLabels`**: Set `true` to show Playwright's action labels in the raw recording (default `false`).
 - **`cuts`**: A map keyed by presentation ID. Set its `title`, `aspectRatio`, `format` and `outputHeight` for [publishing](export.md), plus settings for `titles`, `subtitles`, `captionStyle`, `beatCaptions`, `beatCaptionStyles`, `backgroundShader` and `pictureStartFrame`.
 
+## Animate a named UI element
+
+Studio can apply an entrance or pulse to a specific element in a DOM replay take. Give the node a stable `data-studio-element` ID in your [digital twin](digital-twin.md). Add `data-studio-label` for a readable name in the editor and search. Pick the element in the recorded clip and review it in Film.
+
+Use `beatElementAnimations` on a presentation to define the same edit in JSON. This example adds a slide-up animation to the second reply.
+
+```json
+{
+  "beatElementAnimations": {
+    "read-second-reply": [
+      {"id":"second-reply-entrance","target":"assistant-reply-2","preset":"slide-up","startFrame":8,"durationFrames":32}
+    ]
+  }
+}
+```
+
+The map keys are storyboard clip IDs. The target must have been visible in that clip's recorded UI. Use `fade-in`, `slide-up` or `pulse`. Start and duration are relative to the clip at 24 frames per second. Fit the start and duration inside the clip. When discovery reports first and last observed frames, use them to find the target on screen. The sampled interval may contain gaps. Studio applies animations wherever the named element is visible during their interval, so use a frame inside the time when the element is on screen. Video captures and imported video clips use their recorded pixels.
+
 ## Check, record and fix
 
 Check the file before opening a browser:
@@ -96,7 +114,7 @@ STUDIO_STAGE_DIR=/path/to/phase STUDIO_CAPTURE_MODE=video npm run record -- ligh
 
 ## Manage storyboards in Studio
 
-Choose **File → Edit script…** to edit the current project’s JSON and **Apply to timeline** to use it. If you only changed titles, captions, shaders or `cuts`, **Apply to timeline** updates the current take straight away.
+Choose **File → Edit script…** to edit the current project’s JSON and **Apply to timeline** to use it. If you only changed titles, captions, shaders or named element animations in `cuts`, **Apply to timeline** updates the current take straight away.
 
 ---
 

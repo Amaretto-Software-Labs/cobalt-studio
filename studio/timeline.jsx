@@ -5,9 +5,10 @@ import { ActionMenu } from './action-menu.jsx';
 import { BeatTrack } from './beat-track.jsx';
 import { VideoLanes } from './video-lanes.jsx';
 import { TitleTracks, titleLanes } from './text-track.jsx';
+import { ElementTrack } from './element-track.jsx';
 import { EffectTrack } from './effect-track.jsx';
 import { AudioTracks, audioLanes } from './audio-track.jsx';
-import { Captions, Clapperboard, Film, Minus, Music, Plus, Sparkles, Type, Video } from 'lucide-react';
+import { Captions, Clapperboard, Film, Minus, Music, Plus, Scan, Sparkles, Type, Video } from 'lucide-react';
 import { timecode } from './project.js';
 import './timeline-zoom.css';
 
@@ -60,7 +61,7 @@ export function BeatList({ capture, timeline, currentBeat, select, storyboard })
   );
 }
 
-export function Timeline({ presentations, timeline, currentBeat, select, playback, cut, history, effectId, selectEffect, capture, busy, addVideo, selectedVideo, selectVideo, addTitle, selectedTitle, selectTitle, captionId, selectCaption, addAudio, selectedAudio, selectAudio }) {
+export function Timeline({ presentations, timeline, currentBeat, select, playback, cut, history, effectId, selectEffect, capture, busy, addVideo, selectedVideo, selectVideo, addTitle, selectedTitle, selectTitle, captionId, selectCaption, addAudio, selectedAudio, selectAudio, elements, presentation }) {
   const { duration, time, seek } = playback;
   const scale = duration + Math.min(duration * 0.1, 2) || 1;
   const [zoom, setZoom] = useState(1);
@@ -69,6 +70,7 @@ export function Timeline({ presentations, timeline, currentBeat, select, playbac
   const anchor = useRef(null);
   const ticks = rulerTicks(duration, zoom);
   const titles = cut.titles ?? [];
+  const hasElements = elements && cut.shots.some(shot => shot.elementAnimations?.length);
   const hasEffects = cut.shots.some(shot => shot.effects?.length);
   const audio = audioLanes(cut.audioClips ?? []);
   const position = duration ? Math.min(100, time / scale * 100) : 0;
@@ -125,7 +127,7 @@ export function Timeline({ presentations, timeline, currentBeat, select, playbac
           ]} />
         </div>
       </div>
-      <div className="timeline-grid" ref={grid} style={{'--timeline-zoom': zoom, gridTemplateRows: ['26px', ...(cut.videoLanes ?? []).map(() => '24px'), 'minmax(22px, 2fr)', ...(hasEffects ? ['auto'] : []), ...titleLanes(titles).map(() => '24px'), 'minmax(24px, 1fr)', ...audio.map(() => '24px')].join(' ')}}>
+      <div className="timeline-grid" ref={grid} style={{'--timeline-zoom': zoom, gridTemplateRows: ['26px', ...(cut.videoLanes ?? []).map(() => '24px'), 'minmax(22px, 2fr)', ...(hasEffects ? ['auto'] : []), ...(hasElements ? ['auto'] : []), ...titleLanes(titles).map(() => '24px'), 'minmax(24px, 1fr)', ...audio.map(() => '24px')].join(' ')}}>
         <span className="timeline-ruler-label" aria-hidden="true" />
         <div className="timeline-ruler" ref={ruler}>
           <div className="ticks mono" aria-hidden="true">
@@ -142,6 +144,10 @@ export function Timeline({ presentations, timeline, currentBeat, select, playbac
           <span className="timeline-label"><Sparkles size={13} aria-hidden="true" />Effects</span>
           <EffectTrack timeline={timeline} cut={cut} scale={scale} position={position} selectedId={effectId}
             select={selectEffect} commit={history.editEffect} busy={busy} />
+        </>}
+        {hasElements && <>
+          <span className="timeline-label"><Scan size={13} aria-hidden="true" />Elements</span>
+          <ElementTrack presentation={presentation} cut={cut} scale={scale} position={position} elements={elements} busy={busy} />
         </>}
         <TitleTracks titles={titles} scale={scale} position={position} selected={selectedTitle}
           select={selectTitle} edit={history.editTitle} busy={busy} />

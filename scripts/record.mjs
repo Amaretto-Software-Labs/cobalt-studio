@@ -1,4 +1,4 @@
-import { beginUiRecording, collectAssets, saveUiRecording } from './ui-replay.mjs';
+import { beginElementCapture, beginUiRecording, collectAssets, readUiElements, saveUiRecording } from './ui-replay.mjs';
 import { beatCaption, beatId, validate, playBeat } from './storyboard.mjs';
 import { localWalkthrough } from './local-walkthrough.mjs';
 import { chromium } from '@playwright/test';
@@ -113,7 +113,10 @@ try {
       title: plan.showActionLabels ? undefined : 'display: none',
     },
   });
-  if (getAssets) await beginUiRecording(page);
+  if (getAssets) {
+    await beginUiRecording(page);
+    await beginElementCapture(page);
+  }
   await page.screenshot({ path: path.join(frames, '0.jpg'), quality: 90 });
   const times = [0];
   const start = performance.timeOrigin + performance.now();
@@ -136,8 +139,9 @@ try {
     if (click) actionAt = Math.max(began, mediaTime(click.timestamp));
     const target = visibleBounds(bounds, plan.viewport);
     await wait(beat.hold ?? 500);
+    const elements = getAssets ? await readUiElements(page, { origin: start, clipStart: began }) : [];
     timeline.push({ id: beatId(beat, index), caption: currentBeat, action: beat.action, start: began, end: elapsed(),
-      actionAt, target, point: click ? click.point : undefined });
+      actionAt, target, point: click ? click.point : undefined, ...(elements.length ? { elements } : {}) });
   }
   // A click can finish before Chromium swaps its resulting frame. Reserve time
   // for the final visible state, even when the last beat has no hold.

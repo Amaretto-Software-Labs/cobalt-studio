@@ -106,6 +106,35 @@ For a follow-up such as “make the opening title glow,” find the existing tit
 
 For a chat edit, preserve other cuts and existing title IDs. A text-layer edit applies to the current take. Keep action, locator, camera and recording fields intact unless the request calls for changes there.
 
+## Animate a named UI element
+
+Discover targets in the recorded DOM take before editing. Search the user's wording against labels and IDs, scoped to the selected presentation and clip. For “animate the second reply only,” choose its reply bubble and the clip where the reply appears. Preserve the first reply, other shots and presentations. Ask for clarification when the available labels still leave multiple plausible targets.
+
+```sh
+npm run --silent elements -- discover projects/demo --cut main --clip read-second-reply --query 'reply 2'
+```
+
+When connected to an open local Studio project through MCP, use `inspect_clip` for the scoped catalog, `preview_frames` for before/midpoint/settled samples, and `apply_edits` with the inspected revision to save the batch. Reuse animation IDs on retries. The agent client may ask the user to approve the write.
+
+In a storyboard, add `beatElementAnimations` to the chosen cut. It maps clip IDs to arrays of animations. Each animation has a stable `id`, a captured `target` ID, a `preset` (`fade-in`, `slide-up` or `pulse`), a zero-based `startFrame` and a positive `durationFrames`. Frames use the clip’s 24 fps clock. Fit the start and duration inside the clip. When discovery reports first and last observed frames, use them to find the target on screen. The sampled interval may contain gaps. A short animation may start after the action if the element appears during the clip. Review a frame inside its interval.
+
+```json
+{
+  "beatElementAnimations": {
+    "read-second-reply": [
+      {"id":"second-reply-entrance","target":"assistant-reply-2","preset":"slide-up","startFrame":8,"durationFrames":32}
+    ]
+  }
+}
+```
+
+For a local project batch, write a patch with `cut`, `clip` and an `upsert` array of animations. Reuse an existing animation ID to revise it. Use `remove` with animation IDs to delete them. Preview the batch before applying it, then use the preview's `revision` when saving. The project server must be stopped for CLI apply. An edit reuses the recorded take.
+
+```sh
+npm run --silent elements -- preview projects/demo patch.json artifacts/reply-preview --frame 16
+npm run --silent elements -- apply projects/demo patch.json --revision "$REVISION"
+```
+
 ## Add audio
 
 In Studio, **Add → Audio** places an imported clip at the playhead. Select it to adjust its timeline position, source in and out, volume and fades. Overlapping audio clips mix in Film and the exported MP4. Keep imported audio assets with the project when sharing editable work.
@@ -126,6 +155,6 @@ npm run record -- walkthrough.json artifacts/walkthrough-take-1
 
 Inspect the take’s `manifest.json` for completed clips and their timings, and `result.png` for the final state. A failed recording reports the clip and saves `failure.png` when the page is available. Correct the locator, precondition or expected result and retry in a fresh directory.
 
-For script-only delivery, give the file path and say which checks ran. **Apply to timeline** applies text layers to the current take when the walkthrough matches. A changed walkthrough records a new take and starts fresh cuts.
+For script-only delivery, give the file path and say which checks ran. **Apply to timeline** applies text layers and named element animations to the current take when the walkthrough matches. A changed walkthrough records a new take and starts fresh cuts.
 
 An agent can capture the storyboard and export its cut with `npm run --silent headless -- walkthrough.json artifacts/film --cut showcase`. In a Cobalt task, add `--preview-id "$PREVIEW_ID"` to use an existing Enclave page. See the [capture skill](../capture-running-app/SKILL.md) for runtime requirements and outputs.

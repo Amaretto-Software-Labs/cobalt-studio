@@ -10,7 +10,7 @@ import { visibleTitles } from './text-layers.mjs';
 import { Stage } from './stage.jsx';
 import { defaultView } from './stage-navigation.mjs';
 
-export function Preview({ openCutSettings, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, busy, title, editTitle, previewTitle }) {
+export function Preview({ openCutSettings, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, busy, title, editTitle, previewTitle, elements }) {
   const screen = useRef(null);
   const filmSize = outputSize(cut);
   const [panes, { width }] = useElementSize();
@@ -19,7 +19,7 @@ export function Preview({ openCutSettings, effect, editEffect, previewEffect, pl
   const minimum = Math.min(100, Math.floor(available / 4));
   const stageWidth = clamp(Math.round(available * stageRatio), minimum, available - minimum);
   const [stageView, setStageView] = useState(defaultView);
-  const { video, canvas, duration, time, playing, mediaError, setMediaError, playPause, step, view, setView, muted, toggleMute } = playback;
+  const { video, canvas, duration, time, playing, mediaError, replayNotice, buffering, setMediaError, playPause, step, view, setView, muted, toggleMute } = playback;
 
   const shownTitle = title && visibleTitles(cut, Math.min(time, Math.max(0, duration - 1e-7))).find(item => item.id === title.id);
 
@@ -64,7 +64,7 @@ export function Preview({ openCutSettings, effect, editEffect, previewEffect, pl
           <div id="stage-pane" className="video-frame stage-frame" hidden={view === 'film'}>
             {view === 'split' && <span className="preview-label">Stage</span>}
             <Stage visible={view !== 'film'} view={stageView} setView={setStageView} shot={shot} updateShot={updateShot} busy={busy}
-              pause={playback.pauseAtDisplayedTime} capture={capture} cut={cut} time={time} source={capture ? video : undefined} />
+              pause={playback.pauseAtDisplayedTime} elements={elements} capture={capture} cut={cut} time={time} source={capture ? video : undefined} />
           </div>
           {view === 'split' && <ResizeDivider label="Stage and Film" controls="stage-pane film-pane" size={stageWidth}
             min={minimum} max={available - minimum} resize={value => setStageRatio(value / available)} />}
@@ -86,11 +86,13 @@ export function Preview({ openCutSettings, effect, editEffect, previewEffect, pl
           </div>
         </div>
         {mediaError && <p className="media-error" role="alert">{mediaError}</p>}
+        {!mediaError && replayNotice && <p className="media-error" role="status">{replayNotice}</p>}
       </div>
       <div className="transport">
         <div className="transport-time mono">
           <span>{timecode(time, true)}</span>
           <span className="transport-total"> / {timecode(duration)}</span>
+          {buffering && <span className="transport-total" role="status"> · Buffering Film</span>}
         </div>
         <div className="transport-buttons">
           <button type="button" className="icon-button" disabled={!capture} onClick={() => step(-1)} aria-label="Previous clip" title="Previous clip">

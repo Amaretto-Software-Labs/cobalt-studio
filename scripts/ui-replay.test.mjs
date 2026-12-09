@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { chromium } from '@playwright/test';
-import { createCuts } from '../studio/composition.mjs';
-import { beginUiRecording, saveUiRecording } from './ui-replay.mjs';
+import { createCuts, filmProjection, shotAt } from '../studio/composition.mjs';
+import { beginElementCapture, beginUiRecording, openUiReplay, readUiElements, saveUiRecording } from './ui-replay.mjs';
 import { exportCut } from './export-cut.mjs';
 
 test('16× MP4 resolves subpixel UI detail and replays its timed change', async t => {
@@ -70,4 +70,61 @@ test('reordered replay export samples each beat at its original recording time',
   assert.equal(pixels.length, 15 * 3);
   assert.ok(pixels[2] > 200 && pixels[11 * 3 + 2] > 200, 'the second recorded beat plays first and holds');
   assert.ok(pixels[12 * 3] > 200 && pixels[14 * 3] > 200, 'the first recorded beat plays last');
+});
+
+test('named UI elements reveal their native background and seek reproducibly in replay and MP4', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-element-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  await page.setContent(`<style>
+    body { margin: 0; background: rgb(0 90 200); }
+    main { position: absolute; top: 100px; left: 140px; width: 260px; height: 130px; background: rgb(0 180 0); }
+    button { position: absolute; top: 10px; left: 20px; width: 100px; height: 40px; border: 0; background: rgb(230 0 0); color: white; }
+  </style><main><button data-studio-element="action" data-studio-label="Run action">Run</button></main>`);
+  await beginUiRecording(page);
+  await beginElementCapture(page);
+  const start = await page.evaluate(() => Date.now());
+  await page.waitForTimeout(150);
+  const elements = await readUiElements(page, { origin: start, clipStart: 0 });
+  assert.equal(elements.length, 1);
+  const { firstFrame, lastFrame, ...geometry } = elements[0];
+  assert.deepEqual(geometry, { id: 'action', label: 'Run action', x: 160 / 640, y: 110 / 360, width: 100 / 640, height: 40 / 360 });
+  assert.ok(lastFrame >= 3 && lastFrame > firstFrame);
+  const sha = await saveUiRecording(page, dir, start, async () => ({}));
+  const capture = { width: 640, height: 360, duration: 0.5, uiReplaySha256: sha,
+    timeline: [{ id: 'one', caption: '', start: 0, end: 0.5, elements }] };
+  const cut = createCuts(capture).main;
+  cut.shots[0].elementAnimations = [{ id: 'enter', target: 'action', preset: 'slide-up', startFrame: 0, durationFrames: 8 }];
+  const videoPath = path.join(dir, 'demo.mp4');
+  const render = await openUiReplay(browser, videoPath, capture, cut);
+  const first = await render(0);
+  const settled = await render(8 / 24);
+  const moving = await render(4 / 24);
+  assert.equal((await render(0)).data, first.data);
+  assert.equal((await render(4 / 24)).data, moving.data);
+  assert.notEqual(moving.data, first.data);
+  assert.notEqual(moving.data, settled.data);
+
+  const outputPath = path.join(dir, 'named-element.mp4');
+  await exportCut({ capture, cut, videoPath, outputPath });
+  const projection = filmProjection(capture, shotAt(capture, cut, 0), cut);
+  const point = projection.sourceToFilm(170 / 640, 113 / 360);
+  const filmX = Math.round(point.x / 2) * 2;
+  const filmY = Math.round(point.y / 2) * 2;
+  const pixels = (source, x, y, input) => execFileSync('ffmpeg', ['-v', 'error', '-i', source, '-vf', `crop=2:2:${x}:${y},scale=1:1`,
+    '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { input });
+  const previewFirst = pixels('pipe:0', 340, 226, Buffer.from(first.data, 'base64'));
+  const previewSettled = pixels('pipe:0', 340, 226, Buffer.from(settled.data, 'base64'));
+  const faded = pixels('pipe:0', 340, 294, Buffer.from(first.data, 'base64'));
+  const halfVisible = pixels('pipe:0', 340, 294, Buffer.from(moving.data, 'base64'));
+  const encoded = pixels(outputPath, filmX, filmY);
+  assert.ok(previewFirst[1] > 170 && previewFirst[0] < 15, 'the element reveals the native green underneath');
+  assert.ok(previewSettled[0] > 220 && previewSettled[1] < 15, 'the native button returns to its own geometry');
+  assert.ok(faded[1] > 170 && faded[0] < 15, 'the translated button starts transparent');
+  assert.ok(halfVisible[0] > 100 && halfVisible[0] < 130 && halfVisible[1] > 70 && halfVisible[1] < 110,
+    'half of the native button opacity composites at the midpoint');
+  assert.ok(encoded[1] > 165 && encoded[0] < 20, 'the first encoded frame agrees with the replay source');
+  assert.ok(encoded[8 * 3] > 210 && encoded[8 * 3 + 1] < 20, 'the settled encoded frame agrees with the replay source');
 });

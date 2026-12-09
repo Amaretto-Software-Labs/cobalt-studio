@@ -14,9 +14,12 @@
     "shaders:previews": "node scripts/shader-previews.mjs",
     "walkthroughs": "node scripts/walkthroughs.mjs",
     "package:project": "python3 scripts/package-project.py",
-    "headless": "node scripts/headless.mjs"
+    "headless": "node scripts/headless.mjs",
+    "elements": "node scripts/element-edits.mjs",
+    "mcp:elements": "node scripts/element-mcp.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@playwright/test": "1.65.1",
     "lucide-react": "1.77.0",
     "proper-lockfile": "4.1.2",
@@ -24,6 +27,8 @@
     "react-colorful": "5.9.0",
     "react-dom": "19.3.1",
     "rrweb": "2.3.1",
-    "vite": "8.3.8"
+    "vite": "8.3.8",
+    "ws": "8.23.2",
+    "zod": "4.6.7"
   }
 }

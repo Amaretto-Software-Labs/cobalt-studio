@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { validateNewCutElementTiming } from './composition.mjs';
 import { presentationTitle } from './presentations.mjs';
 export function beatId(beat, index) {
   return beat.id ?? 'beat-' + (index + 1);
@@ -53,10 +54,15 @@ export function withCutEditorial(storyboard, cuts, active = storyboard, capture 
     }
     const overrides = { ...next.beatCaptionStyles };
     const beatCaptions = { ...next.beatCaptions };
+    const beatElementAnimations = { ...next.beatElementAnimations };
     for (const shot of cut.shots) {
       const { beatId: id } = shot;
       const shared = styles.get(id);
       if (!styles.has(id)) continue;
+      if (equal(valueForBeat(source?.beatElementAnimations, id), valueForBeat(current?.beatElementAnimations, id))) {
+        if (shot.elementAnimations === undefined) delete beatElementAnimations[id];
+        else beatElementAnimations[id] = shot.elementAnimations;
+      }
       if (captions.has(id) && equal(valueForBeat(source?.beatCaptions, id), valueForBeat(current?.beatCaptions, id))) {
         if (shot.caption === captions.get(id)) delete beatCaptions[id];
         else beatCaptions[id] = shot.caption;
@@ -70,6 +76,8 @@ export function withCutEditorial(storyboard, cuts, active = storyboard, capture 
     else delete next.beatCaptionStyles;
     if (Object.keys(beatCaptions).length) next.beatCaptions = beatCaptions;
     else delete next.beatCaptions;
+    if (Object.keys(beatElementAnimations).length) next.beatElementAnimations = beatElementAnimations;
+    else delete next.beatElementAnimations;
     if (Object.keys(next).length) editorial[id] = next;
     else delete editorial[id];
   }
@@ -109,14 +117,23 @@ export function applyCutEditorial(base, storyboard, cuts, capture = null) {
       const captured = captions.get(shot.beatId);
       const oldCaption = valueForBeat(priorCut?.beatCaptions, shot.beatId) ?? captured;
       const caption = valueForBeat(nextCut?.beatCaptions, shot.beatId) ?? captured;
-      if (equal(prior, style) && oldCaption === caption) return shot;
+      const priorAnimations = valueForBeat(priorCut?.beatElementAnimations, shot.beatId);
+      const animations = valueForBeat(nextCut?.beatElementAnimations, shot.beatId);
+      if (equal(prior, style) && oldCaption === caption && equal(priorAnimations, animations)) return shot;
       const updatedShot = { ...shot };
       if (oldCaption !== caption && caption !== undefined) updatedShot.caption = caption;
+      if (!equal(priorAnimations, animations)) {
+        if (animations === undefined) delete updatedShot.elementAnimations;
+        else updatedShot.elementAnimations = structuredClone(animations);
+      }
       if (style === undefined) delete updatedShot.captionStyle;
       else updatedShot.captionStyle = style;
       return updatedShot;
     });
-    if (!equal(next, cut)) updated[id] = next;
+    if (!equal(next, cut)) {
+      validateNewCutElementTiming(next, capture, cut);
+      updated[id] = next;
+    }
   }
   return updated;
 }
