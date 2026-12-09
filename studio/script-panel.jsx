@@ -1,22 +1,82 @@
 // SPDX-License-Identifier: MIT
-import React, { useState } from 'react';
-import { ListVideo, MessagesSquare } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { Copy, ExternalLink, ListVideo, MessagesSquare } from 'lucide-react';
 import { PanelTabs } from './panel-tabs.jsx';
 import { ScriptChat } from './script-agent.jsx';
 import { hostCapability } from './host.mjs';
 
+function CopyFeedback({ feedback, label }) {
+  const active = feedback?.label === label;
+  return <div role="status" className={active && feedback.failed ? 'agent-feedback error' : 'agent-feedback'}>
+    {active && feedback.message}
+  </div>;
+}
+
+function AgentAddress({ label, value, copy, feedback }) {
+  const id = useId();
+  return <div className="agent-address">
+    <label htmlFor={id}>{label}</label>
+    <div>
+      <input id={id} type="text" readOnly value={value} title={value} />
+      <button type="button" className="button" aria-label={'Copy ' + label} onClick={() => copy(value, label)}>
+        <Copy size={14} aria-hidden="true" />
+      </button>
+    </div>
+    <CopyFeedback feedback={feedback} label={label} />
+  </div>;
+}
+
 function AgentHandoff({ agent }) {
   const [client, setClient] = useState('chatgpt');
-  const prompt = `Open my Studio project ${agent.projectUrl} using ${agent.mcpUrl}.`;
-  return <section className="script-chat"><h2>Work with an agent</h2>
-    <label>Agent <select value={client} onChange={event => setClient(event.target.value)}>
-      <option value="chatgpt">ChatGPT</option><option value="other">Another MCP client</option>
-    </select></label>
-    {client === 'chatgpt' && <p><a href={agent.chatGptUrl ?? 'https://chatgpt.com/'} target="_blank" rel="noreferrer">Open ChatGPT</a></p>}
-    <p>Connect your agent to the Studio MCP endpoint:</p><code>{agent.mcpUrl}</code>
-    <p>Project: <code>{agent.projectUrl}</code></p>
-    <p>Ask your agent to open this project and describe the changes you want.</p>
-    <button type="button" className="button" onClick={() => navigator.clipboard.writeText(prompt)}>Copy prompt</button>
+  const [feedback, setFeedback] = useState(null);
+  const titleId = useId();
+  const endpoint = URL.parse(agent.mcpUrl, location.href);
+  const local = /^(localhost|.*[.]localhost|127[.].*|0[.]0[.]0[.]0|\[::1\])$/.test(endpoint?.hostname ?? '');
+  const supportsChatGpt = endpoint?.protocol === 'https:' && !local;
+  const chatGpt = supportsChatGpt && client === 'chatgpt';
+  const prompt = `Use Cobalt Studio to open this project: ${agent.projectUrl}`;
+  async function copy(value, label) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setFeedback({ message: label + ' copied.', failed: false, label });
+    } catch {
+      setFeedback({ message: 'Clipboard unavailable. Select and copy the ' + label.toLowerCase() + '.', failed: true, label });
+    }
+  }
+
+  return <section className="agent-handoff" aria-labelledby={titleId}>
+    <h2 id={titleId}>Connect an agent</h2>
+    {supportsChatGpt && <label className="agent-client">
+      Client
+      <select value={client} onChange={event => { setClient(event.target.value); setFeedback(null); }}>
+        <option value="chatgpt">ChatGPT</option>
+        <option value="other">Another MCP client</option>
+      </select>
+    </label>}
+    {!supportsChatGpt && <p>Use an MCP client that can reach this server. ChatGPT requires a public HTTPS endpoint.</p>}
+
+    <ol className="agent-steps">
+      <li>
+        <h3>Add the Studio server</h3>
+        <p>{chatGpt ? 'In ChatGPT Plugins, add a custom MCP server. Paste the Studio server URL and sign in when prompted.'
+          : 'Add a remote MCP server in your client. Paste the Studio server URL, select Streamable HTTP if asked, then sign in.'}</p>
+        <AgentAddress label="Server URL" value={agent.mcpUrl} copy={copy} feedback={feedback} />
+        {chatGpt && <a className="button primary agent-action" href={agent.chatGptUrl ?? 'https://chatgpt.com/'} target="_blank" rel="noreferrer">
+          Open ChatGPT <ExternalLink size={13} aria-hidden="true" />
+        </a>}
+      </li>
+      <li>
+        <h3>Open this project</h3>
+        <p>{chatGpt ? 'Select the Studio plugin in a chat. Paste the prompt and describe what you want to change.'
+          : 'Paste the prompt into your client, then describe what you want to change.'}</p>
+        <AgentAddress label="Project URL" value={agent.projectUrl} copy={copy} feedback={feedback} />
+        <button type="button" className={`button agent-action${chatGpt ? '' : ' primary'}`} onClick={() => copy(prompt, 'Prompt')}>
+          <Copy size={14} aria-hidden="true" /> Copy prompt
+        </button>
+        <CopyFeedback feedback={feedback} label="Prompt" />
+        {feedback?.failed && feedback.label === 'Prompt' && <textarea readOnly aria-label="Prompt" value={prompt} />}
+      </li>
+    </ol>
   </section>;
 }
 

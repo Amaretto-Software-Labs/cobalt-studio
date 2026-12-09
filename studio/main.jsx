@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Circle, FolderOpen, Folders, LoaderCircle, Redo2, RotateCw, Save, Undo2 } from 'lucide-react';
 import { sameRecording, withCutEditorial } from './script-editorial.mjs';
@@ -39,7 +39,7 @@ function scriptTitle(script, savedTitle) {
   }
 }
 
-function Header({ busy, record, edit, save, canSave, history, openProjects }) {
+function Header({ busy, record, edit, save, canSave, history, openProjects, accountMount }) {
   return (
     <header className="header">
       <div className="brand">
@@ -67,6 +67,7 @@ function Header({ busy, record, edit, save, canSave, history, openProjects }) {
       </div>
       <div className="header-utilities">
         <ThemePicker />
+        {accountMount && <div className="header-account" ref={accountMount} />}
       </div>
     </header>
   );
@@ -126,11 +127,22 @@ export function App() {
   const dirty = Boolean(drafts[selected]);
   const hasDrafts = Object.keys(drafts).length > 0;
   const unsaved = hasDrafts || state.scriptDirty;
-  const beforeSwitch = useRef(null);
-  beforeSwitch.current = () => unsaved ? state.save() : Promise.resolve(true);
   const host = globalThis.studioHost;
+  const saveBeforeLeaving = useRef(null);
+  const beforeLeave = useCallback(() => saveBeforeLeaving.current(), []);
+  useLayoutEffect(() => {
+    saveBeforeLeaving.current = () => unsaved ? state.save() : Promise.resolve(true);
+  });
+  useLayoutEffect(() => {
+    if (typeof host?.setBeforeLeave !== 'function') return;
+    host.setBeforeLeave(beforeLeave);
+    return () => { host.setBeforeLeave(null); };
+  }, [host, beforeLeave]);
+
+  const setAccountMount = useCallback(element => { host.setAccountMount(element); }, [host]);
+  const accountMount = typeof host?.setAccountMount === 'function' ? setAccountMount : undefined;
   const openProjects = typeof host?.openProjects === 'function'
-    ? () => host.openProjects({ beforeSwitch: () => beforeSwitch.current() })
+    ? () => host.openProjects({ beforeSwitch: beforeLeave })
     : undefined;
 
   useEffect(() => {
@@ -149,7 +161,7 @@ export function App() {
   if (!project || !cut) {
     return (
       <div className="studio">
-        <Header busy openProjects={openProjects} />
+        <Header busy openProjects={openProjects} accountMount={accountMount} />
         <div className="startup" role={status.error ? 'alert' : 'status'}>
           {status.error ? <p>{status.message}</p> : <p><LoaderCircle className="spin" size={18} /> Loading the studio…</p>}
           {status.error && <button className="button primary" onClick={state.reload}>Retry</button>}
@@ -354,9 +366,9 @@ export function App() {
 
   return (
     <div className="studio">
-      {confirmation}
-      <Header busy={busy} history={history} canSave={unsaved} openProjects={openProjects}
+      <Header busy={busy} history={history} canSave={unsaved} openProjects={openProjects} accountMount={accountMount}
         edit={() => { playback.pause(); setScriptOpen(true); }} record={recordDraft} save={() => state.save()} />
+      {confirmation}
       <Workbench layout={layout} busy={busy}
         timeline={<Timeline presentations={<Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}
           disabled={editingLocked} busy={busy} error={status.error && ['save', 'presentations'].includes(status.operation) ? status.message : ''} />}

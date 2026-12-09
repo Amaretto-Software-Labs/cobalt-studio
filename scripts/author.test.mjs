@@ -196,6 +196,109 @@ test('File offers Projects only for a host with a project picker', async t => {
   await expect(page.locator('html')).toHaveAttribute('data-switch-allowed', 'true');
 });
 
+test('the hosted account slot and leave handler stay mounted across project load and save', async t => {
+  const { page, origin } = await openStudio(t);
+  await page.goto(origin);
+  await expect(page.getByRole('button', { name: 'Record demo' })).toBeEnabled();
+  await expect(page.locator('.header-account')).toHaveCount(0);
+
+  await page.addInitScript(() => {
+    window.accountMounts = [];
+    window.leaveHandlers = [];
+    window.studioHost = {
+      embedded: true,
+      setAccountMount(element) {
+        window.accountMounts.push(element);
+        if (!element) return;
+        const button = document.createElement('button');
+        button.textContent = 'Test account';
+        element.append(button);
+      },
+      setBeforeLeave(handler) {
+        window.leaveHandlers.push(handler);
+      },
+    };
+  });
+  const failProject = route => route.fulfill({ status: 500, json: { error: 'Project could not be loaded.' } });
+  await page.route('**/api/project', failProject);
+  await page.reload();
+  await page.evaluate(async () => {
+    const { mountStudio } = await import('/main.jsx');
+    window.unmountStudio = mountStudio(document.querySelector('#root'));
+  });
+  const header = page.getByRole('banner');
+  const account = header.getByRole('button', { name: 'Test account' });
+  await expect(account).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await page.unroute('**/api/project', failProject);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('button', { name: 'Record demo' })).toBeEnabled();
+  assert.deepEqual(await page.evaluate(() => [window.accountMounts.length, window.leaveHandlers.length]), [1, 1]);
+  assert.equal(await page.evaluate(() => window.accountMounts[0].matches('.header-utilities > :last-child')), true);
+
+  await chooseAction(page, 'File', 'Load');
+  const source = page.getByRole('textbox', { name: 'Storyboard JSON', exact: true });
+  const edited = { ...JSON.parse(await source.inputValue()), title: 'Saved before leaving' };
+  const save = page.waitForRequest(request => request.url().endsWith('/api/save'));
+  await source.fill(JSON.stringify(edited));
+  assert.equal(await page.evaluate(() => window.leaveHandlers[0]()), true);
+  assert.equal(JSON.parse((await save).postDataJSON().script).title, edited.title);
+
+  await page.evaluate(() => window.unmountStudio());
+  await expect(account).toHaveCount(0);
+  assert.deepEqual(await page.evaluate(() => [window.accountMounts.at(-1), window.leaveHandlers.at(-1)]), [null, null]);
+});
+
+test('hosted agent connections adapt to the server and keep controls usable in a narrow panel', async t => {
+  const { page, origin } = await openStudio(t);
+  await page.addInitScript(() => {
+    const local = new URLSearchParams(location.search).has('loopback');
+    window.studioHost = {
+      capabilities: { localAgent: false },
+      externalAgent: {
+        mcpUrl: local ? 'http://localhost:5752/mcp' : 'https://studio.example.com/deployments/long-studio-name/mcp',
+        projectUrl: 'https://studio.example.com/projects/1c40a9dd-623c-43e4-8e33-2f129bc36c47',
+      },
+    };
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      async writeText(value) {
+        if (window.failClipboard) throw new Error('Clipboard disabled');
+        window.copiedText = value;
+      },
+    } });
+  });
+  await page.goto(origin);
+  const panel = page.getByRole('tabpanel', { name: 'Chat' });
+  await expect(panel.getByRole('heading', { name: 'Connect an agent' })).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible();
+  const handoff = panel.locator('.agent-handoff');
+
+  await page.getByRole('separator', { name: 'Resize Chat', exact: true }).press('Home');
+  assert.equal(await handoff.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+  await panel.getByRole('button', { name: 'Copy Server URL' }).click();
+  assert.equal(await page.evaluate(() => window.copiedText), 'https://studio.example.com/deployments/long-studio-name/mcp');
+  await expect(panel.getByRole('status').filter({ hasText: 'Server URL copied.' })).toBeVisible();
+  await panel.getByLabel('Client').selectOption('other');
+  await expect(panel.getByRole('link', { name: 'Open ChatGPT' })).toHaveCount(0);
+  await expect(panel.getByText('Streamable HTTP', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Collapse Chat' }).click();
+  await expect(handoff).not.toBeVisible();
+  await page.getByRole('button', { name: 'Expand Chat' }).click();
+  await expect(handoff).toBeVisible();
+
+  await page.goto(origin + '?loopback');
+  await expect(panel.getByRole('link', { name: 'Open ChatGPT' })).toHaveCount(0);
+  await expect(panel.getByText('ChatGPT requires a public HTTPS endpoint.', { exact: false })).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 800 });
+  assert.equal(await handoff.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+  await panel.getByRole('button', { name: 'Copy Project URL' }).click();
+  assert.equal(await page.evaluate(() => window.copiedText), await panel.getByRole('textbox', { name: 'Project URL', exact: true }).inputValue());
+  await page.evaluate(() => { window.failClipboard = true; });
+  await panel.getByRole('button', { name: 'Copy prompt' }).click();
+  await expect(panel.getByRole('status').filter({ hasText: 'Clipboard unavailable. Select and copy the prompt.' })).toBeVisible();
+  await expect(panel.getByRole('textbox', { name: 'Prompt' })).toHaveValue(/studio.example.com\/projects/);
+});
+
 test('expanded theme picker remembers separate palettes and follows the system', async t => {
   const { page, origin } = await openStudio(t);
   const trigger = page.getByRole('banner').getByRole('button', { name: 'Choose a theme' });
