@@ -14,7 +14,9 @@ import { validate } from './storyboard.mjs';
 import { applyCutEditorial, sameRecording, withCutEditorial } from '../studio/script-editorial.mjs';
 import { createCuts, validateCut } from '../studio/composition.mjs';
 import { allVideos } from '../studio/video-clips.mjs';
-import { presentationSpecs, validPresentationTitle } from '../studio/presentations.mjs';
+import { presentationSpecs } from '../studio/presentations.mjs';
+import { editHostedPresentations } from '../studio/host-presentations.mjs';
+import { reuseHostedTake } from '../studio/host-reuse-take.mjs';
 import { uploadAudio, verifyAudio } from '../studio/audio-store.mjs';
 import { uploadVideo, verifyVideos } from '../studio/video-store.mjs';
 import { uploadBackground, readBackground } from '../studio/background-store.mjs';
@@ -99,48 +101,15 @@ async function archiveCutProject(previous) {
   await writeJson(path.join(folder, 'project.json'), previous);
 }
 
-async function editPresentations({ action, id, title, baseCuts }, res) {
-  if (!isDeepStrictEqual(baseCuts, project.cuts)) {
-    return json(res, 409, { code: 'stale_project', error: 'Presentations changed in another editor. Reload the project.' });
+async function editPresentations(body, res) {
+  try {
+    const result = editHostedPresentations(project, body, { same: isDeepStrictEqual, validateStoryboard: validate });
+    await persistProject(result.project);
+    return json(res, 200, result);
+  } catch (error) {
+    if (error.code === 'stale_project') return json(res, 409, { code: error.code, error: error.message });
+    throw error;
   }
-  if (!['create', 'rename', 'duplicate', 'delete'].includes(action)) throw new Error('Unknown presentation operation.');
-  if (action !== 'delete' && !validPresentationTitle(title)) throw new Error('Enter a presentation name of up to 120 characters.');
-  if (action !== 'create' && !Object.hasOwn(project.cuts, id)) throw new Error('Select an existing presentation.');
-  const cuts = { ...project.cuts };
-  const exports = { ...project.exports };
-  let selected = id;
-  if (action === 'delete') {
-    if (Object.keys(cuts).length === 1) throw new Error('Keep at least one presentation.');
-    delete cuts[id];
-    delete exports[id];
-    selected = Object.keys(cuts)[0];
-  } else if (action === 'rename') {
-    cuts[id] = { ...cuts[id], title: title.trim() };
-  } else {
-    selected = 'p-' + randomUUID();
-    cuts[selected] = action === 'duplicate'
-      ? { ...structuredClone(cuts[id]), id: selected, title: title.trim() }
-      : createCuts(project.capture, { ...project.storyboard, cuts: { [selected]: { title: title.trim() } } })[selected];
-  }
-  function updateScript(script) {
-    const next = withCutEditorial(script, project.cuts, project.storyboard, project.capture);
-    const specs = { ...next.cuts };
-    if (action === 'delete') delete specs[id];
-    else if (action === 'rename') specs[id] = { ...specs[id], title: cuts[id].title };
-    else specs[selected] = { ...(action === 'duplicate' ? specs[id] : {}), title: cuts[selected].title };
-    return { ...next, cuts: specs };
-  }
-  const next = { ...project, cuts, storyboard: updateScript(project.storyboard), exports, chatRevision: randomUUID() };
-  if (project.scriptDraft) next.scriptDraft = updateScript(project.scriptDraft);
-  if (project.editorText) {
-    try {
-      const draft = JSON.parse(project.editorText);
-      validate(draft);
-      next.editorText = JSON.stringify(updateScript(draft), null, 2);
-    } catch { /* Preserve incomplete JSON while the user is editing. */ }
-  }
-  await persistProject(next);
-  return json(res, 200, { project: next, selected });
 }
 
 async function saveChanges(body, res) {
@@ -262,30 +231,19 @@ async function applyChat(body, res) {
 }
 
 async function reuseTake(body, res) {
-  if ((project.chatRevision ?? null) !== body.chatRevision || !project.capture) {
-    return json(res, 409, { code: 'stale_project', error: 'The current script or take changed. Reload the project to continue.' });
+  try {
+    validate(body.storyboard);
+    const result = reuseHostedTake(project, body);
+    for (const cut of Object.values(result.editorialEdit.after)) {
+      validateCut(cut, project.capture);
+      await verifyAudio(dir, cut);
+    }
+    await persistProject(result.project);
+    return json(res, 200, result);
+  } catch (error) {
+    if (error.code === 'stale_project') return json(res, 409, { code: error.code, error: error.message });
+    throw error;
   }
-  validate(body.storyboard);
-  if (!sameRecording(project.storyboard, body.storyboard)) {
-    throw new Error('Record this storyboard to apply its walkthrough changes.');
-  }
-  const base = withCutEditorial(project.storyboard, project.cuts, project.storyboard, project.capture);
-  const { after, retained, removed } = revisePresentations(base, body.storyboard, project.cuts, project.capture);
-  const before = {};
-  const exports = { ...project.exports };
-  for (const id of removed) delete exports[id];
-  for (const [id, cut] of Object.entries(after)) {
-    validateCut(cut, project.capture);
-    await verifyAudio(dir, cut);
-    before[id] = project.cuts[id];
-    delete exports[id];
-  }
-  const updated = { ...project, storyboard: body.storyboard, cuts: retained,
-    exports, chatRevision: randomUUID() };
-  delete updated.editorText;
-  delete updated.scriptDraft;
-  await persistProject(updated);
-  return json(res, 200, { project, editorialEdit: { before, after } });
 }
 
 async function serveMedia(req, res, url) {

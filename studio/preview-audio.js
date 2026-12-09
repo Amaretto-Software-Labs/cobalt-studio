@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { hostFetch } from './host.mjs';
 import { VIDEO_FPS } from './video-clips.mjs';
 
 export function createPreviewAudio(reportError) {
@@ -24,7 +25,7 @@ export function createPreviewAudio(reportError) {
     const decoder = context;
     const entry = {
       controller,
-      promise: fetch('/media/audio/' + encodeURIComponent(asset), { signal: controller.signal }).then(response => {
+      promise: hostFetch('/media/audio/' + encodeURIComponent(asset), { signal: controller.signal }).then(response => {
         if (!response.ok) throw new Error('Audio download failed.');
         return response.arrayBuffer();
       }).then(data => decoder.decodeAudioData(data)).catch(error => {

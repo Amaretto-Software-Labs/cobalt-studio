@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+import { hostMediaUrl } from './host.mjs';
+import { hostFetch } from './host.mjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { ShaderGallery } from './shader-gallery.jsx';
 import { InspectorSection } from './inspector-section.jsx';
@@ -25,7 +27,7 @@ export function BackgroundPicker({ openGallery, image, color, change, shader, ch
       if (file.size > 16 * 1024 * 1024) throw new Error('Choose an image smaller than 16 MiB.');
       const bitmap = await createImageBitmap(file);
       bitmap.close();
-      const response = await fetch('/api/backgrounds', { method: 'POST', body: file, signal: controller.signal });
+      const response = await hostFetch('/api/backgrounds', { method: 'POST', body: file, signal: controller.signal });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       if (!controller.signal.aborted) latest.current({ backgroundImage: result.id });
@@ -42,7 +44,7 @@ export function BackgroundPicker({ openGallery, image, color, change, shader, ch
           onClick={() => change({ backgroundColor: '#0f172a' })}><PaintBucket size={15} />Solid color</button>}
     <input ref={input} hidden type="file" accept="image/png,image/jpeg,image/webp" aria-label="Film background image" onChange={upload} />
     <button className="button target-button" type="button" disabled={loading} onClick={() => input.current.click()}>
-      {image ? <img className="background-thumb" src={'/media/backgrounds/' + image} alt="" /> : <ImagePlus size={15} />}
+      {image ? <img className="background-thumb" src={hostMediaUrl('/media/backgrounds/' + image)} alt="" /> : <ImagePlus size={15} />}
       {loading ? 'Loading image…' : image ? 'Change image' : 'Choose image'}
     </button>
     <ShaderGallery initiallyOpen={openGallery} label="Background shader" background value={shader?.preset ?? 'none'} change={preset =>

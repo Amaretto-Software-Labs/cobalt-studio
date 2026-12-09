@@ -27,6 +27,8 @@ import { StudioStatusBar } from './status-bar.jsx';
 import { Presentations } from './presentations.jsx';
 import { EditorPanel, PublishPanel } from './publish-panel.jsx';
 import './styles.css';
+export { editHostedPresentations } from './host-presentations.mjs';
+export { reuseHostedTake } from './host-reuse-take.mjs';
 
 function scriptTitle(script, savedTitle) {
   try {
@@ -69,7 +71,7 @@ function Header({ busy, record, edit, save, canSave, history }) {
   );
 }
 
-function App() {
+export function App() {
   const [confirm, confirmation] = useConfirmation();
   const state = useProject();
   const layout = usePanelLayout();
@@ -400,4 +402,10 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+export function mountStudio(element) {
+  const root = createRoot(element);
+  root.render(<App />);
+  return () => root.unmount();
+}
+
+if (!globalThis.studioHost?.embedded) mountStudio(document.getElementById('root'));

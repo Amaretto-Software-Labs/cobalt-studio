@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { hostFetch } from './host.mjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { Music, Trash2 } from 'lucide-react';
 import { InspectorSection } from './inspector-section.jsx';
@@ -34,7 +35,7 @@ export function AudioImport({ time, close, insert }) {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch('/api/audio', { method: 'POST', body: file, signal: controller.signal });
+      const response = await hostFetch('/api/audio', { method: 'POST', body: file, signal: controller.signal });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       insert({ id: crypto.randomUUID(), asset: result.asset, name: file.name.slice(0, 200), frames: result.frames,

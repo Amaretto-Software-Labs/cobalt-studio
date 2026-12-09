@@ -25,7 +25,7 @@ function recordLocal(script, take) {
   });
 }
 
-export async function headless(args, { connectPreview } = {}) {
+export async function headless(args, { connectPreview, resumePreview } = {}) {
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
     'preview-id': { type: 'string' }, cut: { type: 'string' }, 'capture-only': { type: 'boolean' }, help: { type: 'boolean' },
   } });
@@ -46,7 +46,7 @@ export async function headless(args, { connectPreview } = {}) {
   const take = path.join(dir, 'takes', 'source');
   if (previewId) {
     const { recordPreview } = await import('./record-preview.mjs');
-    await recordPreview(plan, take, previewId, connectPreview);
+    await recordPreview(plan, take, previewId, connectPreview, resumePreview);
   } else {
     await recordLocal(script, take);
   }

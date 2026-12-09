@@ -76,11 +76,16 @@ export function previewStartUrl(pageUrl, route, previewId) {
   return start.href;
 }
 
-export async function recordPreview(plan, take, previewId, connect = connectPreview) {
+export async function recordPreview(plan, take, previewId, connect = connectPreview, resume) {
   await mkdir(take, { recursive: true });
+  if (resume) {
+    const { measured, media } = await resume();
+    return materialize(take, plan, measured, media);
+  }
   const session = await connect({ previewId, recording: true, resultPath: path.join(take, 'session.json') });
   try {
     const page = session.page;
+    const signal = session.signal;
     const start = previewStartUrl(page.url(), plan.start, previewId);
     if (start !== page.url()) await page.goto(start, { waitUntil: 'domcontentloaded' });
     await page.getByRole(plan.ready.role, { name: plan.ready.name, exact: true }).waitFor({ timeout: 90000 });
@@ -88,6 +93,7 @@ export async function recordPreview(plan, take, previewId, connect = connectPrev
     const measured = [];
     const result = await session.run(async () => {
       for (const [index, beat] of plan.clips.entries()) {
+        signal?.throwIfAborted();
         const id = beatId(beat, index);
         await session.step(id, async activePage => {
           const began = performance.now();
@@ -95,11 +101,11 @@ export async function recordPreview(plan, take, previewId, connect = connectPrev
           let actionOffset = 0;
           const box = await playBeat(activePage, beat, 32, { measureTarget: true,
             onAction: () => { actionOffset = (performance.now() - began) / 1000; } });
-          await wait(beat.hold ?? 500);
+          await wait(beat.hold ?? 500, undefined, { signal });
           measured.push({ id, caption: beatCaption(beat), action: beat.action, box, size, actionOffset });
         });
       }
-    }, { record: true });
+    }, { record: true, beforeFinalize: recording => session.checkpointRecording?.(recording, measured) });
     if (result.execution.status !== 'passed' || result.recording.status !== 'ready')
       throw new Error(result.recording.error || 'Enclave could not finalize the storyboard recording.');
     await materialize(take, plan, measured, result.recording.value);

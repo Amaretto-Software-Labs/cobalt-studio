@@ -52,7 +52,7 @@ export async function openUiReplay(browser, videoPath, capture, cut) {
   if (createHash('sha256').update(bytes).digest('hex') !== capture.uiReplaySha256) {
     throw new Error('The recorded UI has changed. Restore the original UI recording to export this take.');
   }
-  const { events, assets, start } = JSON.parse(gunzipSync(bytes));
+  const { events, assets, start } = JSON.parse(gunzipSync(bytes, { maxOutputLength: 64 * 1024 * 1024 }));
   const page = await browser.newPage({ viewport: { width: capture.width, height: capture.height },
     colorScheme: capture.colorScheme ?? 'dark', serviceWorkers: 'block' });
   await page.context().route('**/*', route => {

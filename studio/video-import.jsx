@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { hostFetch } from './host.mjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { FileVideo } from 'lucide-react';
 import { MediaFilePicker } from './media-file-picker.jsx';
@@ -41,7 +42,7 @@ export function VideoImport({ cut, beatIndex, time, close, insert }) {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch('/api/videos', { method: 'POST', body: file, signal: controller.signal });
+      const response = await hostFetch('/api/videos', { method: 'POST', body: file, signal: controller.signal });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       const video = { asset: result.asset, frames: result.frames, name: file.name.slice(0, 200),

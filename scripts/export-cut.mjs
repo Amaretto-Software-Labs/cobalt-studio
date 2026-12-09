@@ -9,6 +9,8 @@ import { filmDuration, visibleVideos } from '../studio/video-clips.mjs';
 import { TEXT_FONT_FILE } from '../studio/text-layers.mjs';
 import { FPS, outputSize, validateCut, captureForCut, sourceTimeAt } from '../studio/composition.mjs';
 
+const mp4Input = ['-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0'];
+
 function startFfmpeg(args, stdio) {
   const process = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio });
   let diagnostics = '';
@@ -45,7 +47,8 @@ async function* readJpegBatches(stream, batchSize) {
 }
 
 export async function openFramePage(browser, size, background) {
-  const page = await browser.newPage({ viewport: size });
+  const page = await browser.newPage({ viewport: size, serviceWorkers: 'block' });
+  await page.route('**/*', route => route.abort());
   const site = 'http://127.0.0.1/author/';
   await page.route(site, route => route.fulfill({ contentType: 'text/html',
     body: '<!doctype html><meta charset="utf-8"><canvas></canvas>' }));
@@ -117,7 +120,7 @@ async function* editedVideoFrames(videoPath, timeline, total) {
     if (beat.video) { yield* emptyFrames(count); continue; }
     const sourceFrame = Math.floor(sourceTimeAt(beat, first / FPS) * FPS + 1e-8);
     const available = Math.max(1, Math.ceil(beat.sourceEnd * FPS - 1e-8) - sourceFrame);
-    const decoder = startFfmpeg(['-threads', '2', '-ss', String(sourceFrame / FPS), '-i', path.resolve(videoPath),
+    const decoder = startFfmpeg(['-threads', '2', '-ss', String(sourceFrame / FPS), ...mp4Input, '-i', path.resolve(videoPath),
       '-map', '0:v:0', '-an', '-vf', `fps=${FPS},trim=end_frame=${available},tpad=stop_mode=clone:stop=${count}`,
       '-frames:v', String(count), '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2', '-threads', '2', 'pipe:1'],
     ['ignore', 'pipe', 'pipe']);
@@ -136,7 +139,7 @@ function* emptyFrames(count) {
 }
 
 async function* clipImages(file, firstFrame) {
-  const decoder = startFfmpeg(['-threads', '2', '-ss', String(firstFrame / FPS), '-i', file, '-map', '0:v:0',
+  const decoder = startFfmpeg(['-threads', '2', '-ss', String(firstFrame / FPS), ...mp4Input, '-i', file, '-map', '0:v:0',
     '-an', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2', '-threads', '2', 'pipe:1'], ['ignore', 'pipe', 'pipe']);
   try {
     for await (const batch of readJpegBatches(decoder.process.stdout, 1)) yield batch[0].data;
@@ -182,7 +185,7 @@ function audioMixArgs(clips, audioDir, totalFrames, webm) {
   const chains = [];
   const labels = [];
   for (const [index, clip] of clips.entries()) {
-    inputs.push('-i', path.join(audioDir, clip.asset));
+    inputs.push('-protocol_whitelist', 'file', '-f', 'wav', '-i', path.join(audioDir, clip.asset));
     const filters = [
       `atrim=start_sample=${samples(clip.inFrame)}:end_sample=${samples(clip.outFrame)}`,
       'asetpts=PTS-STARTPTS',
@@ -232,7 +235,7 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
     const pictureFrames = Math.min(totalFrames, Math.ceil(capture.duration * FPS - 1e-8));
     // Sequential decoding avoids repeatedly seeking to earlier keyframes inside the source GOP.
     if (!capture.uiReplaySha256 && capture === sourceCapture) decoder = startFfmpeg([
-      '-threads', '2', '-i', path.resolve(videoPath), '-map', '0:v:0', '-an',
+      '-threads', '2', ...mp4Input, '-i', path.resolve(videoPath), '-map', '0:v:0', '-an',
       '-vf', `fps=${FPS},tpad=stop_mode=clone:stop_duration=0.1`, '-frames:v', String(pictureFrames),
       '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2', '-threads', '2', 'pipe:1',
     ], ['ignore', 'pipe', 'pipe']);

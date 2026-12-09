@@ -1,0 +1,18 @@
+# Embedding Studio
+
+The browser entry point exports `mountStudio(element)`, which returns an unmount function. Set `globalThis.studioHost` before loading the entry point:
+
+```js
+globalThis.studioHost = {
+  embedded: true,
+  capabilities: { localAgent: false },
+  fetch: (input, init) => /* return a Response */,
+  mediaUrl: path => /* return a browser-readable URL */,
+};
+```
+
+`fetch` handles the editor's `/api/*` requests and audio downloads. It must preserve the response shapes and conflict errors expected by the local host. `mediaUrl` resolves image, video and thumbnail paths synchronously. An authenticated host can preload private assets as object URLs and revoke them after unmounting. Capture video URLs in the project snapshot must likewise be browser-readable. The host owns authentication, persistence, authorization, project selection and asset lifetime. Set `localAgent` to false when the local CLI-backed chat service is unavailable. The default local host uses same-origin fetch, paths and chat.
+
+Build the browser bundle with `npx vite build --config vite.embedding.config.mjs`. Serve the contents of `dist/embedded/` from the same release as the renderer. The entry point is `studio.js`, its stylesheet is `studio.css`, and `sample.json` and `authoring-guide.md` describe a starting project for that release.
+
+A successful main build publishes a `studio-<commit>` GitHub release. The signed manifest pairs the editor archive, authoring skill and digest-pinned Chromium/FFmpeg engine image. Verify its build attestation before consuming it. The standalone app continues to launch with `npm start`.

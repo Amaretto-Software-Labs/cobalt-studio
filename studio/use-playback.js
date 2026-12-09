@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { hostMediaUrl } from './host.mjs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { filmDuration, visibleVideos } from './video-clips.mjs';
 import { releaseVideos, syncVideos } from './preview-videos.js';
@@ -60,7 +61,7 @@ export function usePlayback(capture, cut) {
     if (!backgroundId) { setBackground(null); return; }
     let active = true;
     const image = new Image();
-    image.src = '/media/backgrounds/' + backgroundId;
+    image.src = hostMediaUrl('/media/backgrounds/' + backgroundId);
     image.decode().then(() => { if (active) setBackground({ id: backgroundId, image }); })
       .catch(() => { if (active) setMediaError('Could not load the film background.'); });
     return () => { active = false; };

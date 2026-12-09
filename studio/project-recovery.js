@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 const prefix = 'cobalt-studio/draft/';
-const scopeKey = (scope, captureId) => prefix + scope + '/' + (captureId ?? 'no-capture') + '/';
+const projectKey = scope => prefix + scope + '/';
+const scopeKey = (scope, captureId) => projectKey(scope) + (captureId ?? 'no-capture') + '/';
 
 export function storeProjectDraft(scope, captureId, drafts, script, savedScript, inFlight) {
   const scriptEdited = script !== savedScript || (typeof inFlight?.script === 'string' && script !== inFlight.script);
@@ -10,6 +11,7 @@ export function storeProjectDraft(scope, captureId, drafts, script, savedScript,
   try {
     localStorage.setItem(key, JSON.stringify(snapshot));
     sessionStorage.setItem(scopeKey(scope, captureId), key);
+    sessionStorage.setItem(projectKey(scope), key);
     return key;
   } catch {
     // Browsers may disable storage or exhaust the quota.
@@ -29,23 +31,29 @@ export function recoverProjectDraft(scope, project, currentScript) {
   if (!scope) return null;
   const search = scopeKey(scope, project.capture?.id);
   try {
-    const ownKey = sessionStorage.getItem(search);
+    const ownKey = sessionStorage.getItem(projectKey(scope)) ?? sessionStorage.getItem(search);
+    const projectSearch = projectKey(scope);
     let latest;
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (!key?.startsWith(search)) continue;
+      if (!key?.startsWith(projectSearch)) continue;
       const snapshot = JSON.parse(localStorage.getItem(key));
       if (!snapshot?.drafts) continue;
       if (key === ownKey || !latest || snapshot.time > latest.snapshot.time) latest = { key, snapshot };
       if (key === ownKey) break;
     }
     if (!latest) return null;
+    if (!latest.key.startsWith(search)) {
+      return { drafts: {}, script: currentScript, scriptBase: currentScript, conflict: true, foreignDraft: latest.snapshot };
+    }
     const { drafts, script, savedScript, inFlight } = latest.snapshot;
     let conflict = false;
+    let missingCut = false;
     const edits = {};
     for (const [id, draft] of Object.entries(drafts)) {
       const current = project.cuts[id];
-      if (!current || equal(draft.cut, current)) continue;
+      if (!current) { conflict = true; missingCut = true; continue; }
+      if (equal(draft.cut, current)) continue;
       const saving = inFlight?.edits.find(edit => edit.cut.id === id);
       const baseCut = saving && equal(saving.cut, current) ? current : draft.baseCut;
       conflict ||= !equal(baseCut, current);
@@ -54,9 +62,10 @@ export function recoverProjectDraft(scope, project, currentScript) {
     const editedScript = script ?? currentScript;
     const scriptBase = inFlight?.script === currentScript ? currentScript : savedScript;
     conflict ||= editedScript !== currentScript && scriptBase !== currentScript;
-    localStorage.removeItem(latest.key);
+    if (!missingCut) localStorage.removeItem(latest.key);
     sessionStorage.removeItem(search);
-    return { drafts: edits, script: editedScript, scriptBase: editedScript === currentScript ? currentScript : scriptBase, conflict };
+    if (ownKey === latest.key) sessionStorage.removeItem(projectSearch);
+    return { drafts: edits, script: editedScript, scriptBase: editedScript === currentScript ? currentScript : scriptBase, conflict, foreignDraft: missingCut ? latest.snapshot : undefined };
   } catch {
     return null;
   }

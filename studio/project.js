@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
+import { hostFetch } from './host.mjs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { clearProjectDraft, recoverProjectDraft, storeProjectDraft } from './project-recovery.js';
 
 export async function requestProject(path, payload, signal) {
-  const response = await fetch('/api/' + path, payload === undefined ? undefined : {
+  const response = await hostFetch('/api/' + path, payload === undefined ? undefined : {
     signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -158,7 +159,7 @@ export function useProject() {
         });
       }
       if (recovered?.conflict) {
-        setStatus({ action: '', message: 'Your recovered edits conflict with changes saved in another editor.', error: true, conflict: true });
+        setStatus({ action: '', message: recovered.foreignDraft ? 'The project changed while you had unsaved edits. Download your draft before continuing.' : 'Your recovered edits conflict with changes saved in another editor.', error: true, conflict: true, foreignDraft: recovered.foreignDraft });
       } else if (result.recordingError) {
         setStatus({ action: '', operation: action, message: 'Conversation and draft saved. ' + result.recordingError, error: true });
       } else {

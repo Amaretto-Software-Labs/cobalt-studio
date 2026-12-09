@@ -5,3 +5,7 @@ artifacts/
 .env.*
 .DS_Store
 *.lock/
+
+# Embedded browser build and linked development dependencies
+dist/
+node_modules
