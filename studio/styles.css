@@ -402,7 +402,7 @@ button.beat:hover { background: var(--panel-raised); }
   tab-size: 2;
 }
 .storyboard-dialog > .dialog-heading { padding: 14px 18px; align-items: center; border-bottom: 1px solid var(--border); }
-.storyboard-dialog form, .script-file-controls { display: grid; padding: 16px 18px; gap: 10px; }
+.storyboard-dialog form { display: grid; padding: 16px 18px; gap: 10px; }
 .storyboard-dialog form > label, .script-save-status { font-size: 12px; color: var(--muted); }
 .storyboard-dialog .dialog-actions { align-items: center; }
 .script-save-status { margin-left: auto; }
@@ -571,7 +571,6 @@ button.beat:hover { background: var(--panel-raised); }
 .transition-timing .range-field { grid-template-columns: auto minmax(30px, 1fr) 50px; }
 .timing-note { margin-block: 4px; font-size: 11px; color: var(--muted); }
 
-.script-library, .script-files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .background-thumb { width: 26px; height: 16px; border-radius: 2px; object-fit: cover; }
 
 .effect-add, .effect-choice, .effect-actions { display: flex; align-items: center; gap: 6px; margin-block: 4px; }
@@ -726,8 +725,7 @@ button.beat:hover { background: var(--panel-raised); }
 .select-option[data-active="true"] { background: var(--accent-low); }
 .select-option[aria-selected="true"] { color: var(--accent); }
 .select-group { padding: 6px 7px 3px; color: var(--muted); font-size: 11px; }
-:is(.script-library, .effect-add, .effect-choice) .select-menu { flex: 1; }
-.script-library .select-trigger { min-height: 32px; }
+:is(.effect-add, .effect-choice) .select-menu { flex: 1; }
 .select-field { display: grid; gap: 4px; color: var(--muted); }
 .select-field .select-trigger { color: var(--text); }
 .clip-field .select-menu { flex: 1; }

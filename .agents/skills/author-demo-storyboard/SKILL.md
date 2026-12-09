@@ -5,7 +5,7 @@ description: Write or revise Cobalt Studio storyboards, edit timeline titles and
 
 # Author a Demo Studio storyboard
 
-Deliver a JSON file that Studio can open with **File → Script files… → Load JSON**. One storyboard records the UI interactions shared by its presentations. A clip can set an opening zoom for its shot. Presentations remain editable in Studio, including tilt, transition duration, cursor pulse and export settings. The storyboard controls what happens on screen, what the captions say, how long each clip holds, and the titles and caption treatments in each cut.
+Deliver a JSON file that Studio can open by pasting its contents into **File → Edit script…**. One storyboard records the UI interactions shared by its presentations. A clip can set an opening zoom for its shot. Presentations remain editable in Studio, including tilt, transition duration, cursor pulse and export settings. The storyboard controls what happens on screen, what the captions say, how long each clip holds, and the titles and caption treatments in each cut.
 
 ## Translate the workflow into clips
 
@@ -126,6 +126,6 @@ npm run record -- walkthrough.json artifacts/walkthrough-take-1
 
 Inspect the take’s `manifest.json` for completed clips and their timings, and `result.png` for the final state. A failed recording reports the clip and saves `failure.png` when the page is available. Correct the locator, precondition or expected result and retry in a fresh directory.
 
-For script-only delivery, give the file path and say which checks ran. In Studio, **Save to library** keeps a script version in the open project. **Apply to timeline** applies text layers to the current take when the walkthrough matches. A changed walkthrough records a new take and starts fresh cuts.
+For script-only delivery, give the file path and say which checks ran. **Apply to timeline** applies text layers to the current take when the walkthrough matches. A changed walkthrough records a new take and starts fresh cuts.
 
 An agent can capture the storyboard and export its cut with `npm run --silent headless -- walkthrough.json artifacts/film --cut showcase`. In a Cobalt task, add `--preview-id "$PREVIEW_ID"` to use an existing Enclave page. See the [capture skill](../capture-running-app/SKILL.md) for runtime requirements and outputs.

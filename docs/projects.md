@@ -20,13 +20,7 @@ Keep a copy of the entire project folder for backups. `project.json` refers to r
 
 ## Save and load a storyboard
 
-1. Choose **File → Edit script…** to edit the current storyboard. The draft autosaves as you type. **Apply to timeline** uses it in the active project.
-2. For imports, downloads, samples, or saved versions, open **File → Script files…**.
-3. Choose **Save to library** to store a script version in this project, or **Download JSON** to share the storyboard or commit it to source control.
-4. Choose a saved version from **Script library**, or use **Load JSON** to open a storyboard file. Click **Apply to timeline** to use it with the current capture target.
-
-
-**Load JSON** and the library picker put the chosen script in the editor as a draft. **Apply to timeline** applies it. When only editorial settings have changed, Studio reuses the active take. A change to the recorded actions starts a new recording. **Restore script** replaces the draft with the active project’s storyboard.
+Choose **File → Edit script…** to edit the storyboard or paste JSON from a file. Studio autosaves the draft. Choose **Apply to timeline** to use it. When only editorial settings have changed, Studio reuses the active take. A change to the recorded actions starts a new recording. **Restore script** replaces the draft with the active project’s storyboard.
 
 A storyboard JSON file carries the script and its authored settings. Open the complete project folder to recover the recorded takes, imported media and editable cuts. [Write a storyboard](storyboards.md).
 

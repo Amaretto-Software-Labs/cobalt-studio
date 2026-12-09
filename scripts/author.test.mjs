@@ -172,6 +172,7 @@ test('File offers Projects only for a host with a project picker', async t => {
   await file.click();
   await expect(page.getByRole('menuitem', { name: 'Edit script…', exact: true })).toBeVisible();
   await expect(projects).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: /Script files/ })).toHaveCount(0);
 
   await page.addInitScript(() => {
     window.studioHost = {
@@ -408,11 +409,6 @@ async function chooseAction(page, menu, name) {
   await (await menuItem(page, menu, name)).click();
 }
 
-async function switchScriptDialog(page, command) {
-  await page.getByRole('button', { name: 'Close script' }).click();
-  await chooseAction(page, 'File', command);
-}
-
 async function expectSaveState(page, enabled) {
   const item = await menuItem(page, 'File', 'Save now');
   if (enabled) await expect(item).toBeEnabled();
@@ -590,30 +586,8 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   await expect(script).toHaveValue(JSON.stringify(template, null, 2));
 
   await expect(dialog.getByRole('combobox')).toHaveCount(0);
-  await switchScriptDialog(page, 'Script files…');
-  await chooseOption(page, 'Script library', 'Trim a title and export an MP4');
-  const sample = JSON.parse(await script.inputValue());
-  const custom = { ...sample, title: 'Saved script library test' };
-  await script.fill(JSON.stringify(custom));
-  await switchScriptDialog(page, 'Script files…');
-  const files = page.getByRole('dialog', { name: 'Script files' });
-  await files.getByRole('button', { name: 'Save to library' }).click();
-  await expect(files.getByRole('status')).toHaveText('Script saved to this project.');
-  const stored = JSON.parse(await readFile(path.join(directory, 'project', 'script-library.json'), 'utf8'));
-  assert.deepEqual(stored[0].storyboard, custom);
-  await page.reload();
-  await chooseAction(page, 'File', 'Script files…');
-  await chooseOption(page, 'Script library', /^Saved script library test · /);
-  await expect(script).toHaveValue(JSON.stringify(custom, null, 2));
-  const downloading = page.waitForEvent('download');
-  await switchScriptDialog(page, 'Script files…');
-  await files.getByRole('button', { name: 'Download JSON' }).click();
-  const download = await downloading;
-  assert.deepEqual(JSON.parse(await readFile(await download.path(), 'utf8')), custom);
-
   // This reaches server validation without running a browser recording.
   const invalid = JSON.stringify({ ...template, start: 'invalid' });
-  await switchScriptDialog(page, 'Edit script…');
   await script.fill(invalid);
   await dialog.getByRole('button', { name: 'Apply to timeline' }).click();
   await expect(dialog.getByRole('alert')).toContainText('local route');
@@ -623,10 +597,7 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   const settings = { ...template, title: 'Timeline smoke take', viewport: { width: 980, height: 720 },
     start: '/', ready: { role: 'button', name: 'Add' },
     clips: [{ id: 'settings', caption: 'Open settings', role: 'button', name: 'Add', action: 'expect', hold: 750 }] };
-  await switchScriptDialog(page, 'Script files…');
-  await page.getByLabel('Load storyboard JSON', { exact: true }).setInputFiles({
-    name: 'settings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(settings)),
-  });
+  await script.fill(JSON.stringify(settings));
   await expect(script).toHaveValue(JSON.stringify(settings));
   const savedTake = page.waitForResponse(response => new URL(response.url()).pathname === '/api/record' &&
     response.request().method() === 'POST', { timeout: 95000 });
@@ -654,6 +625,7 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   assert.equal(project.cuts.tutorial.shots[0].beatId, settings.clips[0].id);
   assert.equal(project.cuts.showcase.shots[0].beatId, settings.clips[0].id);
 
+  await page.getByRole('button', { name: 'Edit subtitle: Open settings', exact: true }).click();
   await page.getByLabel('Subtitle text').fill('Keep this edited caption in the previous take.');
   await saveProject(page);
   const previous = await fetch(origin + '/api/project').then(result => result.json());
@@ -1095,7 +1067,7 @@ test('resize and collapse both panels while switching synchronized preview views
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
-test('script library and JSON restore manual text layers on the existing take', { timeout: 35000 }, async t => {
+test('storyboard edits restore manual text layers on the existing take', { timeout: 35000 }, async t => {
   const { page, origin } = await openStudio(t, { duration, timeline });
   await page.goto(origin);
   const getProject = () => fetch(origin + '/api/project').then(r => r.json());
@@ -1126,22 +1098,9 @@ test('script library and JSON restore manual text layers on the existing take', 
   assert.equal(projected.cuts.showcase.subtitles, true);
   assert.deepEqual(projected.cuts.tutorial, initial.storyboard.cuts.tutorial);
 
-  await switchScriptDialog(page, 'Script files…');
-  await button('Save to library').click();
-  await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Script saved to this project.');
-  const library = await fetch(origin + '/api/scripts').then(r => r.json());
-  const saved = library.saved.find(item => item.storyboard.cuts?.showcase?.titles?.[0]?.text === 'Summer launch');
-  assert.deepEqual(saved.storyboard, projected);
-  const download = page.waitForEvent('download');
-  await button('Download JSON').click();
-  const file = await (await download).path();
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), projected);
-
   const revised = structuredClone(projected);
   revised.cuts.showcase.beatCaptions[id] = 'Imported caption';
-  await page.getByLabel('Load storyboard JSON').setInputFiles({
-    name: 'updated.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(revised)),
-  });
+  await script.fill(JSON.stringify(revised));
   await expect(script).toHaveValue(JSON.stringify(revised));
   await button('Apply to timeline').click();
   await expect(page.getByRole('dialog')).toBeHidden();
@@ -1154,9 +1113,8 @@ test('script library and JSON restore manual text layers on the existing take', 
   await button('Redo edit').click();
   await expect.poll(async () => (await getProject()).cuts.showcase.shots[0].caption).toBe('Imported caption');
 
-  await chooseAction(page, 'File', 'Script files…');
-  await chooseOption(page, 'Script library', new RegExp('^' + saved.storyboard.title + ' · '));
-  await expect(script).toHaveValue(JSON.stringify(projected, null, 2));
+  await chooseAction(page, 'File', 'Edit script…');
+  await script.fill(JSON.stringify(projected));
   await button('Apply to timeline').click();
   await expect(page.getByRole('dialog')).toBeHidden();
   const restored = await getProject();
@@ -1204,7 +1162,7 @@ test('a failed chat message clears the composer and can be retried without losin
   assert.deepEqual(instructions, ['Inspect this cut', 'Inspect this cut']);
 });
 
-test('Chat automatically records revisions and restores the script conversation across reloads and imports', { timeout: 95000 }, async t => {
+test('Chat automatically records revisions and preserves the conversation across reloads and storyboard edits', { timeout: 95000 }, async t => {
   const { page, origin } = await openStudio(t, { duration, timeline });
   await page.goto(origin);
   const tab = name => page.getByRole('tab', { name, exact: true });
@@ -1264,25 +1222,18 @@ test('Chat automatically records revisions and restores the script conversation 
   await expect(log).toContainText('We changed the title.');
   await chooseAction(page, 'File', 'Edit script…');
   assert.equal(JSON.parse(await page.getByLabel('Storyboard JSON', { exact: true }).inputValue()).title, 'Revised title');
-  await switchScriptDialog(page, 'Script files…');
-  const exported = page.waitForEvent('download');
-  await button('Download JSON').click();
-  const file = await (await exported).path();
-  const copy = JSON.parse(await readFile(file, 'utf8'));
+  const source = page.getByLabel('Storyboard JSON', { exact: true });
+  const copy = JSON.parse(await source.inputValue());
   assert.equal(copy.conversation.length, 2);
   assert.deepEqual(copy, (await getProject()).storyboard);
-  const library = await fetch(origin + '/api/scripts').then(r => r.json());
-  assert.deepEqual(library.saved[0].storyboard, copy);
-  await chooseOption(page, 'Script library', library.samples[0].storyboard.title);
+  await source.fill(JSON.stringify({ ...copy, conversation: [] }));
   await button('Close script').click();
   await expect(log).not.toContainText('Rename this demo');
-  await chooseAction(page, 'File', 'Script files…');
-  await page.getByLabel('Load storyboard JSON').setInputFiles(file);
+  await chooseAction(page, 'File', 'Edit script…');
+  await source.fill(JSON.stringify(copy));
   await button('Close script').click();
   await expect(log).toContainText('Rename this demo');
-  await expect(log).toContainText('We changed the title.');
-  // Finish autosaving the import before a second client revises the saved storyboard.
-  await expect.poll(async () => (await getProject()).editorText).toBe(await readFile(file, 'utf8'));
+  await expect.poll(async () => (await getProject()).editorText).toBe(JSON.stringify(copy));
   const stale = await fetch(origin + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ storyboard: copy, edited: false, captureId: revised.capture.id, chatRevision: revised.chatRevision }) });
   assert.equal(stale.status, 409);

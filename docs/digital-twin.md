@@ -28,7 +28,7 @@ From the Studio checkout, point `STUDIO_STAGE_DIR` to the built folder:
 STUDIO_STAGE_DIR=/absolute/path/to/twin/dist npm start -- --project projects/twin-demo
 ```
 
-Open **File → Script files… → Load JSON**, choose the storyboard and click **Apply to timeline**. Studio serves the twin on a local port for each take. If the twin has its own server, use [the running-app workflow](capture.md). For WebGL, canvas or embedded video, set `STUDIO_CAPTURE_MODE=video` before starting Studio.
+Open **File → Edit script…**, paste the storyboard JSON and click **Apply to timeline**. Studio serves the twin on a local port for each take. If the twin has its own server, use [the running-app workflow](capture.md). For WebGL, canvas or embedded video, set `STUDIO_CAPTURE_MODE=video` before starting Studio.
 
 Run the walkthrough twice from a clean state and check that both takes reach the same result. Play the exported film through and describe any simulated behavior when you share it.
 

@@ -42,7 +42,7 @@ Click **Record demo**. Studio opens a temporary copy of the editor, adds a title
 | [Give a title an animated fill](https://github.com/Amaretto-Software-Labs/cobalt-studio/releases/download/v0.2.0/style-title.mp4) | [Storyboard](examples/style-title.json) |
 | [Trim a title and export an MP4](https://github.com/Amaretto-Software-Labs/cobalt-studio/releases/download/v0.2.0/timeline-title.mp4) | [Storyboard](examples/timeline-title.json) |
 
-Choose a sample under **File → Script files… → Script library → Sample scripts**, then **Apply to timeline**. Presentations share the same recording. Choose a presentation on the left of the Timeline header, or use **Manage presentations** to create, rename, duplicate or delete one. Stage shows camera placement and Film shows the exported composition. Edit the recording on the Clips lane and add video, titles, subtitles or audio to the presentation.
+To try a sample, paste its storyboard JSON into **File → Edit script…** and choose **Apply to timeline**. Presentations share the same recording. Choose a presentation on the left of the Timeline header, or use **Manage presentations** to create, rename, duplicate or delete one. Stage shows camera placement and Film shows the exported composition. Edit the recording on the Clips lane and add video, titles, subtitles or audio to the presentation.
 
 Rebuild all three films and their editable projects with `npm run walkthroughs -- artifacts/my-walkthroughs`. Use a fresh output directory for each run.
 
@@ -54,7 +54,7 @@ Start your app locally, then point Studio at its origin:
 STUDIO_APP_URL=http://127.0.0.1:3000 npm start -- --project projects/my-app
 ```
 
-Import a storyboard for that app through **File → Script files…** and click **Apply to timeline**. The storyboard supplies the starting path and an ordered `clips` array of actions to perform. Each recording uses a fresh browser session. Serve assets and APIs from the app's origin, using a local proxy if necessary. For canvas, WebGL or video content, start Studio with `STUDIO_CAPTURE_MODE=video` to capture the displayed pixels. Single-document HTML can use DOM replay for sharp zooms.
+Paste the app’s storyboard JSON into **File → Edit script…** and click **Apply to timeline**. The storyboard supplies the starting path and an ordered `clips` array of actions to perform. Each recording uses a fresh browser session. Serve assets and APIs from the app's origin, using a local proxy if necessary. For canvas, WebGL or video content, start Studio with `STUDIO_CAPTURE_MODE=video` to capture the displayed pixels. Single-document HTML can use DOM replay for sharp zooms.
 
 To capture a static digital twin, set `STUDIO_STAGE_DIR` to its built directory instead of setting `STUDIO_APP_URL`. With both variables unset, Studio records its own sample workflows. Set `CHROMIUM_PATH` to use an installed Chromium-compatible browser. [Create a digital twin](https://studio.cobaltcode.ai/docs/digital-twin/)
 
@@ -88,7 +88,7 @@ Codex can discover these skills when opened in this repository. Other agents can
 
 ## Projects and development
 
-Edits autosave in `projects/default/` unless you pass `--project`. Reopen the same directory to continue with its scripts, captures, cuts, media and saved chat. **File → Script files… → Save to library** stores a script version in that project. **Download JSON** saves the storyboard. Back up the entire project directory to keep its media and edits. The default `projects/` and `artifacts/` directories are Git-ignored.
+Edits autosave in `projects/default/` unless you pass `--project`. Reopen the same directory to continue with its scripts, captures, cuts, media and saved chat. Back up the entire project directory to keep its media and edits. The default `projects/` and `artifacts/` directories are Git-ignored.
 
 ```sh
 npm run record -- --check examples/style-title.json
