@@ -96,7 +96,7 @@ STUDIO_STAGE_DIR=/path/to/phase STUDIO_CAPTURE_MODE=video npm run record -- ligh
 
 ## Manage storyboards in Studio
 
-Open **File → Load** in the header to browse **Saved in this project** and **Sample scripts**, and to **Save to library**, **Load JSON**, **Download JSON**, **Restore script** or **Load to Timeline**. If you only changed titles, captions, shaders or `cuts`, **Load to Timeline** updates the current take straight away.
+Choose **File → Edit script…** to edit the current project’s JSON and **Apply to timeline** to use it. **File → Script files…** contains the script library and JSON import and download actions. If you only changed titles, captions, shaders or `cuts`, **Apply to timeline** updates the current take straight away.
 
 ---
 

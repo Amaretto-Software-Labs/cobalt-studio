@@ -401,6 +401,11 @@ button.beat:hover { background: var(--panel-raised); }
   font: 12px/1.6 var(--mono);
   tab-size: 2;
 }
+.storyboard-dialog > .dialog-heading { padding: 14px 18px; align-items: center; border-bottom: 1px solid var(--border); }
+.storyboard-dialog form, .script-file-controls { display: grid; padding: 16px 18px; gap: 10px; }
+.storyboard-dialog form > label, .script-save-status { font-size: 12px; color: var(--muted); }
+.storyboard-dialog .dialog-actions { align-items: center; }
+.script-save-status { margin-left: auto; }
 .dialog-error { font-size: 12px; }
 .tabbed-panel { container-type: inline-size; display: grid; height: 100%; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
 .tabbed-panel > [role="tabpanel"] { min-height: 0; min-width: 0; }

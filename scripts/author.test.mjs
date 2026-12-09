@@ -170,7 +170,7 @@ test('File offers Projects only for a host with a project picker', async t => {
   const projects = page.getByRole('menuitem', { name: 'Projects', exact: true });
   await page.goto(origin);
   await file.click();
-  await expect(page.getByRole('menuitem', { name: 'Load', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Edit script…', exact: true })).toBeVisible();
   await expect(projects).toHaveCount(0);
 
   await page.addInitScript(() => {
@@ -236,7 +236,7 @@ test('the hosted account slot and leave handler stay mounted across project load
   assert.deepEqual(await page.evaluate(() => [window.accountMounts.length, window.leaveHandlers.length]), [1, 1]);
   assert.equal(await page.evaluate(() => window.accountMounts[0].matches('.header-utilities > :last-child')), true);
 
-  await chooseAction(page, 'File', 'Load');
+  await chooseAction(page, 'File', 'Edit script…');
   const source = page.getByRole('textbox', { name: 'Storyboard JSON', exact: true });
   const edited = { ...JSON.parse(await source.inputValue()), title: 'Saved before leaving' };
   const save = page.waitForRequest(request => request.url().endsWith('/api/save'));
@@ -408,8 +408,13 @@ async function chooseAction(page, menu, name) {
   await (await menuItem(page, menu, name)).click();
 }
 
+async function switchScriptDialog(page, command) {
+  await page.getByRole('button', { name: 'Close script' }).click();
+  await chooseAction(page, 'File', command);
+}
+
 async function expectSaveState(page, enabled) {
-  const item = await menuItem(page, 'File', 'Save');
+  const item = await menuItem(page, 'File', 'Save now');
   if (enabled) await expect(item).toBeEnabled();
   else await expect(item).toBeDisabled();
   await page.keyboard.press('Escape');
@@ -417,7 +422,7 @@ async function expectSaveState(page, enabled) {
 
 // Click Save if anything is still unsaved; autosave may already have stored it.
 async function trySave(page) {
-  const item = await menuItem(page, 'File', 'Save');
+  const item = await menuItem(page, 'File', 'Save now');
   if (await item.isEnabled()) await item.click({ timeout: 2000 }).catch(() => page.keyboard.press('Escape'));
   else await page.keyboard.press('Escape');
 }
@@ -570,48 +575,55 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   await expect(page.getByRole('button', { name: 'Record demo' })).toBeEnabled();
   await openPublish(page);
   await expect(page.getByRole('button', { name: 'Export MP4' })).toBeDisabled();
-  await chooseAction(page, 'File', 'Load');
-  const dialog = page.getByRole('dialog', { name: 'Demo script' });
+  await chooseAction(page, 'File', 'Edit script…');
+  const dialog = page.getByRole('dialog', { name: 'Edit script' });
   const script = dialog.getByRole('textbox', { name: 'Storyboard JSON', exact: true });
   const template = JSON.parse(await script.inputValue());
   assert.equal(template.version, 1);
   assert.ok(template.clips.length > 0);
 
   await script.fill('{');
-  await page.getByRole('button', { name: 'Load to Timeline' }).click();
+  await page.getByRole('button', { name: 'Apply to timeline' }).click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('alert')).toBeVisible();
   await page.getByRole('button', { name: 'Restore script' }).click();
   await expect(script).toHaveValue(JSON.stringify(template, null, 2));
 
-  await chooseOption(dialog, 'Script library', 'Trim a title and export an MP4');
+  await expect(dialog.getByRole('combobox')).toHaveCount(0);
+  await switchScriptDialog(page, 'Script files…');
+  await chooseOption(page, 'Script library', 'Trim a title and export an MP4');
   const sample = JSON.parse(await script.inputValue());
   const custom = { ...sample, title: 'Saved script library test' };
   await script.fill(JSON.stringify(custom));
-  await dialog.getByRole('button', { name: 'Save to library' }).click();
-  await expect(dialog.getByRole('status')).toHaveText('Script saved to this project.');
+  await switchScriptDialog(page, 'Script files…');
+  const files = page.getByRole('dialog', { name: 'Script files' });
+  await files.getByRole('button', { name: 'Save to library' }).click();
+  await expect(files.getByRole('status')).toHaveText('Script saved to this project.');
   const stored = JSON.parse(await readFile(path.join(directory, 'project', 'script-library.json'), 'utf8'));
   assert.deepEqual(stored[0].storyboard, custom);
   await page.reload();
-  await chooseAction(page, 'File', 'Load');
-  await chooseOption(dialog, 'Script library', /^Saved script library test · /);
+  await chooseAction(page, 'File', 'Script files…');
+  await chooseOption(page, 'Script library', /^Saved script library test · /);
   await expect(script).toHaveValue(JSON.stringify(custom, null, 2));
   const downloading = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Download JSON' }).click();
+  await switchScriptDialog(page, 'Script files…');
+  await files.getByRole('button', { name: 'Download JSON' }).click();
   const download = await downloading;
   assert.deepEqual(JSON.parse(await readFile(await download.path(), 'utf8')), custom);
 
   // This reaches server validation without running a browser recording.
   const invalid = JSON.stringify({ ...template, start: 'invalid' });
+  await switchScriptDialog(page, 'Edit script…');
   await script.fill(invalid);
-  await dialog.getByRole('button', { name: 'Load to Timeline' }).click();
+  await dialog.getByRole('button', { name: 'Apply to timeline' }).click();
   await expect(dialog.getByRole('alert')).toContainText('local route');
   await expect(script).toHaveValue(invalid);
-  await expect(dialog.getByRole('button', { name: 'Load to Timeline' })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Apply to timeline' })).toBeEnabled();
 
   const settings = { ...template, title: 'Timeline smoke take', viewport: { width: 980, height: 720 },
     start: '/', ready: { role: 'button', name: 'Add' },
     clips: [{ id: 'settings', caption: 'Open settings', role: 'button', name: 'Add', action: 'expect', hold: 750 }] };
+  await switchScriptDialog(page, 'Script files…');
   await page.getByLabel('Load storyboard JSON', { exact: true }).setInputFiles({
     name: 'settings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(settings)),
   });
@@ -622,9 +634,9 @@ test('a fresh project validates and records an edited storyboard', { timeout: 11
   let release;
   const held = new Promise(resolve => { release = resolve; });
   await page.route('**/api/record', async route => { await held; await route.continue(); }, { times: 1 });
-  await dialog.getByRole('button', { name: 'Load to Timeline' }).click();
+  await dialog.getByRole('button', { name: 'Apply to timeline' }).click();
   await expect(script).toBeDisabled();
-  await expect(dialog.getByRole('button', { name: 'Loading to timeline…' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Applying…' })).toBeDisabled();
   await expect(page.locator('.studio-status-bar .studio-operation')).toContainText('Recording the demo…');
   release();
   const response = await savedTake;
@@ -721,11 +733,11 @@ test('protect in-progress edits and reject stale edits to the same cut', { timeo
   await expect(caption).toHaveValue('Edited in another tab');
 
   // Server-side script validation leaves the edited JSON visible.
-  await chooseAction(page, 'File', 'Load');
-  const scriptDialog = page.getByRole('dialog', { name: 'Demo script' });
+  await chooseAction(page, 'File', 'Edit script…');
+  const scriptDialog = page.getByRole('dialog', { name: 'Edit script' });
   const invalid = JSON.stringify({ ...JSON.parse(await scriptDialog.getByLabel('Storyboard JSON', { exact: true }).inputValue()), version: 99 });
   await scriptDialog.getByLabel('Storyboard JSON', { exact: true }).fill(invalid);
-  await scriptDialog.getByRole('button', { name: 'Load to Timeline' }).click();
+  await scriptDialog.getByRole('button', { name: 'Apply to timeline' }).click();
   await page.getByRole('alertdialog', { name: 'Record a new take?' }).getByRole('button', { name: 'Record new take' }).click();
   await expect(scriptDialog.getByRole('alert')).toBeVisible();
   await expect(scriptDialog.getByLabel('Storyboard JSON', { exact: true })).toHaveValue(invalid);
@@ -875,7 +887,7 @@ test('status bar shows a valid draft title and the live export progress and fail
   const { origin, page } = await openStudio(t, { duration, timeline });
   await page.goto(origin);
 
-  await chooseAction(page, 'File', 'Load');
+  await chooseAction(page, 'File', 'Edit script…');
   const script = page.getByLabel('Storyboard JSON', { exact: true });
   const draft = { ...JSON.parse(await script.inputValue()), title: 'Revised demo title' };
   await script.fill(JSON.stringify(draft));
@@ -1103,7 +1115,7 @@ test('script library and JSON restore manual text layers on the existing take', 
   await page.getByLabel('Override subtitle style').check();
   await chooseShader(page, 'Subtitle style', 'Soft glow');
   await page.getByRole('switch', { name: 'Subtitles' }).check();
-  await chooseAction(page, 'File', 'Load');
+  await chooseAction(page, 'File', 'Edit script…');
 
   const projected = JSON.parse(await script.inputValue());
   assert.equal(projected.cuts.showcase.titles[0].text, 'Summer launch');
@@ -1114,6 +1126,7 @@ test('script library and JSON restore manual text layers on the existing take', 
   assert.equal(projected.cuts.showcase.subtitles, true);
   assert.deepEqual(projected.cuts.tutorial, initial.storyboard.cuts.tutorial);
 
+  await switchScriptDialog(page, 'Script files…');
   await button('Save to library').click();
   await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Script saved to this project.');
   const library = await fetch(origin + '/api/scripts').then(r => r.json());
@@ -1130,7 +1143,7 @@ test('script library and JSON restore manual text layers on the existing take', 
     name: 'updated.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(revised)),
   });
   await expect(script).toHaveValue(JSON.stringify(revised));
-  await button('Load to Timeline').click();
+  await button('Apply to timeline').click();
   await expect(page.getByRole('dialog')).toBeHidden();
   const imported = await getProject();
   assert.equal(imported.capture.id, initial.capture.id);
@@ -1141,10 +1154,10 @@ test('script library and JSON restore manual text layers on the existing take', 
   await button('Redo edit').click();
   await expect.poll(async () => (await getProject()).cuts.showcase.shots[0].caption).toBe('Imported caption');
 
-  await chooseAction(page, 'File', 'Load');
+  await chooseAction(page, 'File', 'Script files…');
   await chooseOption(page, 'Script library', new RegExp('^' + saved.storyboard.title + ' · '));
   await expect(script).toHaveValue(JSON.stringify(projected, null, 2));
-  await button('Load to Timeline').click();
+  await button('Apply to timeline').click();
   await expect(page.getByRole('dialog')).toBeHidden();
   const restored = await getProject();
   assert.equal(restored.capture.id, initial.capture.id);
@@ -1249,8 +1262,9 @@ test('Chat automatically records revisions and restores the script conversation 
   assert.equal((await getProject()).capture.id, revised.capture.id);
   await page.reload();
   await expect(log).toContainText('We changed the title.');
-  await chooseAction(page, 'File', 'Load');
+  await chooseAction(page, 'File', 'Edit script…');
   assert.equal(JSON.parse(await page.getByLabel('Storyboard JSON', { exact: true }).inputValue()).title, 'Revised title');
+  await switchScriptDialog(page, 'Script files…');
   const exported = page.waitForEvent('download');
   await button('Download JSON').click();
   const file = await (await exported).path();
@@ -1262,7 +1276,7 @@ test('Chat automatically records revisions and restores the script conversation 
   await chooseOption(page, 'Script library', library.samples[0].storyboard.title);
   await button('Close script').click();
   await expect(log).not.toContainText('Rename this demo');
-  await chooseAction(page, 'File', 'Load');
+  await chooseAction(page, 'File', 'Script files…');
   await page.getByLabel('Load storyboard JSON').setInputFiles(file);
   await button('Close script').click();
   await expect(log).toContainText('Rename this demo');
@@ -1446,7 +1460,7 @@ test('recovers unsaved cuts and scripts across browser reload and close without 
     });
   }
   async function scriptEditor(tab) {
-    await chooseAction(tab, 'File', 'Load');
+    await chooseAction(tab, 'File', 'Edit script…');
     return tab.getByRole('textbox', { name: 'Storyboard JSON', exact: true });
   }
   watchDialogs(page);
@@ -1506,12 +1520,12 @@ test('autosave preserves later edits and background images survive reload and MP
   await expect.poll(async () => (await project()).cuts.tutorial.shots[0].caption).toBe(original.cuts.tutorial.shots[0].caption);
 
   const button = name => page.getByRole('button', { name, exact: true });
-  await chooseAction(page, 'File', 'Load');
+  await chooseAction(page, 'File', 'Edit script…');
   const editor = page.getByLabel('Storyboard JSON', { exact: true });
   await editor.fill('{');
   await expect.poll(async () => (await project()).editorText).toBe('{');
   await page.reload();
-  await chooseAction(page, 'File', 'Load');
+  await chooseAction(page, 'File', 'Edit script…');
   await expect(editor).toHaveValue('{');
   const script = JSON.stringify({ ...original.storyboard, title: 'Saved without recording' }, null, 2);
   // Hold the autosave timer while exercising the manual Save button.
@@ -1519,11 +1533,11 @@ test('autosave preserves later edits and background images survive reload and MP
   await page.clock.install({ time: now });
   await page.clock.pauseAt(new Date(now.getTime() + 1000));
   await editor.fill(script);
-  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await button('Close script').click();
+  await chooseAction(page, 'File', 'Save now');
   await expect.poll(async () => (await project()).editorText).toBe(script);
   await page.clock.resume();
   assert.equal((await project()).capture.id, original.capture.id);
-  await button('Close script').click();
 
   const png = await page.evaluate(() => {
     const canvas = document.createElement('canvas');

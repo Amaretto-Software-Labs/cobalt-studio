@@ -55,9 +55,8 @@ Open the `cobalt-studio` repository in Codex, Claude Code or any agent that read
 2. **[create-digital-twin](../.agents/skills/create-digital-twin/SKILL.md)** builds a [local replica with sample data](digital-twin.md) for repeatable takes.
 3. **[author-demo-storyboard](../.agents/skills/author-demo-storyboard/SKILL.md)** teaches the agent the v1 storyboard format, camera zooms, focus regions and the 88 Radiant shader IDs.
 
-When your agent has written a storyboard file, open it in Studio with **File → Load → Load JSON → Load to Timeline**, or record it from the terminal with `npm run record`.
+When your agent has written a storyboard file, open it in Studio with **File → Script files… → Load JSON → Apply to timeline**, or record it from the terminal with `npm run record`.
 
-<picture><source media="(prefers-color-scheme: light)" srcset="media/load-json-light.webp"><img src="media/load-json.webp" alt="File → Load → Load JSON → Load to Timeline" width="720"></picture><br><sub>File → Load → Load JSON → Load to Timeline</sub>
 
 ## Run a storyboard from a task
 

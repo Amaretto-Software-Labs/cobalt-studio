@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Circle, FolderOpen, Folders, LoaderCircle, Redo2, RotateCw, Save, Undo2 } from 'lucide-react';
+import { Circle, FileCode2, FolderOpen, Folders, LoaderCircle, Redo2, RotateCw, Save, Undo2 } from 'lucide-react';
 import { sameRecording, withCutEditorial } from './script-editorial.mjs';
 import { useConfirmation } from './confirmation-dialog.jsx';
 import { ScriptDialog } from './script-dialog.jsx';
@@ -53,8 +53,9 @@ function Header({ busy, record, edit, save, canSave, history, openProjects, acco
       <div className="header-actions" role="group" aria-label="Project actions">
         <ActionMenu label="File" disabled={busy && !history && !openProjects} items={[
           ...(openProjects ? [{ label: 'Projects', icon: Folders, onSelect: openProjects, disabled: busy && Boolean(history) }] : []),
-          { label: 'Load', icon: FolderOpen, onSelect: edit, disabled: busy },
-          { label: 'Save', icon: Save, onSelect: save, disabled: busy || !canSave },
+          { label: 'Edit script…', icon: FileCode2, onSelect: () => edit('edit'), disabled: busy },
+          { label: 'Save now', icon: Save, onSelect: save, disabled: busy || !canSave },
+          { label: 'Script files…', icon: FolderOpen, separatorBefore: true, onSelect: () => edit('files'), disabled: busy },
         ]} />
         <div className="header-history">
           <button type="button" className="quiet-button" disabled={!history?.canUndo} onClick={history?.undo}
@@ -330,7 +331,7 @@ export function App() {
     try {
       void record(parseStoryboard(state.script));
     } catch {
-      setScriptOpen(true);
+      setScriptOpen('edit');
     }
   }
 
@@ -367,7 +368,7 @@ export function App() {
   return (
     <div className="studio">
       <Header busy={busy} history={history} canSave={unsaved} openProjects={openProjects} accountMount={accountMount}
-        edit={() => { playback.pause(); setScriptOpen(true); }} record={recordDraft} save={() => state.save()} />
+        edit={mode => { playback.pause(); setScriptOpen(mode); }} record={recordDraft} save={() => state.save()} />
       {confirmation}
       <Workbench layout={layout} busy={busy}
         timeline={<Timeline presentations={<Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}
@@ -413,7 +414,7 @@ export function App() {
           history.editCut({ ...cut, audioClips: [...(cut.audioClips ?? []), item] });
           selectAudio(item);
         }} />}
-      {scriptOpen && <ScriptDialog save={state.save} dirty={unsaved} restoreScript={state.restoreScript} script={state.script} setScript={state.setScript} storyboard={withCutEditorial(project.storyboard, Object.fromEntries(Object.entries(project.cuts)
+      {scriptOpen && <ScriptDialog mode={scriptOpen} onEdit={() => setScriptOpen('edit')} save={state.save} dirty={unsaved} restoreScript={state.restoreScript} script={state.script} setScript={state.setScript} storyboard={withCutEditorial(project.storyboard, Object.fromEntries(Object.entries(project.cuts)
           .map(([id, cut]) => [id, drafts[id]?.cut ?? cut])), project.storyboard, capture)}
         useCurrentScript={!state.scriptDirty && project.editorText === undefined && project.scriptDraft === undefined}
         close={() => setScriptOpen(false)} record={storyboard => record(storyboard, true)} status={status} />}

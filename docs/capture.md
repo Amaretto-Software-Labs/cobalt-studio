@@ -25,7 +25,7 @@ STUDIO_APP_URL=http://127.0.0.1:3000 npm start -- --project projects/product-tou
 ```
 
 3. Set `"start"` in your storyboard to the page you want to open on, query string included, for example `"/releases?env=prod"`.
-4. Load the storyboard with **File → Load → Load JSON → Load to Timeline**.
+4. Load the storyboard with **File → Script files… → Load JSON → Apply to timeline**.
 
    <picture><source media="(prefers-color-scheme: light)" srcset="media/load-json-light.webp"><img src="media/load-json.webp" alt="Load a storyboard file onto the timeline" width="720"></picture><br><sub>Load a storyboard file onto the timeline</sub>
 
