@@ -120,6 +120,12 @@ export function transitionDuration(shot, beat, opening) {
   return opening ? length : Math.min(length, 0.64, Math.max(0.16, length * 0.76));
 }
 
+function snapFrameBoundary(time) {
+  const frame = time * FPS;
+  const nearest = Math.round(frame);
+  return Math.abs(frame - nearest) <= 1e-8 ? nearest / FPS : time;
+}
+
 // Keep the recorded timeline immutable. Cut shots determine the presentation order and length.
 export function captureForCut(capture, cut) {
   if (!capture && (cut?.shots.some(s => s.video) || cut?.videoLanes?.some(lane => lane.length) || cut?.titles?.length || cut?.audioClips?.length)) {
@@ -132,16 +138,21 @@ export function captureForCut(capture, cut) {
   const source = new Map(capture.timeline.map((beat, i) => [beat.id, {
     beat, sourceStart: i === 0 ? 0 : beat.start, sourceEnd: capture.timeline[i + 1]?.start ?? capture.duration,
   }]));
+  let elapsed = pictureStart;
   let end = pictureStart;
+  function advance(duration) {
+    elapsed += duration;
+    // Frame-length edits can otherwise put the next clip just after its first sampled frame.
+    end = snapFrameBoundary(elapsed);
+  }
   const timeline = cut.shots.map(shot => {
+    const start = end;
     if (shot.video) {
-      const start = end;
-      end += clipSeconds(shot.video);
+      advance(clipSeconds(shot.video));
       return { id: shot.beatId, caption: shot.video.name, video: shot.video, start, end };
     }
     const { beat, sourceStart, sourceEnd } = source.get(shot.beatId);
-    const start = end;
-    end += shot.durationSeconds ?? sourceEnd - sourceStart;
+    advance(shot.durationSeconds ?? sourceEnd - sourceStart);
     return { ...beat, start, end, sourceStart, sourceEnd, actionAt: start + (beat.actionAt ?? beat.start) - sourceStart };
   });
   return { ...capture, timeline, duration: end };
