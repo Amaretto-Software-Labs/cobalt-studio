@@ -1,5 +1,6 @@
 import { beginUiRecording, collectAssets, saveUiRecording } from './ui-replay.mjs';
 import { beatCaption, beatId, validate, playBeat } from './storyboard.mjs';
+import { localWalkthrough } from './local-walkthrough.mjs';
 import { chromium } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -58,6 +59,7 @@ let server, browser, page, currentBeat;
 try {
   const live = process.env.STUDIO_APP_URL;
   const stage = process.env.STUDIO_STAGE_DIR;
+  if (localWalkthrough && (live || stage)) throw new Error('Local walkthroughs require the standalone Studio target.');
   if (live && stage) throw new Error('Choose one capture target: STUDIO_APP_URL or STUDIO_STAGE_DIR.');
   const origin = live ? liveOrigin(live) : await new Promise((resolve, reject) => {
     server = launchStage(frames);
@@ -76,6 +78,9 @@ try {
   await context.route('**/*', route => {
     if (new URL(route.request().url()).origin === origin) return route.continue();
     return route.abort('blockedbyclient');
+  });
+  if (localWalkthrough) await context.addInitScript(() => {
+    window.studioHost = { capabilities: { localAgent: false } };
   });
   page = await context.newPage();
   // Canvas-heavy apps (including Studio) and full-page navigation need a pixel recording.

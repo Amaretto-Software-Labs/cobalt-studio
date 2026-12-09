@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { blocksWalkthroughRoute } from './local-walkthrough.mjs';
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, stat } from 'node:fs/promises';
@@ -298,6 +299,9 @@ async function finishExport(job, updated, cut, videoPath) {
 
 async function middleware(req, res, next) {
   const url = new URL(req.url, 'http://localhost');
+  if (blocksWalkthroughRoute(url.pathname)) {
+    return json(res, 403, { error: 'This action is unavailable in the recording target.' });
+  }
   if (!url.pathname.startsWith('/media/') && !url.pathname.startsWith('/api/')) return next();
   if (url.pathname === '/media/clip-thumbnail' && req.method === 'GET') {
     const bytes = await clipThumbnail(dir, project.capture, url.searchParams);
