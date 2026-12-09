@@ -44,6 +44,10 @@ export function useReplayPictures(captureId, cut, frames) {
       const frame = session.desired.find(frame => !cache.has(frame));
       if (frame === undefined) return;
       pending = true;
+      if (session.error) {
+        session.error = '';
+        refresh(value => value + 1);
+      }
       try {
         const picture = await requestPicture(captureId, cut, frame, controller.signal);
         if (controller.signal.aborted) return;
@@ -55,7 +59,6 @@ export function useReplayPictures(captureId, cut, frames) {
           bytes -= pixelBytes(oldPicture);
           cache.delete(oldFrame);
         }
-        session.error = '';
         refresh(value => value + 1);
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -75,7 +78,6 @@ export function useReplayPictures(captureId, cut, frames) {
     const session = state.current;
     if (!session) return;
     session.desired = frames;
-    session.error = '';
     for (const frame of frames) {
       const current = session.cache.get(frame);
       if (!current) continue;

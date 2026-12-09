@@ -19,6 +19,7 @@ export function usePlayback(capture, cut) {
   const clock = useRef(0);
   const clockRunning = useRef(false);
   const position = useRef(0);
+  const paintedReplay = useRef(null);
   const previousBeat = useRef(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -150,7 +151,9 @@ export function usePlayback(capture, cut) {
         setBuffering(false);
         return;
       }
-      if (usesReplay && (needsReplay(replayStep) && !replay?.cache.has(replayStep) || !textFontReady || presets !== loadedPresets)) {
+      const painted = paintedReplay.current;
+      const ready = painted?.frame === replayStep && painted.capture === capture && painted.cut === cut;
+      if (usesReplay && ((needsReplay(replayStep) && !ready) || !textFontReady || presets !== loadedPresets)) {
         hold(position.current);
         request = requestAnimationFrame(tick);
         return;
@@ -193,7 +196,7 @@ export function usePlayback(capture, cut) {
     }
     request = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(request);
-  }, [playing, duration, audio, audioClips, usesReplay, replayStep, replay, replayFrames, needsReplay, textFontReady, presets, loadedPresets]);
+  }, [capture, cut, playing, duration, audio, audioClips, usesReplay, replayStep, replay, replayFrames, needsReplay, textFontReady, presets, loadedPresets]);
 
   useEffect(() => {
     const source = video.current;
@@ -216,6 +219,7 @@ export function usePlayback(capture, cut) {
         renderFrame(canvas.current.getContext('2d'), requestsReplay ? replayPicture.image : needsRaw ? source : null,
           capture, cut, sampleTime, requestsReplay ? replayPicture.bounds : undefined,
           background?.id === backgroundId ? background?.image : undefined, players.current);
+        if (requestsReplay) paintedReplay.current = { capture, cut, frame };
       } catch (error) {
         pause();
         setMediaError(error.message);
