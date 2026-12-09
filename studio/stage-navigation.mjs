@@ -3,6 +3,15 @@ import { MIN_CAMERA_ZOOM, MAX_CAMERA_ZOOM } from './composition.mjs';
 
 export const defaultView = { yaw: 0, pitch: 0, panX: 0, panY: 0, zoom: 1.35 };
 
+export const initialAzimuth = Math.atan2(4.1, 6.7);
+
+export const stageViews = {
+  Perspective: defaultView,
+  Front: { ...defaultView, yaw: -initialAzimuth, pitch: -0.28 },
+  Side: { ...defaultView, yaw: Math.PI / 2 - initialAzimuth, pitch: -0.28 },
+  Overhead: { ...defaultView, yaw: -initialAzimuth, pitch: 1.18 },
+};
+
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 // Deltas are fractions of the viewport, so a drag works at any display size.

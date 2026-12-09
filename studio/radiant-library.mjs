@@ -1,4 +1,5 @@
 // MIT · Paul Bakaus · pbakaus/radiant @ 59e9f48c0ad9a3db2fbeb8898b4390d5a1eabb40
+export const previewColumns = 8;
 export const radiantLibrary = [
   {"slug":"flow-field","name":"Flow Field with Particle Trails","technique":"canvas-2d","stateful":true},
   {"slug":"topographic","name":"Topographic Contour Map","technique":"canvas-2d","stateful":true},

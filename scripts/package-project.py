@@ -51,6 +51,23 @@ if args.library:
 files[Path("project/project.json")] = args.project / "project.json"
 if (args.project / "script-library.json").is_file():
     files[Path("project/script-library.json")] = args.project / "script-library.json"
+# Saved scripts may reference an audio asset removed from the current edit.
+scripts_with_audio = [project["storyboard"], project.get("scriptDraft", {})]
+library_path = args.project / "script-library.json"
+if library_path.is_file():
+    scripts_with_audio.extend(entry["storyboard"] for entry in json.loads(library_path.read_text(encoding="utf-8")))
+audio_cuts = list(project["cuts"].values())
+for storyboard in scripts_with_audio:
+    audio_cuts.extend(storyboard.get("cuts", {}).values())
+for cut in audio_cuts:
+    for clip in cut.get("audioClips", []):
+        asset = clip["asset"]
+        if not isinstance(asset, str) or not re.fullmatch(r"[a-f0-9]{64}\.wav", asset):
+            parser.error("Invalid imported audio asset.")
+        for name in (asset, asset + ".json"):
+            relative = Path("audio") / name
+            files[Path("project") / relative] = args.project / relative
+
 for cut in project["cuts"].values():
     videos = [shot["video"] for shot in cut["shots"] if "video" in shot]
     videos.extend(clip["video"] for lane in cut.get("videoLanes", []) for clip in lane)
@@ -82,8 +99,8 @@ if project.get("capture"):
     for name in {"demo.mp4", "manifest.json", "storyboard.json", Path(preview).name}:
         files[Path("project") / take / name] = args.project / take / name
 for kind, url in project.get("exports", {}).items():
-    if kind not in {"tutorial", "showcase"} or not isinstance(url, str) or not re.fullmatch(
-        rf"/media/exports/{re.escape(capture_id or 'sequence')}/{kind}-[A-Za-z0-9_-]+\.mp4", url
+    if kind not in project["cuts"] or not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", kind) or not isinstance(url, str) or not re.fullmatch(
+        rf"/media/exports/{re.escape(capture_id or 'sequence')}/{kind}-[A-Za-z0-9_-]+\.(?:mp4|webm)", url
     ):
         parser.error("Invalid active capture export path.")
     relative = Path(url.removeprefix("/media/"))
@@ -92,6 +109,7 @@ package = json.loads((root / "package.json").read_text(encoding="utf-8"))
 package["scripts"] = {
     "start": "node scripts/portable.mjs studio",
     "record": "node scripts/portable.mjs record",
+    "headless": "node scripts/portable.mjs headless",
     "test": 'node --test --test-concurrency=1 "scripts/*.test.mjs"',
 }
 

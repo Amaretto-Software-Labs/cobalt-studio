@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { hostMediaUrl } from './host.mjs';
 import { VIDEO_FPS } from './video-clips.mjs';
 
 export function releaseVideos(players) {
@@ -27,7 +28,7 @@ export function syncVideos(players, layers, playing, redraw, error) {
       player.muted = true;
       player.playsInline = true;
       player.preload = 'auto';
-      player.src = '/media/videos/' + layer.video.asset;
+      player.src = hostMediaUrl('/media/videos/' + layer.video.asset);
       players.set(layer.id, player);
     }
     function sync() {

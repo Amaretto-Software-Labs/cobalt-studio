@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: MIT
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Circle, Clapperboard, FolderOpen, Download, Film, LoaderCircle, Save } from 'lucide-react';
+import { Circle, FileCode2, Folders, LoaderCircle, Redo2, RotateCw, Save, Undo2 } from 'lucide-react';
 import { sameRecording, withCutEditorial } from './script-editorial.mjs';
+import { useConfirmation } from './confirmation-dialog.jsx';
 import { ScriptDialog } from './script-dialog.jsx';
 import { ScriptPanel } from './script-panel.jsx';
 import { captureForCut } from './composition.mjs';
-import { videoPlacement, VIDEO_FPS } from './video-clips.mjs';
-import { VideoImport, VideoInspector } from './video-editor.jsx';
+import { clipFrames, videoPlacement, VIDEO_FPS } from './video-clips.mjs';
+import { AudioImport, AudioInspector } from './audio-editor.jsx';
+import { VideoImport } from './video-import.jsx';
+import { VideoInspector } from './video-editor.jsx';
 import { placeTitle } from './text-track.jsx';
 import { defaultTextStyle } from './text-layers.mjs';
 import { SubtitleInspector, TitleInspector } from './text-inspector.jsx';
-import { GalleryDialog } from './shader-gallery.jsx';
 import { CutInspector, Inspector } from './inspector.jsx';
 import { Preview } from './preview.jsx';
 import { useTimelineHistory } from './use-timeline-history.js';
@@ -19,47 +21,74 @@ import { usePlayback } from './use-playback.js';
 import { beatAt, parseStoryboard, useProject } from './project.js';
 import { BeatList, Timeline } from './timeline.jsx';
 import { usePanelLayout, Workbench } from './workbench.jsx';
+import { ThemePicker } from './theme-picker.jsx';
+import { ActionMenu } from './action-menu.jsx';
+import { StudioStatusBar } from './status-bar.jsx';
+import { Presentations } from './presentations.jsx';
+import { EditorPanel, PublishPanel } from './publish-panel.jsx';
 import './styles.css';
+export { editHostedPresentations } from './host-presentations.mjs';
+export { reuseHostedTake } from './host-reuse-take.mjs';
 
-const actionStatus = {
-  record: 'Recording the demo…',
-  save: 'Saving project…',
-  export: 'Rendering the MP4…',
-};
+function scriptTitle(script, savedTitle) {
+  try {
+    const title = parseStoryboard(script).title;
+    return typeof title === 'string' && title.trim() ? title : savedTitle;
+  } catch {
+    return savedTitle;
+  }
+}
 
-function Header({ children, busy, record, edit, save, saving, canSave, exportCut, download, capture, dirty }) {
+function Header({ busy, record, edit, save, canSave, history, openProjects, accountMount }) {
   return (
     <header className="header">
       <div className="brand">
-        <span className="brand-icon"><Clapperboard size={20} strokeWidth={2.15} /></span>
+        <svg className="brand-mark" aria-hidden="true" width="32" height="32" viewBox="0 0 64 64" fill="none">
+          <path d="M40 10H22C15.3726 10 10 15.3726 10 22V42C10 48.6274 15.3726 54 22 54H40L32 42H24C22.8954 42 22 41.1046 22 40V24C22 22.8954 22.8954 22 24 22H32L40 10Z" fill="currentColor"/>
+          <path d="M41 21L56 32L41 43V21Z" fill="#1268E3"/>
+        </svg>
         <span className="brand-name">Cobalt Studio</span>
       </div>
-      {children}
-      <div className="header-actions">
-        <button type="button" className="button" aria-haspopup="dialog" onClick={edit} disabled={busy}><FolderOpen size={16} /> Load / save scripts</button>
-        <button type="button" className="button record-button" onClick={record} disabled={busy}><Circle size={10} fill="currentColor" /> Record demo</button>
-        <span className="header-divider" />
-        <button type="button" className="button" onClick={save} disabled={busy || !canSave} aria-label="Save"
-          title={canSave ? 'Save all project changes now' : 'Project changes autosave'}>
-          <Save size={15} /> {saving ? 'Saving…' : canSave === false ? 'Saved' : 'Save'}{dirty && <span className="unsaved" aria-hidden="true" title="Unsaved changes" />}</button>
-        {download && <a className="button outline" href={download} download><Download size={15} /> Download MP4</a>}
-        <button type="button" className={'button ' + (download ? '' : 'primary')} onClick={exportCut} disabled={(busy && !saving) || !capture}><Film size={15} /> Export MP4</button>
+      <span className="header-divider" aria-hidden="true" />
+      <div className="header-actions" role="group" aria-label="Project actions">
+        <ActionMenu label="File" disabled={busy && !history && !openProjects} items={[
+          ...(openProjects ? [{ label: 'Projects', icon: Folders, onSelect: openProjects, disabled: busy && Boolean(history) }] : []),
+          { label: 'Edit script…', icon: FileCode2, onSelect: edit, disabled: busy },
+          { label: 'Save now', icon: Save, onSelect: save, disabled: busy || !canSave },
+        ]} />
+        <div className="header-history">
+          <button type="button" className="quiet-button" disabled={!history?.canUndo} onClick={history?.undo}
+            aria-label="Undo edit" aria-keyshortcuts="Meta+Z Control+Z" title="Undo edit (⌘Z / Ctrl+Z)"><Undo2 size={15} /></button>
+          <button type="button" className="quiet-button" disabled={!history?.canRedo} onClick={history?.redo}
+            aria-label="Redo edit" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y" title="Redo edit (⌘⇧Z / Ctrl+Shift+Z / Ctrl+Y)"><Redo2 size={15} /></button>
+        </div>
+        <span className="header-divider" aria-hidden="true" />
+        <button type="button" className="button record-button" aria-label="Record demo" title="Record demo" onClick={record} disabled={busy}><Circle size={10} fill="currentColor" /><span>Record demo</span></button>
+      </div>
+      <div className="header-utilities">
+        <ThemePicker />
+        {accountMount && <div className="header-account" ref={accountMount} />}
       </div>
     </header>
   );
 }
 
-function App() {
+export function App() {
+  const [confirm, confirmation] = useConfirmation();
   const state = useProject();
   const layout = usePanelLayout();
-  const [selected, setSelected] = useState('tutorial');
-  const [shaderGallery, setShaderGallery] = useState(() => new URLSearchParams(location.search).get('panel') === 'shaders');
-  const [cutSettings, setCutSettings] = useState(shaderGallery);
+  const [selectedId, setSelectedId] = useState(null);
+  const [cutSettings, setCutSettings] = useState(() => new URLSearchParams(location.search).get('panel') === 'shaders' ? 'shaders' : false);
   const [videoOpen, setVideoOpen] = useState(false);
   const [videoId, setVideoId] = useState(null);
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [audioId, setAudioId] = useState(null);
   const [scriptOpen, setScriptOpen] = useState(false);
   const { project, drafts, status } = state;
+  const projectTitle = project?.scriptDraft?.title ?? project?.storyboard.title;
+  const titleInEditor = useMemo(() => scriptTitle(state.script, projectTitle), [state.script, projectTitle]);
   const capture = project?.capture;
+  const selected = project && (Object.hasOwn(project.cuts, selectedId) ? selectedId : Object.keys(project.cuts)[0]);
   const cut = drafts[selected]?.cut ?? project?.cuts[selected];
   const editedCapture = useMemo(() => captureForCut(capture, cut), [capture, cut]);
   const [effectId, setEffectId] = useState(null);
@@ -75,75 +104,96 @@ function App() {
     return cut;
   }, [cut, draftEffect, draftTitle]);
   const playback = usePlayback(editedCapture, filmCut);
-  const busy = Boolean(status.action);
-  const editingLocked = busy && status.action !== 'save';
-  const history = useTimelineHistory({ cut, updateCut: state.updateCut, capture, playback, busy: editingLocked || scriptOpen, selectVideoId: setVideoId,
-    scope: state.reloadCount + '/' + capture?.id, selectEffectId: setEffectId, selectTitleId: id => {
+  const busy = state.presentationBusy || Boolean(status.action);
+  const editingLocked = state.presentationBusy || (busy && status.action !== 'save');
+  const history = useTimelineHistory({ cut, updateCut: state.updateCut, capture, playback, busy: editingLocked || scriptOpen,
+    selectVideoId: id => {
+      setVideoId(id);
+      if (id) setAudioId(null);
+    },
+    scope: state.reloadCount + '/' + capture?.id, selectEffectId: id => {
+      setEffectId(id);
+      if (id) setAudioId(null);
+    }, selectTitleId: id => {
       setTitleId(id);
       if (id) {
         setCutSettings(false);
         setCaptionSelection(null);
         setVideoId(null);
         setEffectId(null);
+        setAudioId(null);
       }
     } });
-  const mutating = busy && status.action !== 'project';
   const dirty = Boolean(drafts[selected]);
   const hasDrafts = Object.keys(drafts).length > 0;
   const unsaved = hasDrafts || state.scriptDirty;
+  const host = globalThis.studioHost;
+  const saveBeforeLeaving = useRef(null);
+  const beforeLeave = useCallback(() => saveBeforeLeaving.current(), []);
+  useLayoutEffect(() => {
+    saveBeforeLeaving.current = () => unsaved ? state.save() : Promise.resolve(true);
+  });
+  useLayoutEffect(() => {
+    if (typeof host?.setBeforeLeave !== 'function') return;
+    host.setBeforeLeave(beforeLeave);
+    return () => { host.setBeforeLeave(null); };
+  }, [host, beforeLeave]);
 
-  useEffect(() => {
-    if (!unsaved && !mutating) return;
-    function protectChanges(event) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-    window.addEventListener('beforeunload', protectChanges);
-    return () => window.removeEventListener('beforeunload', protectChanges);
-  }, [unsaved, mutating]);
+  const setAccountMount = useCallback(element => { host.setAccountMount(element); }, [host]);
+  const accountMount = typeof host?.setAccountMount === 'function' ? setAccountMount : undefined;
+  const openProjects = typeof host?.openProjects === 'function'
+    ? () => host.openProjects({ beforeSwitch: beforeLeave })
+    : undefined;
 
   useEffect(() => {
     function keyboard(event) {
       const editable = event.target instanceof HTMLElement &&
         event.target.closest('button, input, textarea, select, a, [contenteditable]');
-      if (event.code === 'Space' && !editable && !scriptOpen && !videoOpen && !event.repeat && editedCapture) {
+      if (event.code === 'Space' && !editable && !scriptOpen && !videoOpen && !audioOpen && !event.repeat && editedCapture) {
         event.preventDefault();
         void playback.playPause();
       }
     }
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
-  }, [editedCapture, videoOpen, scriptOpen, playback.playPause]);
+  }, [editedCapture, videoOpen, audioOpen, scriptOpen, playback.playPause]);
 
   if (!project || !cut) {
     return (
       <div className="studio">
-        <Header busy />
+        <Header busy openProjects={openProjects} accountMount={accountMount} />
         <div className="startup" role={status.error ? 'alert' : 'status'}>
           {status.error ? <p>{status.message}</p> : <p><LoaderCircle className="spin" size={18} /> Loading the studio…</p>}
           {status.error && <button className="button primary" onClick={state.reload}>Retry</button>}
         </div>
+        <StudioStatusBar />
       </div>
     );
   }
 
   const timeline = editedCapture?.timeline ?? [];
   const title = cut.titles?.find(item => item.id === titleId);
+  const audio = cut.audioClips?.find(item => item.id === audioId);
   const captionShot = cut.shots.find(item => item.beatId === captionSelection?.beatId);
   const currentBeat = beatAt(timeline, playback.time);
   const selectedVideo = videoPlacement(cut, videoId);
   const selectedClip = selectedVideo?.lane > 0 ? selectedVideo : (currentBeat?.video ? videoPlacement(cut, currentBeat.id) : null);
   const beatIndex = currentBeat ? timeline.indexOf(currentBeat) : -1;
   const shot = !currentBeat?.video && cut.shots.find(item => item.beatId === currentBeat?.id);
-  function updateShot(patch) {
+  function updateShot(patch, group) {
     if (editingLocked || !shot) return;
-    state.updateCut({ ...cut, shots: cut.shots.map(item => item === shot ? { ...item, ...patch } : item) });
+    history.editShot(shot.beatId, patch, group);
   }
 
   function openInspector() {
-    if (!layout.panels.inspector.open) layout.change('inspector', { open: true });
+    if (!layout.panels.inspector.open || layout.panels.inspector.tab !== 'Inspector') layout.change('inspector', { open: true, tab: 'Inspector' });
+  }
+  function selectEditorTab(tab) {
+    layout.change('inspector', { open: true, tab });
+    if (tab === 'Publish') playback.setView('film');
   }
   function openCutSettings() {
+    setAudioId(null);
     playback.pause();
     setTitleId(null);
     setVideoId(null);
@@ -153,16 +203,10 @@ function App() {
     openInspector();
   }
   function changeBackgroundShader(backgroundShader) {
-    history.editText({ settings: { backgroundShader: cut.backgroundShader } }, { settings: { backgroundShader } });
-  }
-  const galleryStyle = title?.style ?? captionShot?.captionStyle ?? cut.captionStyle ?? defaultTextStyle();
-  function chooseShader(preset) {
-    if (title) history.editTitle(title, { ...title, style: { ...title.style, preset } });
-    else if (captionShot) updateSubtitleShot(captionShot, { captionStyle: { ...galleryStyle, preset } });
-    else if (captionSelection) updateSubtitleCut({ ...cut, captionStyle: { ...galleryStyle, preset } });
-    else changeBackgroundShader(preset === 'none' ? undefined : { speed: 1, intensity: 1, ...cut.backgroundShader, preset });
+    history.editCut({ ...cut, backgroundShader });
   }
   function selectTitle(item) {
+    setAudioId(null);
     setCutSettings(false);
     setTitleId(item.id);
     setCaptionSelection(null);
@@ -184,6 +228,7 @@ function App() {
     if (playback.view === 'stage') playback.setView('split');
   }
   function selectCaption(beat) {
+    setAudioId(null);
     setCutSettings(false);
     setCaptionSelection({ beatId: beat?.id });
     setTitleId(null);
@@ -193,32 +238,50 @@ function App() {
     playback.pause();
     if (beat && (playback.time < beat.start || playback.time >= beat.end)) playback.seek((beat.start + beat.end) / 2);
   }
-  function updateSubtitleCut(next) {
-    const { subtitles, captionStyle } = cut;
-    history.editText({ settings: { subtitles, captionStyle } },
-      { settings: { subtitles: next.subtitles, captionStyle: next.captionStyle } });
-  }
-  function updateSubtitleShot(shot, patch) {
+  const updateSubtitleCut = history.editCut;
+  function updateSubtitleShot(shot, patch, group) {
     if (!shot) return;
-    const before = Object.fromEntries(Object.keys(patch).map(key => [key, shot[key]]));
-    history.editText({ shots: { [shot.beatId]: before } }, { shots: { [shot.beatId]: patch } });
+    history.editShot(shot.beatId, patch, group);
   }
   function changePictureStart(pictureStartFrame) {
-    history.editText({ settings: { pictureStartFrame: cut.pictureStartFrame } }, { settings: { pictureStartFrame } });
+    history.editCut({ ...cut, pictureStartFrame });
   }
 
   function selectClip(clip) {
+    setAudioId(null);
     setCutSettings(false);
     setTitleId(null);
     setCaptionSelection(null);
     setVideoId(clip.id);
     setEffectId(null);
-    if (!layout.panels.inspector.open) layout.change('inspector', { open: true });
+    openInspector();
     playback.pause();
     playback.seek(clip.lane ? clip.startFrame / VIDEO_FPS : timeline[clip.index].start);
   }
 
+  function selectAudio(item) {
+    setCutSettings(false);
+    setTitleId(null);
+    setCaptionSelection(null);
+    setVideoId(null);
+    setEffectId(null);
+    setAudioId(item.id);
+    openInspector();
+    playback.pause();
+    const start = item.startFrame / VIDEO_FPS;
+    if (playback.time < start || playback.time >= (item.startFrame + clipFrames(item)) / VIDEO_FPS) playback.seek(start);
+    if (playback.view === 'stage') playback.setView('split');
+  }
+
+  function editAudio(next) {
+    const audioClips = next
+      ? cut.audioClips.map(item => item.id === audio.id ? next : item)
+      : cut.audioClips.filter(item => item.id !== audio.id);
+    history.editCut({ ...cut, audioClips: audioClips.length ? audioClips : undefined });
+  }
+
   function selectBeat(beat) {
+    setAudioId(null);
     setCutSettings(false);
     setTitleId(null);
     setCaptionSelection(null);
@@ -230,6 +293,7 @@ function App() {
 
   const effect = !title && !captionSelection ? shot?.effects?.find(item => item.id === effectId) : undefined;
   function selectEffect(beat, item) {
+    setAudioId(null);
     setCutSettings(false);
     setTitleId(null);
     setCaptionSelection(null);
@@ -237,12 +301,12 @@ function App() {
     setVideoId(null);
     setEffectId(item?.id);
     if (!item) return;
-    if (!layout.panels.inspector.open) layout.change('inspector', { open: true });
+    openInspector();
     const progress = (playback.time - beat.start) / (beat.end - beat.start);
     if (progress < item.from || progress >= item.to) playback.seek(beat.start + (item.from + item.to) / 2 * (beat.end - beat.start));
     if (item.rect && playback.view === 'stage') playback.setView('split');
   }
-  const editEffect = (before, after) => history.editEffect(currentBeat, before, after);
+  const editEffect = (before, after, group) => history.editEffect(currentBeat, before, after, group);
 
   async function record(storyboard, reuseMatchingTake = false) {
     if (reuseMatchingTake && capture && sameRecording(project.storyboard, storyboard)) {
@@ -250,10 +314,14 @@ function App() {
       if (!await state.save()) return false;
       return state.record(storyboard, { reuseCapture: true, onEditorialEdit: history.recordEditorialEdit });
     }
-    const warning = hasDrafts
-      ? 'Record a new take? This replaces the active capture and discards unsaved cut edits.'
-      : 'Record a new take? This replaces the active capture and resets both cuts.';
-    if (editedCapture && !window.confirm(warning)) return false;
+    if (editedCapture && !await confirm({
+      title: 'Record a new take?',
+      message: hasDrafts
+        ? 'This replaces the active capture and discards unsaved cut edits.'
+        : 'This replaces the active capture and resets the presentations.',
+      confirmLabel: 'Record new take',
+      icon: Circle,
+    })) return false;
     playback.pause();
     return state.record(storyboard);
   }
@@ -266,71 +334,86 @@ function App() {
     }
   }
 
-  function reloadProject() {
-    if (unsaved && !window.confirm('Reload the project and discard your unsaved edits?')) return;
+  function selectPresentation(id) {
+    playback.pause();
+    setSelectedId(id);
+    setCutSettings(false);
+    setTitleId(null);
+    setCaptionSelection(null);
+    setEffectId(null);
+    setVideoId(null);
+    setAudioId(null);
+    previewTitle(null);
+    previewEffect(null);
+  }
+
+  async function managePresentation(action, id, title) {
+    playback.pause();
+    const next = await state.managePresentation(action, id, title);
+    if (next) selectPresentation(next);
+    return next;
+  }
+
+  async function reloadProject() {
+    if (unsaved && !await confirm({
+      title: 'Reload the project?',
+      message: 'Your unsaved edits will be discarded.',
+      confirmLabel: 'Reload project',
+      icon: RotateCw,
+    })) return;
     void state.reload();
   }
 
   return (
     <div className="studio">
-      <Header busy={busy} capture={editedCapture} dirty={unsaved} canSave={unsaved} saving={status.action === 'save'}
-        edit={() => { playback.pause(); setScriptOpen(true); }} record={recordDraft} save={() => state.save()}
-        exportCut={() => { playback.pause(); void state.exportCut(cut); }}
-        download={dirty ? undefined : project.exports[selected]}>
-        <div className="cut-switcher" role="group" aria-label="Select cut">
-          {['tutorial', 'showcase'].map(id => (
-            <button key={id} type="button" className="cut-button"
-              title={id === 'tutorial' ? 'Step-by-step walkthrough with captions and close-ups' : 'Product demo with angled shots and click highlights'}
-              aria-pressed={selected === id} onClick={() => { setSelected(id); setCutSettings(false); setTitleId(null); setCaptionSelection(null); setEffectId(null); setVideoId(null); }}>
-              {id === 'tutorial' ? 'Tutorial' : 'Showcase'}{drafts[id] && <span className="unsaved" aria-hidden="true" title="Unsaved changes" />}
-            </button>
-          ))}
-        </div>
-      </Header>
-      {(status.message || (busy && !status.automatic)) && <div className="studio-feedback">
-        <p className={'operation-status' + (status.error ? ' operation-error' : '')} role={status.error ? 'alert' : 'status'}>
-          {busy && <LoaderCircle size={14} className="spin" />}
-          {actionStatus[status.action] || status.message}
-          {status.action === 'export' && <>
-            <progress aria-label="Export progress" max="1" value={state.progress} />
-            <span className="mono">{Math.round(state.progress * 100)}%</span>
-          </>}
-        </p>
-        {status.conflict && <button type="button" className="button" onClick={reloadProject}>Reload project</button>}
-      </div>}
+      <Header busy={busy} history={history} canSave={unsaved} openProjects={openProjects} accountMount={accountMount}
+        edit={() => { playback.pause(); setScriptOpen(true); }} record={recordDraft} save={() => state.save()} />
+      {confirmation}
       <Workbench layout={layout} busy={busy}
-        timeline={<Timeline addTitle={addTitle} selectedTitle={title?.id} selectTitle={selectTitle} captionId={captionSelection?.beatId} selectCaption={selectCaption} addVideo={() => { playback.pause(); setVideoOpen(true); }} selectedVideo={title || captionSelection ? undefined : selectedClip?.id} selectVideo={selectClip} history={history} effectId={effect?.id} selectEffect={selectEffect} key={state.reloadCount + '/' + capture?.id} timeline={timeline} currentBeat={currentBeat} select={selectBeat} playback={playback} cut={cut} capture={capture} busy={editingLocked} />}
-        beats={<ScriptPanel layout={layout} count={timeline.length || project.storyboard.beats.length} script={state.script} cutId={selected} cutDrafts={drafts} disabled={editingLocked}
+        timeline={<Timeline presentations={<Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}
+          disabled={editingLocked} busy={busy} error={status.error && ['save', 'presentations'].includes(status.operation) ? status.message : ''} />}
+          addAudio={() => { playback.pause(); setAudioOpen(true); }} selectedAudio={audio?.id} selectAudio={selectAudio}
+          addTitle={addTitle} selectedTitle={title?.id} selectTitle={selectTitle} captionId={captionSelection?.beatId} selectCaption={selectCaption} addVideo={() => { playback.pause(); setVideoOpen(true); }} selectedVideo={title || captionSelection || audio ? undefined : selectedClip?.id} selectVideo={selectClip} history={history} effectId={effect?.id} selectEffect={selectEffect} key={state.reloadCount + '/' + capture?.id} timeline={timeline} currentBeat={currentBeat} select={selectBeat} playback={playback} cut={cut} capture={capture} busy={editingLocked} />}
+        beats={<ScriptPanel layout={layout} count={timeline.length || project.storyboard.clips.length} script={state.script} cutId={selected} cutDrafts={drafts} disabled={editingLocked}
           saving={status.action === 'save'} onWorking={state.setChatWorking} apply={(script, edited, baseStoryboard, cutEditorial) => {
             if (edited) playback.pause();
             return state.applyChat(script, edited, baseStoryboard, history.recordEditorialEdit, cutEditorial);
           }}
-          beats={<BeatList timeline={timeline} currentBeat={currentBeat} select={selectBeat} storyboard={project.storyboard} />} />}
-        inspector={(cutSettings || (!shot && !title && !captionSelection && !selectedClip)) ? <CutInspector
-          cut={cut} capture={capture} updateCut={state.updateCut} changeBackgroundShader={changeBackgroundShader} updateSubtitleCut={updateSubtitleCut}
+          beats={<BeatList capture={capture} timeline={timeline} currentBeat={currentBeat} select={selectBeat} storyboard={project.storyboard} />} />}
+        inspector={<EditorPanel selected={layout.panels.inspector.tab} select={selectEditorTab}
+          publish={<PublishPanel cut={cut} change={history.editCut} capture={editedCapture} disabled={editingLocked}
+            exporting={status.action === 'export'} canExport={!editingLocked}
+            download={dirty ? undefined : project.exports[selected]}
+            exportCut={() => { playback.pause(); void state.exportCut(cut); }} />}
+          inspector={(cutSettings || (!shot && !title && !captionSelection && !selectedClip && !audio)) ? <CutInspector openBackgroundGallery={cutSettings === 'shaders'}
+          cut={cut} capture={capture} updateCut={history.editCut} changeBackgroundShader={changeBackgroundShader} updateSubtitleCut={updateSubtitleCut}
           changePictureStart={changePictureStart} disabled={editingLocked} /> : title ? <TitleInspector title={title} edit={history.editTitle} disabled={editingLocked} /> :
           captionSelection ? <SubtitleInspector cut={cut} shot={captionShot} updateCut={updateSubtitleCut}
-            updateShot={patch => updateSubtitleShot(captionShot, patch)} disabled={editingLocked} /> :
+            updateShot={(patch, group) => updateSubtitleShot(captionShot, patch, group)} disabled={editingLocked} /> :
+          audio ? <AudioInspector key={audio.id} item={audio} edit={editAudio} busy={editingLocked} /> :
           selectedClip ? <VideoInspector key={selectedClip.id} item={selectedClip} cut={cut} beatIndex={beatIndex} time={playback.time}
           edit={history.editVideo} busy={editingLocked} /> : <Inspector updateSubtitleCut={updateSubtitleCut}
-            updateSubtitleShot={patch => patch.caption !== undefined ? updateShot(patch) : updateSubtitleShot(shot, patch)} effect={effect} effectTime={playback.time} selectEffect={item => selectEffect(currentBeat, item)} editEffect={editEffect} shot={shot} updateShot={updateShot} beat={currentBeat} cut={cut} capture={editedCapture} disabled={editingLocked} onFocus={playback.pauseAtDisplayedTime} />}>
-        <Preview openCutSettings={openCutSettings} openShaders={() => {
-          if (!title && !captionSelection) openCutSettings();
-          else { playback.pause(); openInspector(); }
-          setShaderGallery(true);
-        }} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} layout={layout} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} updateCut={state.updateCut} busy={editingLocked} />
+            updateSubtitleShot={(patch, group) => updateSubtitleShot(shot, patch, group)} effect={effect} effectTime={playback.time} selectEffect={item => selectEffect(currentBeat, item)} editEffect={editEffect} shot={shot} updateShot={updateShot} beat={currentBeat} cut={cut} capture={editedCapture} disabled={editingLocked} onFocus={playback.pauseAtDisplayedTime} />} />}>
+        <Preview openCutSettings={openCutSettings} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} busy={editingLocked} />
       </Workbench>
-      {shaderGallery && <GalleryDialog label={title ? 'Title style' : captionSelection ? 'Subtitle style' : 'Background shader'}
-        background={!title && !captionSelection} selected={title || captionSelection ? galleryStyle.preset : cut.backgroundShader?.preset ?? 'none'}
-        choose={chooseShader} dismiss={() => setShaderGallery(false)} />}
+      <StudioStatusBar title={titleInEditor} cut={cut.title}
+        beat={beatIndex + 1} beats={timeline.length} dirty={unsaved} status={status}
+        progress={state.progress} reload={reloadProject} />
       {videoOpen && <VideoImport key={selected + '/' + capture?.id} cut={cut} beatIndex={beatIndex} time={playback.time}
         close={() => setVideoOpen(false)} insert={(before, after) => {
           setCutSettings(false);
+          setCaptionSelection(null);
+          setEffectId(null);
           history.editVideo(before, after);
-          if (!layout.panels.inspector.open) layout.change('inspector', { open: true });
+          openInspector();
           if (playback.view === 'stage') playback.setView('split');
         }} />}
-      {scriptOpen && <ScriptDialog save={state.save} dirty={unsaved} restoreScript={state.restoreScript} script={state.script} setScript={state.setScript} storyboard={withCutEditorial(project.storyboard, Object.fromEntries(Object.entries(project.cuts)
+      {audioOpen && <AudioImport key={selected + '/' + capture?.id} time={playback.time}
+        close={() => setAudioOpen(false)} insert={item => {
+          history.editCut({ ...cut, audioClips: [...(cut.audioClips ?? []), item] });
+          selectAudio(item);
+        }} />}
+      {scriptOpen && <ScriptDialog dirty={unsaved} restoreScript={state.restoreScript} script={state.script} setScript={state.setScript} storyboard={withCutEditorial(project.storyboard, Object.fromEntries(Object.entries(project.cuts)
           .map(([id, cut]) => [id, drafts[id]?.cut ?? cut])), project.storyboard, capture)}
         useCurrentScript={!state.scriptDirty && project.editorText === undefined && project.scriptDraft === undefined}
         close={() => setScriptOpen(false)} record={storyboard => record(storyboard, true)} status={status} />}
@@ -338,4 +421,10 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+export function mountStudio(element) {
+  const root = createRoot(element);
+  root.render(<App />);
+  return () => root.unmount();
+}
+
+if (!globalThis.studioHost?.embedded) mountStudio(document.getElementById('root'));

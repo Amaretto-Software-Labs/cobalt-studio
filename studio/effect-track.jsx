@@ -45,10 +45,10 @@ function EffectBar({ effect, beat, index, lane, scale, selected, select, commit,
   return <div className={'effect-bar' + (selected ? ' selected' : '')} style={{
     top: lane * 22, left: (beat.start + shown.from * length) / scale * 100 + '%',
     width: (shown.to - shown.from) * length / scale * 100 + '%' }}>
-    <button className="effect-body" type="button" aria-label={name + ' on beat ' + (index + 1)}
+    <button className="effect-body" type="button" aria-label={name + ' on clip ' + (index + 1)}
       aria-pressed={selected} disabled={busy} onClick={() => select(beat, effect)}>{name}</button>
     {['from', 'to'].map(edge => <span key={edge} className={'effect-edge ' + edge} tabIndex={busy ? -1 : 0} role="slider"
-      aria-label={name + (edge === 'from' ? ' start' : ' end') + ' on beat ' + (index + 1)}
+      aria-label={name + (edge === 'from' ? ' start' : ' end') + ' on clip ' + (index + 1)}
       aria-valuemin={0} aria-valuemax={length} aria-valuenow={shown[edge] * length} aria-disabled={busy}
       aria-valuetext={(shown[edge] * length).toFixed(2) + ' seconds'} title={(shown[edge] * length).toFixed(2) + ' s'}
       onPointerDown={e => begin(e, edge)} onPointerMove={move} onPointerUp={end} onPointerCancel={end}

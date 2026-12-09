@@ -15,9 +15,76 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: Install video tools
+        timeout-minutes: 10
         run: |
           if ! command -v ffmpeg || ! command -v ffprobe; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg
+            args=(-o Acquire::Retries=5 -o Acquire::http::Timeout=20)
+            sudo apt-get "${args[@]}" update
+            sudo apt-get "${args[@]}" install -y --no-install-recommends ffmpeg
           fi
       - run: npm test
+  distribution:
+    concurrency: studio-distribution-${{ github.sha }}
+    needs: editor
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+      attestations: write
+      id-token: write
+    env:
+      IMAGE: ghcr.io/amaretto-software-labs/cobalt-studio-engine
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check for an existing distribution
+        id: published
+        run: |
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/studio-$GITHUB_SHA")
+          case "$status" in
+            200) echo 'exists=true' >> "$GITHUB_OUTPUT" ;;
+            404) echo 'exists=false' >> "$GITHUB_OUTPUT" ;;
+            *) echo "GitHub release lookup returned $status" >&2; exit 1 ;;
+          esac
+      - uses: actions/setup-node@v7
+        if: steps.published.outputs.exists == 'false'
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci && npx vite build --config vite.embedding.config.mjs
+        if: steps.published.outputs.exists == 'false'
+      - uses: docker/login-action@v3
+        if: steps.published.outputs.exists == 'false'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/setup-buildx-action@v3
+        if: steps.published.outputs.exists == 'false'
+      - uses: docker/build-push-action@v6
+        if: steps.published.outputs.exists == 'false'
+        id: engine
+        with:
+          context: .
+          file: packaging/Engine.Dockerfile
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+      - run: node scripts/package-distribution.mjs artifacts/distribution "$GITHUB_SHA" "$IMAGE@$DIGEST"
+        if: steps.published.outputs.exists == 'false'
+        env:
+          DIGEST: ${{ steps.engine.outputs.digest }}
+      - uses: actions/attest-build-provenance@v3
+        if: steps.published.outputs.exists == 'false'
+        with:
+          subject-path: artifacts/distribution/*
+      - uses: actions/attest-build-provenance@v3
+        if: steps.published.outputs.exists == 'false'
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.engine.outputs.digest }}
+          push-to-registry: true
+      - run: gh release create "studio-$GITHUB_SHA" artifacts/distribution/* --target "$GITHUB_SHA" --title "Studio ${GITHUB_SHA:0:12}" --notes "Qualified editor, render engine and storyboard skill." --latest=false
+        if: steps.published.outputs.exists == 'false'

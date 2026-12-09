@@ -4,12 +4,12 @@
   "viewport": { "width": 1440, "height": 810 },
   "start": "/",
   "ready": { "role": "button", "name": "Record demo" },
-  "beats": [
+  "clips": [
     { "id": "start", "action": "expect", "role": "button", "name": "Record demo", "zoom": 1, "caption": "A new project opens with a sample script.", "hold": 1350 },
     { "id": "record", "action": "click", "role": "button", "name": "Record demo", "zoom": 1, "caption": "Click Record demo to run the script.", "hold": 850 },
-    { "id": "wait", "action": "expect", "role": "button", "name": "Jump to beat 4", "zoom": 1, "caption": "Studio records each action and adds it to the timeline.", "hold": 650 },
-    { "id": "gallery-beat", "action": "click", "role": "button", "name": "Jump to beat 4", "zoom": 1, "caption": "Select a beat to jump to that action.", "hold": 1650 },
+    { "id": "wait", "action": "expect", "role": "button", "name": "Jump to clip 5", "zoom": 1, "caption": "Studio records each action and adds it to the timeline.", "hold": 650 },
+    { "id": "gallery-beat", "action": "click", "role": "button", "name": "Jump to clip 5", "zoom": 1, "caption": "Select a clip to jump to that action.", "hold": 1650 },
     { "id": "film", "action": "click", "role": "button", "name": "Film", "zoom": 1, "caption": "Switch to Film for a larger preview.", "hold": 1200 },
-    { "id": "play", "action": "click", "role": "button", "name": "Play", "zoom": 1, "caption": "Play the cut from the selected beat.", "hold": 2600 }
+    { "id": "play", "action": "click", "role": "button", "name": "Play", "zoom": 1, "caption": "Play the cut from the selected clip.", "hold": 2600 }
   ]
 }

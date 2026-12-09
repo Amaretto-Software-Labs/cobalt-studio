@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
-import { useEffect, useRef, useState } from 'react';
+import { hostFetch } from './host.mjs';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { clearProjectDraft, recoverProjectDraft, storeProjectDraft } from './project-recovery.js';
 
 export async function requestProject(path, payload, signal) {
-  const response = await fetch('/api/' + path, payload === undefined ? undefined : {
+  const response = await hostFetch('/api/' + path, payload === undefined ? undefined : {
     signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -17,6 +19,7 @@ export async function requestProject(path, payload, signal) {
     error.code = result?.code;
     throw error;
   }
+  if (path === 'project') return { project: result, draftScope: response.headers.get('X-Studio-Draft-Scope') };
   return result;
 }
 
@@ -50,8 +53,8 @@ export function printStoryboard(storyboard) {
 
 export function parseStoryboard(script) {
   const storyboard = JSON.parse(script);
-  if (!storyboard || typeof storyboard !== 'object' || !Array.isArray(storyboard.beats)) {
-    throw new Error('The storyboard must define a beats array.');
+  if (!storyboard || typeof storyboard !== 'object' || Object.hasOwn(storyboard, 'beats') || !Array.isArray(storyboard.clips)) {
+    throw new Error('The storyboard must define a clips array.');
   }
   return storyboard;
 }
@@ -74,12 +77,17 @@ export function useProject() {
   const [drafts, setDrafts] = useState({});
   const [script, setScript] = useState('');
   const [savedScript, setSavedScript] = useState('');
+  const [presentationBusy, setPresentationBusy] = useState(false);
+  const latestProject = useRef(null);
   const [status, setStatus] = useState({ action: 'project', message: '', error: false });
   const pending = useRef(false);
   const saving = useRef(null);
   const queuedExport = useRef(null);
   const failedSave = useRef(null);
   const scriptRevision = useRef(null);
+  const scriptBase = useRef(null);
+  const draftScope = useRef(null);
+  const departureDraft = useRef(null);
   const [chatWorking, setChatWorking] = useState(false);
   const [progress, setProgress] = useState(0);
 
@@ -87,12 +95,16 @@ export function useProject() {
     if (pending.current) return false;
     pending.current = true;
     if (action === 'save') saving.current = payload;
-    const message = action === 'chat' ? (payload.edited ? 'Applying the script edit…' : 'Saving the conversation…') : '';
+    let message = '';
+    if (action === 'chat') message = payload.edited ? 'Applying the script edit…' : 'Saving the conversation…';
+    if (action === 'presentations') message = 'Updating presentations…';
+    if (action === 'record') message = payload.reuseCapture ? 'Loading the script into the current take…' : 'Recording the demo…';
     setStatus({ action, message, error: false, automatic });
     try {
       setProgress(0);
       const result = action === 'export' ? await renderExport(payload, setProgress) : await requestProject(action, payload);
       const updated = result.project ?? result;
+      let recovered;
       if (action === 'save') {
         // Keep ongoing playbacks and drags attached to the same take and shots.
         updated.capture = project.capture;
@@ -101,14 +113,21 @@ export function useProject() {
           if (JSON.stringify(local) === JSON.stringify(received)) updated.cuts[id] = local;
         }
       }
+      if (action === 'presentations') updated.capture = latestProject.current.capture;
+      latestProject.current = updated;
       setProject(updated);
-      if (action === 'project') setReloadCount(count => count + 1);
-      if (action === 'project' || action === 'record' || action === 'chat') {
+      if (action === 'project') {
+        draftScope.current = result.draftScope;
+        setReloadCount(count => count + 1);
+      }
+      if (action === 'project' || action === 'record' || action === 'chat' || action === 'presentations') {
         const printed = updated.editorText ?? printStoryboard(updated.scriptDraft ?? updated.storyboard);
         scriptRevision.current = updated.chatRevision ?? null;
-        setScript(printed);
+        if (action === 'project' && !project) recovered = recoverProjectDraft(draftScope.current, updated, printed);
+        scriptBase.current = recovered?.scriptBase ?? printed;
+        setScript(recovered?.script ?? printed);
         setSavedScript(printed);
-        if (action !== 'chat' || updated.capture?.id !== project.capture?.id || result.editorialEdit) setDrafts({});
+        if (action !== 'chat' || updated.capture?.id !== project.capture?.id || result.editorialEdit) setDrafts(recovered?.drafts ?? {});
         if (result.editorialEdit) {
           updated.capture = project.capture;
           onEditorialEdit?.(result.editorialEdit);
@@ -118,6 +137,7 @@ export function useProject() {
         if (payload.script !== undefined) {
           const stored = payload.script ?? printStoryboard(updated.storyboard);
           if (payload.script === null) setScript(stored);
+          scriptBase.current = stored;
           setSavedScript(stored);
           scriptRevision.current = updated.chatRevision ?? null;
         }
@@ -130,7 +150,7 @@ export function useProject() {
           }
           return next;
         });
-      } else {
+      } else if (action === 'export') {
         setDrafts(current => {
           if (current[payload.cut.id]?.cut !== payload.cut) return current;
           const next = { ...current };
@@ -138,12 +158,14 @@ export function useProject() {
           return next;
         });
       }
-      if (result.recordingError) {
+      if (recovered?.conflict) {
+        setStatus({ action: '', message: recovered.foreignDraft ? 'The project changed while you had unsaved edits. Download your draft before continuing.' : 'Your recovered edits conflict with changes saved in another editor.', error: true, conflict: true, foreignDraft: recovered.foreignDraft });
+      } else if (result.recordingError) {
         setStatus({ action: '', operation: action, message: 'Conversation and draft saved. ' + result.recordingError, error: true });
       } else {
         setStatus({ action: '', message: success, error: false });
       }
-      return true;
+      return action === 'presentations' ? result.selected : true;
     } catch (error) {
       if (action === 'save') failedSave.current = { drafts, script };
       setStatus({ action: '', message: error.message, error: true, operation: action, conflict: error.code === 'stale_project' });
@@ -156,8 +178,25 @@ export function useProject() {
 
   useEffect(() => { void run('project'); }, []);
 
+  useLayoutEffect(() => {
+    if (!project) return;
+    function stash() {
+      departureDraft.current = storeProjectDraft(draftScope.current, project.capture?.id, drafts, script, scriptBase.current, saving.current);
+    }
+    function resume() {
+      clearProjectDraft(departureDraft.current);
+      departureDraft.current = null;
+    }
+    window.addEventListener('pagehide', stash);
+    window.addEventListener('pageshow', resume);
+    return () => {
+      window.removeEventListener('pagehide', stash);
+      window.removeEventListener('pageshow', resume);
+    };
+  }, [project, drafts, script, savedScript]);
+
   function record(storyboard, { reuseCapture = false, onEditorialEdit } = {}) {
-    const message = reuseCapture ? 'Script loaded into the current take.' : 'Recording complete. Both cuts now share this capture.';
+    const message = reuseCapture ? 'Script loaded into the current take.' : 'Recording complete. Presentations now share this capture.';
     return run('record', { storyboard, reuseCapture, chatRevision: scriptRevision.current, captureId: project.capture?.id ?? null },
       message, false, onEditorialEdit);
   }
@@ -170,11 +209,13 @@ export function useProject() {
   function updateCut(cut) {
     const saveInFlight = saving.current?.edits.some(edit => edit.cut.id === cut.id);
     setDrafts(current => {
+      // An autosave can finish before this render sees its result, so compare with the latest saved cut.
+      const saved = latestProject.current.cuts[cut.id];
       const next = { ...current };
-      if (!saveInFlight && JSON.stringify(cut) === JSON.stringify(project.cuts[cut.id])) {
+      if (!saveInFlight && JSON.stringify(cut) === JSON.stringify(saved)) {
         delete next[cut.id];
       } else {
-        next[cut.id] = { cut, baseCut: current[cut.id]?.baseCut ?? project.cuts[cut.id] };
+        next[cut.id] = { cut, baseCut: current[cut.id]?.baseCut ?? saved };
       }
       return next;
     });
@@ -182,14 +223,27 @@ export function useProject() {
 
   function save(automatic = false) {
     const edits = Object.values(drafts);
+    if (status.conflict) return Promise.resolve(false);
     if (!edits.length && script === savedScript) return Promise.resolve(true);
     const payload = { edits, captureId: project.capture?.id ?? null };
-    if (script !== savedScript) Object.assign(payload, { script, baseScript: savedScript });
+    if (script !== savedScript) Object.assign(payload, { script, baseScript: scriptBase.current });
     return run('save', payload, automatic ? '' : 'Project saved.', automatic);
   }
 
+  async function managePresentation(action, id, title) {
+    if (pending.current) return false;
+    setPresentationBusy(true);
+    try {
+      if (!await save()) return false;
+      const current = latestProject.current;
+      return await run('presentations', { action, id, title, baseCuts: current.cuts, captureId: current.capture?.id ?? null }, 'Presentations updated.');
+    } finally {
+      setPresentationBusy(false);
+    }
+  }
+
   function restoreScript() {
-    return run('save', { edits: Object.values(drafts), script: null, baseScript: savedScript,
+    return run('save', { edits: Object.values(drafts), script: null, baseScript: scriptBase.current,
       captureId: project.capture?.id ?? null }, '');
   }
 
@@ -224,7 +278,7 @@ export function useProject() {
   return {
     project, reloadCount, drafts, script, setScript, setChatWorking, scriptDirty: script !== savedScript, status, progress, updateCut, record, applyChat,
     reload: () => run('project'),
-    save, restoreScript,
+    save, restoreScript, managePresentation, presentationBusy,
     exportCut,
   };
 }

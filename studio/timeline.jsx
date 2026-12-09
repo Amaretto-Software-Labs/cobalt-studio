@@ -1,15 +1,29 @@
 // SPDX-License-Identifier: MIT
-import React from 'react';
+import { ClipThumbnail } from './clip-thumbnail.jsx';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { ActionMenu } from './action-menu.jsx';
 import { BeatTrack } from './beat-track.jsx';
 import { VideoLanes } from './video-lanes.jsx';
 import { TitleTracks, titleLanes } from './text-track.jsx';
 import { EffectTrack } from './effect-track.jsx';
-import { Film, Undo2, Redo2 } from 'lucide-react';
+import { AudioTracks, audioLanes } from './audio-track.jsx';
+import { Captions, Clapperboard, Film, Minus, Music, Plus, Sparkles, Type, Video } from 'lucide-react';
 import { timecode } from './project.js';
+import './timeline-zoom.css';
 
-export function BeatList({ timeline, currentBeat, select, storyboard }) {
+const maxZoom = 16;
+
+function rulerTicks(duration, zoom) {
+  const target = Math.max(0.1, duration / zoom / 8);
+  const magnitude = 10 ** Math.floor(Math.log10(target));
+  const interval = magnitude * [1, 2, 5, 10].find(step => step * magnitude >= target);
+  return Array.from({ length: Math.floor(duration / interval + 1e-8) + 1 },
+    (_, index) => Number((index * interval).toFixed(3)));
+}
+
+export function BeatList({ capture, timeline, currentBeat, select, storyboard }) {
   return (
-    <section className="beats" aria-label="Script beats">
+    <section className="beats" aria-label="Script clips">
       {timeline.length ? (
         <ol className="beat-list">
           {timeline.map((beat, index) => (
@@ -20,7 +34,10 @@ export function BeatList({ timeline, currentBeat, select, storyboard }) {
                 aria-current={beat.id === currentBeat?.id ? 'step' : undefined}
                 onClick={() => select(beat)}
               >
-                <span className="beat-number mono" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                <span className="beat-poster">
+                  <ClipThumbnail capture={capture} beat={beat} />
+                  <span className="beat-number mono" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                </span>
                 <span className="beat-main">
                   <span>{beat.caption}</span>
                   <span className="beat-duration mono" aria-hidden="true">{timecode(beat.start)} · {(beat.end - beat.start).toFixed(1)} s</span>
@@ -31,7 +48,7 @@ export function BeatList({ timeline, currentBeat, select, storyboard }) {
         </ol>
       ) : (
         <ol className="beat-list unrehearsed">
-          {storyboard.beats.map((beat, index) => (
+          {storyboard.clips.map((beat, index) => (
             <li key={beat.id ?? index} className="beat">
               <span className="beat-number mono" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
               <span className="beat-main"><span>{beat.caption || beat.name || beat.action}</span></span>
@@ -43,13 +60,40 @@ export function BeatList({ timeline, currentBeat, select, storyboard }) {
   );
 }
 
-export function Timeline({ timeline, currentBeat, select, playback, cut, history, effectId, selectEffect, capture, busy, addVideo, selectedVideo, selectVideo, addTitle, selectedTitle, selectTitle, captionId, selectCaption }) {
+export function Timeline({ presentations, timeline, currentBeat, select, playback, cut, history, effectId, selectEffect, capture, busy, addVideo, selectedVideo, selectVideo, addTitle, selectedTitle, selectTitle, captionId, selectCaption, addAudio, selectedAudio, selectAudio }) {
   const { duration, time, seek } = playback;
   const scale = duration + Math.min(duration * 0.1, 2) || 1;
-  const tickInterval = Math.max(1, Math.ceil(duration / 8 / 5) * 5);
-  const ticks = Array.from({ length: Math.floor(duration / tickInterval) + 1 }, (_, index) => index * tickInterval);
+  const [zoom, setZoom] = useState(1);
+  const grid = useRef(null);
+  const ruler = useRef(null);
+  const anchor = useRef(null);
+  const ticks = rulerTicks(duration, zoom);
   const titles = cut.titles ?? [];
+  const hasEffects = cut.shots.some(shot => shot.effects?.length);
+  const audio = audioLanes(cut.audioClips ?? []);
   const position = duration ? Math.min(100, time / scale * 100) : 0;
+
+  useLayoutEffect(() => {
+    const viewport = grid.current;
+    if (zoom === 1) viewport.scrollLeft = 0;
+    else if (anchor.current) {
+      const rect = ruler.current.getBoundingClientRect();
+      viewport.scrollLeft += rect.left + rect.width * anchor.current.fraction - anchor.current.x;
+    }
+    anchor.current = null;
+  }, [zoom]);
+
+  function zoomTo(nextZoom) {
+    const viewport = grid.current;
+    const rect = ruler.current.getBoundingClientRect();
+    const fraction = position / 100;
+    const playheadX = rect.left + rect.width * fraction;
+    const trackLeft = rect.left + viewport.scrollLeft;
+    const trackRight = viewport.getBoundingClientRect().left + viewport.clientWidth;
+    const visible = playheadX >= trackLeft && playheadX <= trackRight;
+    anchor.current = { fraction, x: visible ? playheadX : (trackLeft + trackRight) / 2 };
+    setZoom(nextZoom);
+  }
 
   function positionBeat(beat) {
     const start = Math.min(duration, beat.start);
@@ -60,37 +104,49 @@ export function Timeline({ timeline, currentBeat, select, playback, cut, history
   return (
     <section className="timeline" aria-label="Timeline">
       <div className="timeline-bar">
-        <h2><Film size={15} /> Timeline</h2>
-        <div className="timeline-history">
-          <button type="button" className="quiet-button" disabled={!history.canUndo} onClick={history.undo}
-            aria-label="Undo timeline edit" aria-keyshortcuts="Meta+Z Control+Z" title="Undo timeline edit (⌘Z / Ctrl+Z)"><Undo2 size={15} /></button>
-          <button type="button" className="quiet-button" disabled={!history.canRedo} onClick={history.redo}
-            aria-label="Redo timeline edit" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z" title="Redo timeline edit (⌘⇧Z / Ctrl+Shift+Z)"><Redo2 size={15} /></button>
+        <div className="timeline-heading">
+          <h2><Film size={15} aria-hidden="true" /><span>Timeline</span></h2>
+          {presentations}
         </div>
-        <button type="button" className="button add-video" disabled={busy} onClick={addVideo}>Add video</button>
-        <button type="button" className="button add-video" disabled={busy} onClick={addTitle}>Add title</button>
-        <span className="mono timeline-meta">{cut.title}{duration > 0 && ' · ' + timecode(duration)}</span>
+        <div className="timeline-zoom" role="group" aria-label="Timeline zoom">
+          <button type="button" className="quiet-button" aria-label="Zoom out" title="Zoom out" disabled={zoom === 1}
+            onClick={() => zoomTo(zoom / 2)}><Minus size={14} aria-hidden="true" /></button>
+          <button type="button" className="quiet-button timeline-fit" aria-label="Fit timeline" title="Fit timeline" disabled={zoom === 1}
+            onClick={() => zoomTo(1)}>Fit</button>
+          <button type="button" className="quiet-button" aria-label="Zoom in" title="Zoom in" disabled={!duration || zoom === maxZoom}
+            onClick={() => zoomTo(zoom * 2)}><Plus size={14} aria-hidden="true" /></button>
+        </div>
+        <div className="timeline-actions">
+          {duration > 0 && <span className="mono timeline-meta">{timecode(duration)}</span>}
+          <ActionMenu label="Add" icon={Plus} align="end" disabled={busy} items={[
+            { label: 'Video', icon: Video, onSelect: addVideo },
+            { label: 'Title', icon: Type, onSelect: addTitle },
+            { label: 'Audio', icon: Music, onSelect: addAudio },
+          ]} />
+        </div>
       </div>
-      <div className="timeline-grid" style={{gridTemplateRows: ['26px', ...(cut.videoLanes ?? []).map(() => '24px'), 'minmax(22px, 2fr) auto', ...titleLanes(titles).map(() => '24px'), 'minmax(24px, 1fr)'].join(' ')}}>
-        <span aria-hidden="true" />
-        <div className="timeline-ruler">
+      <div className="timeline-grid" ref={grid} style={{'--timeline-zoom': zoom, gridTemplateRows: ['26px', ...(cut.videoLanes ?? []).map(() => '24px'), 'minmax(22px, 2fr)', ...(hasEffects ? ['auto'] : []), ...titleLanes(titles).map(() => '24px'), 'minmax(24px, 1fr)', ...audio.map(() => '24px')].join(' ')}}>
+        <span className="timeline-ruler-label" aria-hidden="true" />
+        <div className="timeline-ruler" ref={ruler}>
           <div className="ticks mono" aria-hidden="true">
-            {ticks.map(tick => <span key={tick} style={{ left: `min(${duration ? tick / scale * 100 : 0}%, calc(100% - 6ch - 4px))` }}>{timecode(tick)}</span>)}
+            {ticks.map(tick => <span key={tick} style={{ left: tick / scale * 100 + '%' }}>{timecode(tick, !Number.isInteger(tick))}</span>)}
           </div>
           <input type="range" aria-label="Playhead" style={{ width: duration ? duration / scale * 100 + '%' : '100%' }} min="0" max={duration || 1} step=".01" value={time} onChange={event => seek(Number(event.target.value))} disabled={!duration} />
         </div>
         <VideoLanes cut={cut} scale={scale} position={position} selected={selectedVideo} select={selectVideo}
           edit={history.editVideo} busy={busy} />
-        <span className="timeline-label">Picture</span>
+        <span className="timeline-label"><Clapperboard size={13} aria-hidden="true" />Clips</span>
         <BeatTrack timeline={timeline} currentBeat={currentBeat} select={select} playback={playback} cut={cut}
           commit={history.commit} capture={capture} busy={busy} scale={scale} />
-        <span className="timeline-label">Effects</span>
-        <EffectTrack timeline={timeline} cut={cut} scale={scale} position={position} selectedId={effectId}
-          select={selectEffect} commit={history.editEffect} busy={busy} />
+        {hasEffects && <>
+          <span className="timeline-label"><Sparkles size={13} aria-hidden="true" />Effects</span>
+          <EffectTrack timeline={timeline} cut={cut} scale={scale} position={position} selectedId={effectId}
+            select={selectEffect} commit={history.editEffect} busy={busy} />
+        </>}
         <TitleTracks titles={titles} scale={scale} position={position} selected={selectedTitle}
           select={selectTitle} edit={history.editTitle} busy={busy} />
         <button type="button" className="timeline-label subtitle-label" onClick={() => selectCaption(null)}
-          aria-label="Edit cut subtitles" disabled={busy}>Subtitles</button>
+          aria-label="Edit cut subtitles" disabled={busy}><Captions size={13} aria-hidden="true" />Subtitles</button>
         <div className="subtitle-track" style={{ '--playhead': position + '%' }}>
           {timeline.map(beat => {
             const shot = cut.shots.find(shot => shot.beatId === beat.id);
@@ -102,6 +158,7 @@ export function Timeline({ timeline, currentBeat, select, playback, cut, history
           })}
           {!!duration && <span className="playhead" aria-hidden="true" />}
         </div>
+        <AudioTracks lanes={audio} scale={scale} position={position} selected={selectedAudio} select={selectAudio} busy={busy} />
       </div>
     </section>
   );

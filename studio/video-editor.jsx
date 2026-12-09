@@ -1,70 +1,10 @@
 // SPDX-License-Identifier: MIT
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
+import { SelectMenu } from './select-menu.jsx';
+import { Seconds } from './seconds-field.jsx';
 import { InspectorSection } from './inspector-section.jsx';
 import { Film, Trash2 } from 'lucide-react';
 import { clipFrames, fitsLane, trimVideo, VIDEO_FPS } from './video-clips.mjs';
-
-export function VideoImport({ cut, beatIndex, time, close, insert }) {
-  const dialog = useRef(null), request = useRef(null);
-  const [file, setFile] = useState(null), [place, setPlace] = useState('after');
-  const [loading, setLoading] = useState(false), [error, setError] = useState('');
-  useEffect(() => { dialog.current.showModal(); return () => request.current?.abort(); }, []);
-  async function submit(event) {
-    event.preventDefault();
-    if (!file || loading) return;
-    const controller = new AbortController();
-    request.current = controller;
-    setLoading(true); setError('');
-    try {
-      const response = await fetch('/api/videos', { method: 'POST', body: file, signal: controller.signal });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error);
-      const video = { asset: result.asset, frames: result.frames, name: file.name.slice(0, 200),
-        inFrame: 0, outFrame: result.frames, fadeIn: 0, fadeOut: 0 };
-      const clip = { id: crypto.randomUUID(), video };
-      if (place === 'after' || place === 'before') {
-        Object.assign(clip, { lane: 0, index: Math.max(0, beatIndex + (place === 'after' ? 1 : 0)) });
-      } else {
-        const lane = Number(place);
-        Object.assign(clip, { lane, startFrame: Math.round(time * VIDEO_FPS) });
-        if (!fitsLane(cut.videoLanes?.[lane - 1] ?? [], clip)) throw new Error('That lane already has footage here. Choose a new lane.');
-      }
-      insert(null, clip);
-      close();
-    } catch (e) { if (!controller.signal.aborted) setError(e.message); }
-    finally { if (!controller.signal.aborted) setLoading(false); }
-  }
-  return <dialog className="script-dialog video-import" ref={dialog} onClose={close} aria-label="Add video">
-    <form onSubmit={submit}><h2>Add video</h2>
-      <label>Video file<input type="file" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" disabled={loading}
-        onChange={e => setFile(e.target.files[0])} /></label>
-      <label>Placement<select value={place} disabled={loading} onChange={e => { setPlace(e.target.value); setError(''); }}>
-        <option value="after">Picture · after selected beat</option><option value="before">Picture · before selected beat</option>
-        {(cut.videoLanes ?? []).map((_, i) => <option key={i} value={i + 1}>Video {i + 1} · at playhead</option>)}
-        <option value={(cut.videoLanes?.length ?? 0) + 1}>New video lane · at playhead</option>
-      </select></label>
-      <p className="timing-note">Studio imports the picture at 24 fps. Film playback and MP4 export are silent.</p>
-      {error && <p role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button" onClick={close}>Cancel</button>
-        <button type="submit" className="button primary" disabled={!file || loading}>{loading ? 'Importing…' : 'Insert video'}</button></div>
-    </form></dialog>;
-}
-
-function Seconds({ label, frames, change, min, max }) {
-  const seconds = Number((frames / VIDEO_FPS).toFixed(3));
-  const [text, setText] = useState(String(seconds));
-  useEffect(() => setText(String(seconds)), [seconds]);
-  function commit() {
-    const value = Number(text);
-    if (text.trim() && Number.isFinite(value)) {
-      const next = Math.max(min, Math.min(max, Math.round(value * VIDEO_FPS)));
-      const accepted = next === frames || change(next);
-      setText(accepted ? String(Number((next / VIDEO_FPS).toFixed(3))) : String(seconds));
-    } else setText(String(seconds));
-  }
-  return <label className="clip-field">{label}<input type="number" step="any" value={text}
-    onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>;
-}
 
 export function VideoInspector({ item, cut, beatIndex, time, edit, busy }) {
   const { video } = item, length = clipFrames(video);
@@ -82,11 +22,15 @@ export function VideoInspector({ item, cut, beatIndex, time, edit, busy }) {
   return <aside className="inspector"><div className="panel-title"><h2><Film size={15} />Video clip</h2></div>
     <fieldset className="inspector-fields" disabled={busy}><InspectorSection title="Placement">
       <strong>{video.name}</strong>
-      <label className="clip-field">Lane<select value={item.lane} onChange={e => {
-        const lane = Number(e.target.value);
-        change(lane ? { lane, startFrame: item.startFrame ?? Math.round(time * VIDEO_FPS) } : { lane, index: Math.max(0, beatIndex) });
-      }}><option value={0}>Picture</option>{Array.from({ length: (cut.videoLanes?.length ?? 0) + 1 }, (_, i) =>
-        <option key={i} value={i + 1}>{i === (cut.videoLanes?.length ?? 0) ? 'New video lane' : 'Video ' + (i + 1)}</option>)}</select></label>
+      <div className="clip-field">Lane
+        <SelectMenu label="Lane" value={item.lane} disabled={busy} options={[
+          { value: 0, label: 'Clips' },
+          ...(cut.videoLanes ?? []).map((_, i) => ({ value: i + 1, label: 'Video ' + (i + 1) })),
+          { value: (cut.videoLanes?.length ?? 0) + 1, label: 'New video lane' },
+        ]} onChange={lane => change(lane
+          ? { lane, startFrame: item.startFrame ?? Math.round(time * VIDEO_FPS) }
+          : { lane, index: Math.max(0, beatIndex) })} />
+      </div>
       {item.lane > 0 && <Seconds label="Timeline start (s)" frames={item.startFrame} min={0} max={Number.MAX_SAFE_INTEGER}
         change={startFrame => change({ startFrame })} />}
     </InspectorSection><InspectorSection title="Trim">

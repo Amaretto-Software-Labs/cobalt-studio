@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+import { ASPECT_RATIOS, presentationSpecs, presentationTitle, validPresentationId, validateBackgroundColor, validatePublishSettings } from './presentations.mjs';
+import { validateAudioClips } from './audio-clips.mjs';
 import { drawTextLayer, validateTextStyle, validateTitles, visibleTitles } from './text-layers.mjs';
 import { drawRegionEffects, filterBackground, validateEffects } from './effects.mjs';
 
@@ -8,11 +10,19 @@ import { finishRadiantFrame, radiantFrame, validateBackgroundShader } from './ra
 
 export const WIDTH = 1280;
 export const HEIGHT = 720;
-export const OUTPUT_HEIGHTS = [720, 1080, 1440, 2160];
+export function frameSize(cut) {
+  const ratio = cut.aspectRatio === undefined ? '16:9' : cut.aspectRatio;
+  if (!ASPECT_RATIOS.includes(ratio)) throw new Error('Choose a supported aspect ratio.');
+  const [horizontal, vertical] = ratio.split(':').map(Number);
+  const unit = HEIGHT / Math.min(horizontal, vertical);
+  return { width: unit * horizontal, height: unit * vertical };
+}
+
 export function outputSize(cut) {
-  const height = cut.outputHeight === undefined ? HEIGHT : cut.outputHeight;
-  if (!OUTPUT_HEIGHTS.includes(height)) throw new Error('Choose a supported export resolution.');
-  return { width: height * 16 / 9, height };
+  validatePublishSettings(cut);
+  const { width, height } = frameSize(cut);
+  const scale = (cut.outputHeight ?? HEIGHT) / HEIGHT;
+  return { width: Math.round(width * scale), height: Math.round(height * scale) };
 }
 export const FPS = VIDEO_FPS;
 export const MIN_CAMERA_ZOOM = 0.65;
@@ -61,7 +71,7 @@ export function createCuts(capture, storyboard) {
     };
   });
   // Explicit storyboard close-ups use the recorded target in both editable cuts.
-  for (const [index, beat] of (storyboard?.beats ?? []).entries()) {
+  for (const [index, beat] of (storyboard?.clips ?? []).entries()) {
     const target = timeline[index]?.target;
     if (beat.zoom === undefined || !timeline[index]) continue;
     const framing = { zoom: beat.zoom };
@@ -72,20 +82,26 @@ export function createCuts(capture, storyboard) {
     Object.assign(tutorialShots[index], framing);
     Object.assign(showcaseShots[index], framing);
   }
-  const cuts = {
-    tutorial: { id: 'tutorial', title: 'Tutorial', subtitles: true, shots: tutorialShots },
-    showcase: { id: 'showcase', title: 'Showcase', subtitles: false, shots: showcaseShots },
-  };
-  for (const cut of Object.values(cuts)) {
-    const treatment = storyboard?.cuts?.[cut.id];
+  const cuts = {};
+  for (const [id, treatment] of Object.entries(presentationSpecs(storyboard))) {
+    const angled = treatment.cameraStyle === 'angled';
+    const cut = { id, title: treatment.title ?? presentationTitle(id), subtitles: true,
+      shots: structuredClone(angled ? showcaseShots : tutorialShots) };
+    if (angled) cut.cameraStyle = 'angled';
+    cuts[id] = cut;
+    for (const key of ['format', 'aspectRatio', 'outputHeight']) {
+      if (treatment[key] !== undefined) cut[key] = treatment[key];
+    }
     if (treatment?.subtitles !== undefined) cut.subtitles = treatment.subtitles;
+    if (treatment?.audioClips) cut.audioClips = structuredClone(treatment.audioClips);
     if (treatment?.pictureStartFrame !== undefined) cut.pictureStartFrame = treatment.pictureStartFrame;
+    if (treatment?.backgroundColor) cut.backgroundColor = treatment.backgroundColor;
     if (treatment?.backgroundShader) cut.backgroundShader = { ...treatment.backgroundShader };
     if (treatment?.titles !== undefined) cut.titles = structuredClone(treatment.titles);
     if (treatment?.captionStyle !== undefined) cut.captionStyle = { ...treatment.captionStyle };
     const overrides = treatment?.beatCaptionStyles ?? {};
     for (const [index, shot] of cut.shots.entries()) {
-      const style = Object.hasOwn(overrides, shot.beatId) ? overrides[shot.beatId] : storyboard?.beats?.[index]?.captionStyle;
+      const style = Object.hasOwn(overrides, shot.beatId) ? overrides[shot.beatId] : storyboard?.clips?.[index]?.captionStyle;
       if (style) shot.captionStyle = { ...style };
       if (Object.hasOwn(treatment?.beatCaptions ?? {}, shot.beatId)) shot.caption = treatment.beatCaptions[shot.beatId];
     }
@@ -101,7 +117,7 @@ export function transitionDuration(shot, beat, opening) {
 
 // Keep the recorded timeline immutable. Cut shots determine the presentation order and length.
 export function captureForCut(capture, cut) {
-  if (!capture && (cut?.shots.some(s => s.video) || cut?.videoLanes?.some(lane => lane.length) || cut?.titles?.length)) {
+  if (!capture && (cut?.shots.some(s => s.video) || cut?.videoLanes?.some(lane => lane.length) || cut?.titles?.length || cut?.audioClips?.length)) {
     capture = { width: WIDTH, height: HEIGHT, duration: 0, timeline: [] };
   }
   if (!capture || !cut) return capture;
@@ -134,7 +150,7 @@ export function sourceTimeAt(beat, time) {
 }
 
 export function validateCut(cut, capture) {
-  if (!cut || !['tutorial', 'showcase'].includes(cut.id) || typeof cut.title !== 'string' ||
+  if (!cut || !validPresentationId(cut.id) || typeof cut.title !== 'string' ||
       !cut.title.trim() || cut.title.length > 120 || typeof cut.subtitles !== 'boolean' || !Array.isArray(cut.shots)) {
     throw new Error('Provide a cut title, subtitle setting and shot list.');
   }
@@ -144,12 +160,15 @@ export function validateCut(cut, capture) {
   if (cut.pictureStartFrame !== undefined && (!Number.isSafeInteger(cut.pictureStartFrame) || cut.pictureStartFrame < 0)) {
     throw new Error('Picture start must be a nonnegative frame number.');
   }
-  outputSize(cut);
+  if (cut.cameraStyle !== undefined && !['flat', 'angled'].includes(cut.cameraStyle)) throw new Error('Invalid presentation camera style.');
+  validatePublishSettings(cut);
+  validateBackgroundColor(cut.backgroundColor);
   validateBackgroundShader(cut.backgroundShader);
   const beats = new Set((capture?.timeline ?? []).map(beat => beat.id));
   const seen = new Set();
   const imported = new Set();
   validateVideoLanes(cut);
+  validateAudioClips(cut.audioClips);
   validateTitles(cut.titles);
   validateTextStyle(cut.captionStyle);
   for (const shot of cut.shots) {
@@ -158,16 +177,16 @@ export function validateCut(cut, capture) {
       throw new Error('Shot captions must have at most 300 characters.');
     }
     if (shot?.video) {
-      if (typeof shot.beatId !== 'string' || !shot.beatId || beats.has(shot.beatId) || imported.has(shot.beatId)) throw new Error('Invalid video beat ID.');
+      if (typeof shot.beatId !== 'string' || !shot.beatId || beats.has(shot.beatId) || imported.has(shot.beatId)) throw new Error('Invalid video clip ID.');
       imported.add(shot.beatId);
       continue;
     }
-    if (!shot || !beats.has(shot.beatId) || seen.has(shot.beatId)) throw new Error('Each cut shot needs a unique captured beat.');
+    if (!shot || !beats.has(shot.beatId) || seen.has(shot.beatId)) throw new Error('Each cut shot needs a unique captured clip.');
     seen.add(shot.beatId);
     validateEffects(shot.effects);
     const length = shot.durationSeconds;
     if (length !== undefined && (!Number.isFinite(length) || length < 1 / FPS || length > capture.duration + 30)) {
-      throw new Error('Invalid beat duration.');
+      throw new Error('Invalid clip duration.');
     }
     for (const axis of ['panX', 'panY']) {
       const offset = shot[axis] ?? 0;
@@ -185,13 +204,13 @@ export function validateCut(cut, capture) {
       }
     }
   }
-  if (seen.size !== beats.size) throw new Error('Add a shot for every captured beat.');
+  if (seen.size !== beats.size) throw new Error('Add a shot for every captured clip.');
   const presentation = captureForCut(capture, cut);
   for (const [i, shot] of cut.shots.entries()) {
     const seconds = shot.transitionSeconds;
     const beat = presentation.timeline[i];
     if (seconds !== undefined && (!Number.isFinite(seconds) || seconds < 0 || seconds > beat.end - beat.start + 1e-8)) {
-      throw new Error('Transition duration must be between zero and the length of the beat.');
+      throw new Error('Transition duration must be between zero and the length of the clip.');
     }
   }
   return cut;
@@ -209,7 +228,7 @@ export function shotAt(capture, cut, time) {
   const seconds = transitionDuration(shot, beat, !previous);
   const transition = seconds === 0 ? 1 : ease(clamp((time - beat.start) / seconds, 0, 1));
   if (!previous) {
-    if (cut.id === 'showcase' && (shot.tiltX || shot.tiltY)) {
+    if (cut.cameraStyle === 'angled' && (shot.tiltX || shot.tiltY)) {
       return {
         ...shot,
         zoom: lerp(Math.max(MIN_CAMERA_ZOOM, shot.zoom - 0.08), shot.zoom, transition),
@@ -222,42 +241,44 @@ export function shotAt(capture, cut, time) {
   return { ...shot, ...Object.fromEntries(cameraKeys.map(key => [key, lerp(previous[key] ?? 0, shot[key], transition)])) };
 }
 
-function backdrop(ctx, showcase) {
+function backdrop(ctx, showcase, { width, height }) {
   let background = backgroundCache.get(showcase);
   if (!background || background.width !== ctx.canvas.width || background.height !== ctx.canvas.height) {
     background = document.createElement('canvas');
     background.width = ctx.canvas.width;
     background.height = ctx.canvas.height;
     const paint = background.getContext('2d');
-    paint.scale(background.width / WIDTH, background.height / HEIGHT);
-    paintBackdrop(paint, showcase);
+    paint.scale(background.width / width, background.height / height);
+    paintBackdrop(paint, showcase, width, height);
     backgroundCache.set(showcase, background);
   }
-  ctx.drawImage(background, 0, 0, WIDTH, HEIGHT);
+  ctx.drawImage(background, 0, 0, width, height);
 }
 
-function paintBackdrop(ctx, showcase) {
+function paintBackdrop(ctx, showcase, width, height) {
+  const x = value => value * width / WIDTH;
+  const y = value => value * height / HEIGHT;
   ctx.fillStyle = '#090d16';
-  ctx.fillRect(0, 0, WIDTH, HEIGHT);
-  const glow = ctx.createRadialGradient(showcase ? 858 : 1020, showcase ? 227 : 165, 15, 690, 325, 825);
+  ctx.fillRect(0, 0, width, height);
+  const glow = ctx.createRadialGradient(x(showcase ? 858 : 1020), y(showcase ? 227 : 165), 15, x(690), y(325), 825);
   glow.addColorStop(0, showcase ? '#21455b' : '#182840');
   glow.addColorStop(0.5, showcase ? '#172436' : '#111b2d');
   glow.addColorStop(1, '#090d16');
   ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  ctx.fillRect(0, 0, width, height);
 
   if (showcase) {
-    const horizon = 433;
+    const horizon = y(433);
     ctx.beginPath();
-    for (let x = -1370; x <= 2650; x += 212) {
-      ctx.moveTo(640 + (x - 640) * 0.20, horizon);
-      ctx.lineTo(x, HEIGHT);
+    for (let column = -1370; column <= 2650; column += 212) {
+      ctx.moveTo(x(640 + (column - 640) * 0.20), horizon);
+      ctx.lineTo(x(column), height);
     }
-    for (const y of [451, 474, 503, 540, 591, 657, 716]) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(WIDTH, y);
+    for (const row of [451, 474, 503, 540, 591, 657, 716]) {
+      ctx.moveTo(0, y(row));
+      ctx.lineTo(width, y(row));
     }
-    const grid = ctx.createLinearGradient(0, horizon, 0, HEIGHT);
+    const grid = ctx.createLinearGradient(0, horizon, 0, height);
     grid.addColorStop(0, '#85b5d000');
     grid.addColorStop(1, '#85b5d025');
     ctx.strokeStyle = grid;
@@ -265,12 +286,17 @@ function paintBackdrop(ctx, showcase) {
   }
 }
 
-export function cameraFrame(capture, shot, showcase) {
+export function cameraFrame(capture, shot, cut) {
   const zoom = Math.max(1, shot.zoom);
-  const width = capture.width / zoom;
   const trimTop = capture.trimTop ?? 0;
-  const visibleHeight = Math.min(capture.height - trimTop, showcase ? capture.height : capture.width / (16 / 9));
-  const height = visibleHeight / zoom;
+  const availableHeight = capture.height - trimTop;
+  const { width: filmWidth, height: filmHeight } = frameSize(cut);
+  const aspect = filmWidth / filmHeight;
+  const landscape = filmWidth === WIDTH && filmHeight === HEIGHT;
+  const sourceWidth = landscape ? capture.width : Math.min(capture.width, availableHeight * aspect);
+  const sourceHeight = landscape && cut.cameraStyle === 'angled' ? availableHeight : Math.min(availableHeight, sourceWidth / aspect);
+  const width = sourceWidth / zoom;
+  const height = sourceHeight / zoom;
   return {
     x: clamp(shot.focusX * capture.width - width / 2, 0, capture.width - width) + (shot.panX ?? 0) * capture.width,
     y: clamp(shot.focusY * capture.height - height / 2, trimTop, capture.height - height) + (shot.panY ?? 0) * capture.height,
@@ -348,14 +374,14 @@ function makeProjector() {
   return {
     surface,
     isLost: () => gl.isContextLost(),
-    draw(source, corners, region, bounds, depthOfField) {
+    draw(source, corners, region, bounds, depthOfField, size) {
       const left = (region.x - bounds.x) / bounds.width;
       const right = (region.x + region.width - bounds.x) / bounds.width;
       const top = (region.y - bounds.y) / bounds.height;
       const bottom = (region.y + region.height - bounds.y) / bounds.height;
       const coordinates = [[left, top], [right, top], [left, bottom], [right, bottom]];
       const vertices = new Float32Array(corners.flatMap(({ x, y, depth }, i) => [
-        (x / WIDTH * 2 - 1) * depth, (1 - y / HEIGHT * 2) * depth, depth, ...coordinates[i],
+        (x / size.width * 2 - 1) * depth, (1 - y / size.height * 2) * depth, depth, ...coordinates[i],
       ]));
       gl.viewport(0, 0, surface.width, surface.height);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -376,14 +402,13 @@ function makeProjector() {
   };
 }
 
-function projector(shot, width, height, centerX, centerY, thickness = 0) {
+function projector(shot, width, height, centerX, centerY, distance, thickness = 0) {
   const rotateX = shot.tiltX * Math.PI / 180;
   const rotateY = shot.tiltY * Math.PI / 180;
   const cosX = Math.cos(rotateX);
   const cosY = Math.cos(rotateY);
   const sinX = Math.sin(rotateX);
   const sinY = Math.sin(rotateY);
-  const distance = 1220;
   return ([u, v]) => {
     const x = u * width / 2;
     const y = v * height / 2;
@@ -419,14 +444,18 @@ function screenEdges(ctx, front, back) {
   }
 }
 
-export function filmProjection(capture, shot, showcase) {
-  const frame = cameraFrame(capture, shot, showcase);
+export function filmProjection(capture, shot, cut) {
+  const showcase = cut.cameraStyle === 'angled';
+  const frame = cameraFrame(capture, shot, cut);
+  const size = frameSize(cut);
   const aspect = frame.width / frame.height;
-  const width = Math.min(showcase ? 1050 : 1170, (showcase ? 611 : 656) * aspect) * Math.min(1, shot.zoom);
+  const width = Math.min(size.width * (showcase ? 1050 : 1170) / WIDTH,
+    size.height * (showcase ? 611 : 656) / HEIGHT * aspect) * Math.min(1, shot.zoom);
   const height = width / aspect;
-  const cx = WIDTH / 2 + (showcase ? shot.tiltY * 1.25 : 0);
-  const cy = showcase ? HEIGHT / 2 : 331;
-  const project = projector(shot, width, height, cx, cy);
+  const cx = size.width / 2 + (showcase ? shot.tiltY * 1.25 * size.width / WIDTH : 0);
+  const cy = size.height * (showcase ? 0.5 : 331 / HEIGHT);
+  const distance = 1220 * Math.max(size.width, size.height) / WIDTH;
+  const project = projector(shot, width, height, cx, cy, distance);
   const sourceToFilm = (x, y) => project([2 * (x * capture.width - frame.x) / frame.width - 1,
     2 * (y * capture.height - frame.y) / frame.height - 1]);
   // Invert the projected source plane in homogeneous coordinates for Film pointer edits.
@@ -439,11 +468,12 @@ export function filmProjection(capture, shot, showcase) {
     return { x: (frame.x + frame.width * (oy * bx - ox * by) / det) / capture.width,
       y: (frame.y + frame.height * (ox * ay - oy * ax) / det) / capture.height };
   }
-  return { frame, width, height, cx, cy, project, sourceToFilm, filmToSource };
+  return { frame, size, width, height, cx, cy, distance, project, sourceToFilm, filmToSource };
 }
 
-function screen(ctx, source, capture, shot, showcase, time, bounds, effects) {
-  const { frame, width, height, cx, cy, project, sourceToFilm } = filmProjection(capture, shot, showcase);
+function screen(ctx, source, capture, shot, cut, time, bounds, effects) {
+  const showcase = cut.cameraStyle === 'angled';
+  const { frame, size, width, height, cx, cy, distance, project, sourceToFilm } = filmProjection(capture, shot, cut);
   const x = Math.max(0, frame.x);
   const y = Math.max(capture.trimTop ?? 0, frame.y);
   const region = {
@@ -462,14 +492,14 @@ function screen(ctx, source, capture, shot, showcase, time, bounds, effects) {
   const frameCorners = screenCorners.map(framePoint);
   const corners = frameCorners.map(project);
   for (const [spread, color] of [[15, '#02050c26'], [8, '#02050c38'], [3, '#02050c55']]) {
-    const shadow = frameCorners.map(projector(shot, width + spread, height + spread, cx, cy + spread));
+    const shadow = frameCorners.map(projector(shot, width + spread, height + spread, cx, cy + spread, distance));
     screenPath(ctx, shadow);
     ctx.fillStyle = color;
     ctx.fill();
   }
 
   if (tilted) {
-    if (showcase) screenEdges(ctx, corners, frameCorners.map(projector(shot, width, height, cx, cy, 17)));
+    if (showcase) screenEdges(ctx, corners, frameCorners.map(projector(shot, width, height, cx, cy, distance, 17)));
     if (!perspectiveRenderer || perspectiveRenderer.isLost()) perspectiveRenderer = makeProjector();
     if (!perspectiveRenderer) throw new Error('WebGL is required to render the perspective shots.');
     const { surface } = perspectiveRenderer;
@@ -477,8 +507,8 @@ function screen(ctx, source, capture, shot, showcase, time, bounds, effects) {
       surface.width = ctx.canvas.width;
       surface.height = ctx.canvas.height;
     }
-    perspectiveRenderer.draw(source, corners, region, bounds, shot.depthOfField);
-    ctx.drawImage(surface, 0, 0, WIDTH, HEIGHT);
+    perspectiveRenderer.draw(source, corners, region, bounds, shot.depthOfField, size);
+    ctx.drawImage(surface, 0, 0, size.width, size.height);
   } else {
     const [topLeft, , , bottomRight] = corners;
     const sx = (source.videoWidth || source.width) / bounds.width;
@@ -493,7 +523,7 @@ function screen(ctx, source, capture, shot, showcase, time, bounds, effects) {
     ctx.clip();
     drawRegionEffects(ctx, effects, sourceToFilm, {
       x: region.x / capture.width, y: region.y / capture.height, w: region.width / capture.width, h: region.height / capture.height,
-    }, WIDTH, HEIGHT);
+    }, size.width, size.height);
     ctx.restore();
   }
   screenPath(ctx, corners);
@@ -528,38 +558,45 @@ function cursorTick(ctx, capture, shot, region, project, time) {
 }
 
 export function renderFrame(ctx, source, capture, cut, time, bounds = { x: 0, y: 0, width: capture.width, height: capture.height }, backgroundImage, videoSources) {
-  const showcase = cut.id === 'showcase';
+  const showcase = cut.cameraStyle === 'angled';
+  const size = frameSize(cut);
+  const { width, height } = size;
   const shot = shotAt(capture, cut, time);
   ctx.save();
   try {
-    ctx.setTransform(ctx.canvas.width / WIDTH, 0, 0, ctx.canvas.height / HEIGHT, 0, 0);
-    backdrop(ctx, showcase);
+    ctx.setTransform(ctx.canvas.width / width, 0, 0, ctx.canvas.height / height, 0, 0);
+    if (cut.backgroundColor) {
+      ctx.fillStyle = cut.backgroundColor;
+      ctx.fillRect(0, 0, width, height);
+    } else {
+      backdrop(ctx, showcase, size);
+    }
     if (backgroundImage) {
-      const scale = Math.max(WIDTH / backgroundImage.width, HEIGHT / backgroundImage.height);
+      const scale = Math.max(width / backgroundImage.width, height / backgroundImage.height);
       const w = backgroundImage.width * scale, h = backgroundImage.height * scale;
-      ctx.drawImage(backgroundImage, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h);
+      ctx.drawImage(backgroundImage, (width - w) / 2, (height - h) / 2, w, h);
     }
     if (cut.backgroundShader?.intensity) {
       const { preset, speed, intensity } = cut.backgroundShader;
       const frame = Math.floor(time * FPS + 1e-7);
       ctx.save();
       ctx.globalAlpha = intensity;
-      ctx.drawImage(radiantFrame(preset, frame * speed / FPS, WIDTH, HEIGHT, 'background'), 0, 0, WIDTH, HEIGHT);
+      ctx.drawImage(radiantFrame(preset, frame * speed / FPS, width, height, 'background'), 0, 0, width, height);
       ctx.restore();
     }
     const beat = shot?.effects?.length && capture.timeline.find(item => item.id === shot.beatId);
     const progress = beat ? (time - beat.start) / (beat.end - beat.start) : 0;
     const effects = beat ? shot.effects.filter(e => progress >= e.from && progress < e.to) : [];
-    filterBackground(ctx, effects, WIDTH, HEIGHT);
-    if (source && shot) screen(ctx, source, capture, shot, showcase, time, bounds, effects);
-    drawVideos(ctx, visibleVideos(capture, cut, time), videoSources, WIDTH, HEIGHT);
-    for (const title of visibleTitles(cut, time)) drawTextLayer(ctx, title, title.style, WIDTH, HEIGHT);
+    filterBackground(ctx, effects, width, height);
+    if (source && shot) screen(ctx, source, capture, shot, cut, time, bounds, effects);
+    drawVideos(ctx, visibleVideos(capture, cut, time), videoSources, width, height);
+    for (const title of visibleTitles(cut, time)) drawTextLayer(ctx, title, title.style, width, height);
     if (cut.subtitles && time < capture.duration) {
       const captionBeat = capture.timeline.findLast(item => item.start <= time) ?? (shot && capture.timeline[0]);
       const captionShot = shot ?? (captionBeat?.video && cut.shots.find(item => item.beatId === captionBeat.id));
       if (captionShot?.caption && captionBeat) {
         const localFrame = Math.max(0, Math.floor((time - captionBeat.start) * FPS + 1e-7));
-        drawTextLayer(ctx, { text: captionShot.caption, localFrame }, captionShot.captionStyle ?? cut.captionStyle, WIDTH, HEIGHT, true);
+        drawTextLayer(ctx, { text: captionShot.caption, localFrame }, captionShot.captionStyle ?? cut.captionStyle, width, height, true);
       }
     }
   } finally {

@@ -19,7 +19,7 @@ function Range({ label, value, min, max, step = 1, display, change }) {
 
 export function Inspector({ effect, effectTime, selectEffect, editEffect, shot, updateShot, beat, capture, cut, disabled, onFocus, updateSubtitleCut, updateSubtitleShot }) {
   const opening = capture?.timeline[0]?.id === beat?.id;
-  const hasTransition = !opening || (cut.id === 'showcase' && Boolean(shot?.tiltX || shot?.tiltY));
+  const hasTransition = !opening || (cut.cameraStyle === 'angled' && Boolean(shot?.tiltX || shot?.tiltY));
   return (
     <aside className="inspector" aria-label={effect ? "Effect inspector" : "Shot inspector"}>
       <div className="panel-title">
@@ -55,7 +55,7 @@ export function Inspector({ effect, effectTime, selectEffect, editEffect, shot, 
                   focusX: Math.max(0, Math.min(1, (beat.target.x + beat.target.width / 2) / capture.width)),
                   focusY: Math.max(0, Math.min(1, (beat.target.y + beat.target.height / 2) / capture.height)),
                 })}
-                title={beat.target ? 'Center on the captured element' : 'This beat has no captured element bounds'}
+                title={beat.target ? 'Center on the captured element' : 'This clip has no captured element bounds'}
               >
                 <LocateFixed size={14} /> Center on target
               </button>
@@ -76,7 +76,7 @@ export function Inspector({ effect, effectTime, selectEffect, editEffect, shot, 
             </InspectorSection>
           </>
         )}
-        {shot && <EffectInspector shot={shot} beat={beat} capture={capture} cut={cut} time={effectTime}
+        {shot && <EffectInspector shot={shot} beat={beat} capture={capture} cut={cut} time={effectTime} disabled={disabled}
           effect={effect} select={selectEffect} change={editEffect} />}
         {!effect && shot && <SubtitleFields cut={cut} shot={shot} updateCut={updateSubtitleCut} updateShot={updateSubtitleShot} />}
       </fieldset>
@@ -84,16 +84,14 @@ export function Inspector({ effect, effectTime, selectEffect, editEffect, shot, 
   );
 }
 
-export function CutInspector({ cut, capture, updateCut, changeBackgroundShader, updateSubtitleCut, changePictureStart, disabled }) {
+export function CutInspector({ openBackgroundGallery, cut, capture, updateCut, changeBackgroundShader, updateSubtitleCut, changePictureStart, disabled }) {
   return <aside className="inspector" aria-label="Cut inspector">
     <div className="panel-title"><h2><SlidersHorizontal size={15} />Cut settings</h2></div>
     <fieldset className="inspector-fields" disabled={disabled}>
-        <BackgroundPicker key={capture?.id + '/' + cut.id} image={cut.backgroundImage} shader={cut.backgroundShader}
-          changeShader={changeBackgroundShader} change={image => {
-          const next = { ...cut };
-          if (image) next.backgroundImage = image;
-          else delete next.backgroundImage;
-          updateCut(next);
+        <BackgroundPicker openGallery={openBackgroundGallery} key={capture?.id + '/' + cut.id} image={cut.backgroundImage} color={cut.backgroundColor} shader={cut.backgroundShader}
+          changeShader={changeBackgroundShader} change={(fill, group) => {
+          const { backgroundImage, backgroundColor, ...rest } = cut;
+          updateCut({ ...rest, ...fill }, group);
         }} />
       {cut.shots.length > 0 && <InspectorSection title="Picture timing"><PictureStart cut={cut} change={changePictureStart} /></InspectorSection>}
       <SubtitleFields cut={cut} updateCut={updateSubtitleCut} />

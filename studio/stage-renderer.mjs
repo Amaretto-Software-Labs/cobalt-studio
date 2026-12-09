@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 import { cameraFrame } from './composition.mjs';
+import { initialAzimuth } from './stage-navigation.mjs';
 
 export const WIDTH = 1000;
 export const HEIGHT = 562;
-const planeWidth = 3.7;
-const planeLength = 2.3;
+const maxPlaneWidth = 3.7;
+const maxPlaneLength = 2.3;
 const screenHeight = 0.045;
 
 const add = (a, b) => a.map((n, i) => n + b[i]);
@@ -17,22 +18,36 @@ const normalize = point => scale(point, 1 / Math.hypot(...point));
 export function projection(view) {
   const horizontal = Math.hypot(4.1, 6.7);
   const distance = Math.hypot(horizontal, 2.7);
-  const yaw = Math.atan2(4.1, 6.7) + view.yaw;
+  const yaw = initialAzimuth + view.yaw;
   const pitch = Math.atan2(2.7, horizontal) + view.pitch;
-  const target = [0, 0.65, 0];
-  const radial = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+  const target = [0, 0, 0.65];
+  const radial = [Math.sin(yaw) * Math.cos(pitch), -Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch)];
   const observer = add(target, scale(radial, distance));
   const forward = scale(radial, -1);
-  const right = normalize(cross(forward, [0, 1, 0]));
+  const right = normalize(cross(forward, [0, 0, 1]));
   const up = cross(right, forward);
-  return point => {
+  const cx = 476 + view.panX, cy = 286 + view.panY;
+  const focalLength = 1110 * view.zoom;
+  function project(point) {
     const relative = subtract(point, observer);
-    const perspective = 1110 * view.zoom / dot(relative, forward);
-    return [476 + view.panX + dot(relative, right) * perspective, 286 + view.panY - dot(relative, up) * perspective];
-  };
+    const perspective = focalLength / dot(relative, forward);
+    return [cx + dot(relative, right) * perspective, cy - dot(relative, up) * perspective];
+  }
+  function pointOnPlane({ x, y }, z) {
+    const direction = add(forward, add(scale(right, (x - cx) / focalLength), scale(up, (cy - y) / focalLength)));
+    if (Math.abs(direction[2]) < 1e-6) return null;
+    const distance = (z - observer[2]) / direction[2];
+    return distance > 0 ? add(observer, scale(direction, distance)) : null;
+  }
+  return { project, pointOnPlane };
 }
 
-const screenPoint = (u, v) => [(u - 0.5) * planeWidth, screenHeight, (v - 0.5) * planeLength];
+function recordingPlane(capture) {
+  const ratio = capture ? capture.width / capture.height : maxPlaneWidth / maxPlaneLength;
+  const width = Math.min(maxPlaneWidth, maxPlaneLength * ratio);
+  const length = Math.min(maxPlaneLength, maxPlaneWidth / ratio);
+  return { width, length, point: (u, v) => [(u - 0.5) * width, (0.5 - v) * length, screenHeight] };
+}
 
 function drawLine(ctx, project, points, style, { close = false, fill, width = 1, dash = [] } = {}) {
   ctx.beginPath();
@@ -50,19 +65,22 @@ function drawLine(ctx, project, points, style, { close = false, fill, width = 1,
   }
 }
 
-function drawLabel(ctx, project, point, text, detail, offset, color = '#b7c8db') {
+function drawLabel(ctx, project, point, text, detail, offset, color, detailColor) {
   const [x, y] = project(point);
   const [dx, dy] = offset;
   const left = dx < 0;
   ctx.textAlign = left ? 'right' : 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.strokeStyle = color + '80';
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  ctx.strokeStyle = color;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(x, y);
   ctx.lineTo(x + dx * 0.72, y + dy);
   ctx.lineTo(x + dx, y + dy);
   ctx.stroke();
+  ctx.restore();
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(x, y, 2.6, 0, Math.PI * 2);
@@ -70,7 +88,7 @@ function drawLabel(ctx, project, point, text, detail, offset, color = '#b7c8db')
   const tx = x + dx + (left ? -7 : 7);
   ctx.font = '600 13px system-ui, sans-serif';
   ctx.fillText(text, tx, y + dy - 4);
-  ctx.fillStyle = '#8296af';
+  ctx.fillStyle = detailColor;
   ctx.font = '11px ui-monospace, monospace';
   ctx.fillText(detail, tx, y + dy + 12);
 }
@@ -103,7 +121,7 @@ function drawTriangle(ctx, source, src, dest) {
   ctx.restore();
 }
 
-function drawScreenTexture(ctx, source, project) {
+function drawScreenTexture(ctx, source, project, screenPoint) {
   if (!source || source.readyState < 2) return;
   // Small patches preserve perspective while drawing a video to the overview canvas.
   const columns = 8, rows = 4;
@@ -120,7 +138,9 @@ function drawScreenTexture(ctx, source, project) {
 }
 
 export function cameraGeometry(capture, cut, shot) {
-  const region = capture ? cameraFrame(capture, shot, cut?.id === 'showcase') : null;
+  const plane = recordingPlane(capture);
+  const screenPoint = plane.point;
+  const region = capture ? cameraFrame(capture, shot, cut) : null;
   const left = region ? region.x / capture.width : 0;
   const right = region ? left + region.width / capture.width : 1;
   const top = region ? region.y / capture.height : 0;
@@ -128,68 +148,81 @@ export function cameraGeometry(capture, cut, shot) {
   const focusX = (left + right) / 2;
   const focusY = (top + bottom) / 2;
   const focal = screenPoint(focusX, focusY);
-  focal[1] += 0.018;
+  focal[2] += 0.018;
   const yaw = shot.tiltY * Math.PI / 180;
   const pitch = shot.tiltX * Math.PI / 180;
+  // The crop can hit an image edge as zoom changes. Keep the rig over its
+  // authored target so a Z drag changes height even when the crop is clamped.
+  const aim = capture ? screenPoint(shot.focusX + (shot.panX ?? 0), shot.focusY + (shot.panY ?? 0)) : focal;
+  const nominalDistance = 1.78;
   const distance = 1.2 + 0.58 / shot.zoom;
-  const camera = add(focal, scale([Math.sin(yaw) * Math.cos(pitch), Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch)], distance));
+  const camera = [
+    aim[0] + nominalDistance * Math.sin(yaw) * Math.cos(pitch),
+    aim[1] - nominalDistance * Math.sin(pitch),
+    focal[2] + distance * Math.cos(yaw) * Math.cos(pitch),
+  ];
   const frame = [[left, top], [right, top], [right, bottom], [left, bottom]].map(([u, v]) => screenPoint(u, v));
-  return { camera, focal, frame, focusX, focusY };
+  return { camera, focal, frame, focusX, focusY, plane };
 }
 
-export function renderStage(ctx, source, capture, shot, time, project, geometry) {
+export function renderStage(ctx, source, capture, shot, time, project, geometry, theme) {
   const line = drawLine.bind(null, ctx, project);
   const label = drawLabel.bind(null, ctx, project);
   const skin = ctx.createRadialGradient(528, 211, 20, 473, 261, 619);
-  skin.addColorStop(0, '#151e2f');
-  skin.addColorStop(1, '#090d16');
+  skin.addColorStop(0, theme.panel);
+  skin.addColorStop(1, theme.canvas);
+  ctx.clearRect(-WIDTH * 8, -HEIGHT * 8, WIDTH * 16, HEIGHT * 16);
   ctx.fillStyle = skin;
   ctx.fillRect(-WIDTH * 8, -HEIGHT * 8, WIDTH * 16, HEIGHT * 16);
-  const floorColor = '#8faace20';
+  const { camera, focal, frame, focusX, focusY, plane } = geometry;
+  const light = theme.scheme === 'light';
+  const cameraColor = light ? '#9e481c' : '#ffab7b';
+  const focusColor = light ? '#146847' : '#a3efd0';
+  ctx.save();
+  ctx.globalAlpha = 0.55;
   for (let i = -4; i <= 4; i += 0.4) {
-    line([[i, 0, -4], [i, 0, 4]], floorColor);
-    line([[-4, 0, i], [4, 0, i]], floorColor);
+    line([[i, -4, 0], [i, 4, 0]], theme.border);
+    line([[-4, i, 0], [4, i, 0]], theme.border);
   }
-  line([[-4, 0.002, 0], [4, 0.002, 0]], '#d3677b49');
-  line([[0, 0.002, -4], [0, 0.002, 4]], '#75acdd64');
+  ctx.restore();
+  line([[-4, 0, 0.002], [4, 0, 0.002]], light ? '#b343555c' : '#d3677b49');
+  line([[0, -4, 0.002], [0, 4, 0.002]], light ? '#19743965' : '#85df9b64');
 
-  const screen = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => screenPoint(u, v));
-  line(screen.map(([x, , z]) => [x - 0.06, 0.005, z + 0.08]), null, { close: true, fill: '#02050bc9' });
-  line(screen, null, { close: true, fill: '#1e3348' });
+  const screen = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => plane.point(u, v));
+  line(screen.map(([x, y]) => [x - 0.06, y - 0.08, 0.005]), null, { close: true, fill: light ? '#10182024' : '#02050bc9' });
+  line(screen, null, { close: true, fill: theme.input });
   ctx.save();
   line(screen, null, { close: true });
   ctx.clip();
-  drawScreenTexture(ctx, source, project);
+  drawScreenTexture(ctx, source, project, plane.point);
   ctx.restore();
-  line(screen, '#94c8edb0', { close: true, width: 1.4 });
+  line(screen, theme.textMuted, { close: true, width: 1.4 });
 
-  const { camera, focal, frame, focusX, focusY } = geometry;
-  const accent = '#ffab7b';
   if (capture) {
-    line(frame.map(([a, b, c]) => [a, b + 0.009, c]), accent, { close: true, width: 1.3, dash: [4, 4] });
+    line(frame.map(([x, y, z]) => [x, y, z + 0.009]), cameraColor, { close: true, width: 1.3, dash: [4, 4] });
     for (const corner of frame) {
-      line([camera, corner], '#ffab7b91', { dash: [4, 4] });
+      line([camera, corner], cameraColor + '91', { dash: [4, 4] });
     }
   }
 
   const ray = subtract(camera, focal);
   const lens = add(camera, scale(ray, -0.17));
   const lensCorners = frame.map(corner => add(camera, scale(subtract(corner, camera), 0.17)));
-  line(lensCorners, '#ffab7b', { close: true, fill: '#ffac7933', width: 1.4 });
-  lensCorners.forEach(corner => line([camera, corner], '#ffab7b', { width: 1.4 }));
-  line([lens, focal], '#91f0ca', { dash: [2, 5] });
+  line(lensCorners, cameraColor, { close: true, fill: cameraColor + '33', width: 1.4 });
+  lensCorners.forEach(corner => line([camera, corner], cameraColor, { width: 1.4 }));
+  line([lens, focal], focusColor, { dash: [2, 5] });
 
   const depth = shot.depthOfField ?? 0;
   const ringRadius = 0.44 - depth * 0.23;
   const ring = Array.from({ length: 41 }, (_, i) => {
     const angle = Math.PI * i / 20;
-    return add(focal, [Math.cos(angle) * ringRadius, 0, Math.sin(angle) * ringRadius]);
+    return add(focal, [Math.cos(angle) * ringRadius, Math.sin(angle) * ringRadius, 0]);
   });
-  line(ring, '#9de6c8', { width: 1.3, dash: [2, 3] });
+  line(ring, focusColor, { width: 1.3, dash: [2, 3] });
 
   const timecode = String(Math.floor(time / 60)).padStart(2, '0') + ':' + (time % 60).toFixed(2).padStart(5, '0');
 
   const focusLabel = depth > 0 ? Math.round(depth * 100) + '% depth of field' : 'Crop center';
-  label(focal, focusLabel, Math.round(focusX * 100) + '% X / ' + Math.round(focusY * 100) + '% Y', [-76, 35], '#a3efd0');
-  label(screen[2], 'Recording plane', capture ? capture.width + ' × ' + capture.height + '  /  ' + timecode : 'No recording', [65, 16]);
+  label(focal, focusLabel, Math.round(focusX * 100) + '% X / ' + Math.round(focusY * 100) + '% Y', [-76, 35], focusColor, theme.textMuted);
+  label(screen[2], 'Recording plane', capture ? capture.width + ' × ' + capture.height + '  /  ' + timecode : 'No recording', [65, 16], theme.text, theme.textMuted);
 }

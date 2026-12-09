@@ -88,10 +88,10 @@ function wrapText(ctx, text, limit) {
 }
 
 function textLayout(ctx, layer, width, height, caption) {
-  const unit = width / 1280;
+  const unit = Math.min(width, height) / 720;
   const font = `600 ${(caption ? 23 : 68) * unit}px "${FAMILY}", sans-serif`;
   const lineHeight = (caption ? 29 : 80) * unit;
-  const limit = (caption ? 880 : 960) * unit;
+  const limit = (caption ? 880 : 960) * width / 1280;
   ctx.save();
   ctx.font = font;
   const lines = wrapText(ctx, layer.text, limit);
@@ -119,7 +119,7 @@ function paintGlyphs(ctx, layout, align) {
   layout.lines.forEach((line, i) => ctx.fillText(line, x, layout.baseline + i * layout.lineHeight, layout.textWidth));
 }
 
-function drawMask(ctx, layout, style, align, localFrame, layerKey) {
+function drawMask(ctx, layout, style, align, localFrame, layerKey, drawRadiant) {
   const transform = ctx.getTransform();
   const scaleX = transform.a;
   const scaleY = transform.d;
@@ -148,7 +148,7 @@ function drawMask(ctx, layout, style, align, localFrame, layerKey) {
     glyphMask.fillRect(0, 0, width, height);
     if (isRadiantPreset(style.preset) && style.intensity) {
       // Keep glyph edges at output resolution. Sample the pattern in logical pixels at every export size.
-      const pattern = radiantFrame(style.preset, localFrame * style.speed / VIDEO_FPS,
+      const pattern = drawRadiant(style.preset, localFrame * style.speed / VIDEO_FPS,
         Math.max(1, Math.round(width / scaleX)), Math.max(1, Math.round(height / scaleY)), layerKey);
       glyphMask.globalCompositeOperation = 'source-atop';
       glyphMask.globalAlpha = style.intensity;
@@ -168,7 +168,7 @@ function drawMask(ctx, layout, style, align, localFrame, layerKey) {
   ctx.restore();
 }
 
-export function drawTextLayer(ctx, layer, style, width, height, caption = false) {
+export function drawTextLayer(ctx, layer, style, width, height, caption = false, drawRadiant = radiantFrame) {
   if (!layer.text.trim()) return;
   const layout = textLayout(ctx, layer, width, height, caption);
   const treatment = style ?? defaultTextStyle();
@@ -184,6 +184,6 @@ export function drawTextLayer(ctx, layer, style, width, height, caption = false)
     ctx.lineWidth = unit;
     ctx.stroke();
   }
-  drawMask(ctx, layout, treatment, caption ? 'center' : layer.align, layer.localFrame, caption ? 'caption' : 'title:' + layer.id);
+  drawMask(ctx, layout, treatment, caption ? 'center' : layer.align, layer.localFrame, caption ? 'caption' : 'title:' + layer.id, drawRadiant);
   ctx.restore();
 }

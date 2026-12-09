@@ -28,5 +28,11 @@ process.stdin.on('end', () => {
   assert.equal(result.summary, request.instruction);
   await writeFile(executable, '#!/bin/sh\necho invalid\n');
   await assert.rejects(proposeScript(request), /Claude Code returned an invalid script revision/);
+  for (const stream of ['stdout', 'stderr']) {
+    await writeFile(executable, `#!/usr/bin/env node\nprocess.${stream}.write('Failed to authenticate: OAuth session expired and could not be refreshed'); process.exitCode = 1;\n`);
+    await assert.rejects(proposeScript(request), /sign-in expired.*claude auth login/);
+  }
+  await writeFile(executable, "#!/bin/sh\necho error: unknown option --safe-mode >&2\nexit 1\n");
+  await assert.rejects(proposeScript(request), /does not support --safe-mode/);
   await assert.rejects(proposeScript({ ...request, provider: '/bin/sh' }), /Choose Codex or Claude Code/);
 });

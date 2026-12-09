@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
+import { ClipThumbnail } from './clip-thumbnail.jsx';
 import React, { useRef, useState } from 'react';
+import { Video } from 'lucide-react';
 import { clipFrames, fitsLane, trimVideo, VIDEO_FPS } from './video-clips.mjs';
 
 export function VideoLanes({ cut, scale, selected, select, edit, busy, position }) {
@@ -38,14 +40,14 @@ export function VideoLanes({ cut, scale, selected, select, edit, busy, position 
   }
   const pointer = { onPointerMove: move, onPointerUp: finish, onPointerCancel: finish, onLostPointerCapture: finish };
   return <>{(cut.videoLanes ?? []).map((lane, i) => <React.Fragment key={i}>
-    <span className="timeline-label">Video {i + 1}</span>
+    <span className="timeline-label"><Video size={13} aria-hidden="true" />Video {i + 1}</span>
     <div className="video-lane" data-video-lane={i + 1} style={{'--playhead':position + '%'}}>
       {lane.map(clip => {
         const item = { ...clip, lane: i + 1 }, shown = draft?.id === clip.id ? draft : item;
         return <div key={clip.id} className={'video-block' + (clip.id === selected ? ' selected' : '')}
           style={{left: shown.startFrame / VIDEO_FPS / scale * 100 + '%', width: clipFrames(shown.video) / VIDEO_FPS / scale * 100 + '%'}}>
           <button type="button" className="video-block-body" title={clip.video.name} disabled={busy}
-            onPointerDown={e => begin(e, item, 'move')} {...pointer} onClick={e => { if (!e.detail) select(item); }}>{clip.video.name}</button>
+            onPointerDown={e => begin(e, item, 'move')} {...pointer} onClick={e => { if (!e.detail) select(item); }}><ClipThumbnail video={clip.video} /><span>{clip.video.name}</span></button>
           {['in','out'].map(edge => <span key={edge} className={'video-edge ' + edge} title={'Trim ' + edge}
             onPointerDown={e => begin(e, item, edge)} {...pointer} />)}
         </div>;

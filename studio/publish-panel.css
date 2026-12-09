@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: MIT */
+.editor-panel > [role="tabpanel"] > .inspector { height: 100%; }
+.publish-panel { display: grid; align-content: start; gap: 18px; height: 100%; overflow: auto; padding: 14px; }
+.publish-heading h2 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.publish-heading p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.publish-settings, .publish-actions { display: grid; gap: 10px; }
+.publish-settings > div { display: grid; gap: 4px; font-size: 11px; }
+.publish-actions .button { justify-content: center; }
+.publish-file { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+
+.aspect-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+.aspect-controls > .button { align-self: stretch; padding: 0 8px; }
+.shape-well { height: 32px; width: 32px; display: inline-grid; place-items: center; }
+.frame-shape { display: block; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 2px; background: color-mix(in srgb, currentColor 12%, transparent); }
+.resolution-choice { display: flex; align-items: center; gap: 8px; padding: 2px 0; text-align: left; }
+.resolution-choice .shape-well { color: var(--muted); }
+.resolution-choice strong, .resolution-choice small { display: block; }
+.resolution-choice strong { color: var(--text); font-size: 12px; }
+.resolution-choice small { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.resolution-picker .select-option[aria-selected="true"] .shape-well { color: var(--accent); }
+@container (max-width: 215px) {
+  .editor-panel .script-tabs button { padding-inline: 3px; gap: 3px; }
+}

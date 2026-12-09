@@ -9,7 +9,7 @@ function touchPair(points) {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
 }
 
-export function useStageGestures({ surface, overlay, view, setView, shot, updateShot, busy, pause, cutId }) {
+export function useStageGestures({ surface, overlay, view, setView, dragMode, shot, updateShot, busy, pause, scope }) {
   const gesture = useRef(null);
   const contacts = useRef(new Map());
   useEffect(() => {
@@ -41,8 +41,8 @@ export function useStageGestures({ surface, overlay, view, setView, shot, update
     }
     if (handle) pause();
     const pan = event.shiftKey || event.button === 1 || event.button === 2;
-    gesture.current = { pointer: event.pointerId, start, origin: handle ? shot : view, cutId, handle,
-      kind: handle ? 'camera' : pan ? 'pan' : 'orbit', ring: handle?.points && ringDrag(handle, start) };
+    gesture.current = { pointer: event.pointerId, start, origin: handle ? shot : view, scope, handle, planeStart: handle?.intersect?.(start),
+      kind: handle ? 'camera' : pan ? 'pan' : dragMode, group: handle && Symbol(), ring: handle?.points && ringDrag(handle, start) };
   }
   function move(event) {
     const drag = gesture.current;
@@ -58,16 +58,24 @@ export function useStageGestures({ surface, overlay, view, setView, shot, update
     if (drag.pointer !== event.pointerId) return;
     const dx = here.x - drag.start.x, dy = here.y - drag.start.y;
     if (!drag.handle) { setView(moveView(drag.origin, drag.kind, dx / 1000, dy / 562)); return; }
-    if (busy || shot?.beatId !== drag.origin.beatId || drag.cutId !== cutId) return;
+    if (busy || shot?.beatId !== drag.origin.beatId || drag.scope !== scope) return;
     const { handle, origin, ring } = drag;
-    if (handle.field === 'aim') { updateShot(moveCamera(origin, 'orbit', dx / 750, dy / 450)); return; }
+    if (handle.field === 'panXY') {
+      const start = drag.planeStart, end = handle.intersect(here);
+      if (start && end) updateShot({
+        panX: clamp((origin.panX ?? 0) + (end[0] - start[0]) / handle.units.panX, -1, 1),
+        panY: clamp((origin.panY ?? 0) + (end[1] - start[1]) / handle.units.panY, -1, 1),
+      }, drag.group);
+      return;
+    }
+    if (handle.field === 'aim') { updateShot(moveCamera(origin, 'orbit', dx / 750, dy / 450), drag.group); return; }
     const [x, y] = (ring ?? handle).direction;
     const projectedDelta = x * dx + y * dy;
     let next;
     if (ring) next = clamp(origin[handle.field] + projectedDelta * ring.degreesPerPixel, -55, 55);
     else if (handle.field === 'zoom') next = zoomBy(origin.zoom, Math.exp(-projectedDelta / 100), true);
     else next = clamp((origin[handle.field] ?? 0) + projectedDelta / (handle.pixelsPerUnit * handle.unit), -1, 1);
-    updateShot({ [handle.field]: next });
+    updateShot({ [handle.field]: next }, drag.group);
   }
   function end(event) {
     contacts.current.delete(event.pointerId);
@@ -75,7 +83,7 @@ export function useStageGestures({ surface, overlay, view, setView, shot, update
   }
   function keyboard(event) {
     const arrows = { ArrowLeft: [-0.05, 0], ArrowRight: [0.05, 0], ArrowUp: [0, -0.05], ArrowDown: [0, 0.05] };
-    if (arrows[event.key]) setView(v => moveView(v, event.shiftKey ? 'pan' : 'orbit', ...arrows[event.key]));
+    if (arrows[event.key]) setView(v => moveView(v, event.shiftKey ? 'pan' : dragMode, ...arrows[event.key]));
     else if (['=', '+', '-'].includes(event.key)) setView(v => ({ ...v, zoom: zoomBy(v.zoom, event.key === '-' ? 1/1.15 : 1.15, false) }));
     else if (event.key === 'Home') setView(defaultView);
     else return;

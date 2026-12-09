@@ -52,7 +52,7 @@ export async function openUiReplay(browser, videoPath, capture, cut) {
   if (createHash('sha256').update(bytes).digest('hex') !== capture.uiReplaySha256) {
     throw new Error('The recorded UI has changed. Restore the original UI recording to export this take.');
   }
-  const { events, assets, start } = JSON.parse(gunzipSync(bytes));
+  const { events, assets, start } = JSON.parse(gunzipSync(bytes, { maxOutputLength: 64 * 1024 * 1024 }));
   const page = await browser.newPage({ viewport: { width: capture.width, height: capture.height },
     colorScheme: capture.colorScheme ?? 'dark', serviceWorkers: 'block' });
   await page.context().route('**/*', route => {
@@ -89,7 +89,7 @@ export async function openUiReplay(browser, videoPath, capture, cut) {
   const cdp = await page.context().newCDPSession(page);
   return async time => {
     const shot = shotAt(capture, cut, time);
-    const frame = cameraFrame(capture, shot, cut.id === 'showcase');
+    const frame = cameraFrame(capture, shot, cut);
     const x = Math.max(0, Math.floor(frame.x));
     const y = Math.max(0, Math.floor(frame.y));
     const width = Math.min(capture.width, Math.ceil(frame.x + frame.width)) - x;

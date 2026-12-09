@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
+import { blocksWalkthroughRoute } from './local-walkthrough.mjs';
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, stat } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { clipThumbnail } from './clip-thumbnail.mjs';
 import { createServer } from 'vite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,8 +13,12 @@ import lockfile from 'proper-lockfile';
 import { proposeScript } from './script-agent.mjs';
 import { validate } from './storyboard.mjs';
 import { applyCutEditorial, sameRecording, withCutEditorial } from '../studio/script-editorial.mjs';
-import { validateCut } from '../studio/composition.mjs';
+import { createCuts, validateCut } from '../studio/composition.mjs';
 import { allVideos } from '../studio/video-clips.mjs';
+import { presentationSpecs } from '../studio/presentations.mjs';
+import { editHostedPresentations } from '../studio/host-presentations.mjs';
+import { reuseHostedTake } from '../studio/host-reuse-take.mjs';
+import { uploadAudio, verifyAudio } from '../studio/audio-store.mjs';
 import { uploadVideo, verifyVideos } from '../studio/video-store.mjs';
 import { uploadBackground, readBackground } from '../studio/background-store.mjs';
 import { openProject, projectFromTake, readJson, savedScripts, saveScript, verifySource, writeJson } from '../studio/project-store.mjs';
@@ -25,6 +31,7 @@ const { values } = parseArgs({ options: {
 } });
 const dir = path.resolve(values.project);
 const file = path.join(dir, 'project.json');
+const draftScope = createHash('sha256').update(dir).digest('hex');
 const port = Number(values.port);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Port must be an integer from 0 to 65535.');
 // The studio owns this project until its process exits. Other studio windows can use the same server.
@@ -59,6 +66,7 @@ async function requestJson(req, limit = 1024 * 1024) {
 
 async function record(storyboard) {
   validate(storyboard);
+  for (const cut of Object.values(storyboard.cuts ?? {})) await verifyAudio(dir, cut);
   const inputs = path.join(dir, 'scripts');
   await mkdir(inputs, { recursive: true });
   const request = await mkdtemp(path.join(inputs, 'script-'));
@@ -84,7 +92,7 @@ async function persistProject(updated) {
 }
 
 function hasTimelineMedia(cut) {
-  return Boolean(cut.titles?.length || allVideos(cut).length);
+  return Boolean(cut.audioClips?.length || cut.titles?.length || allVideos(cut).length);
 }
 
 async function archiveCutProject(previous) {
@@ -94,16 +102,28 @@ async function archiveCutProject(previous) {
   await writeJson(path.join(folder, 'project.json'), previous);
 }
 
+async function editPresentations(body, res) {
+  try {
+    const result = editHostedPresentations(project, body, { same: isDeepStrictEqual, validateStoryboard: validate });
+    await persistProject(result.project);
+    return json(res, 200, result);
+  } catch (error) {
+    if (error.code === 'stale_project') return json(res, 409, { code: error.code, error: error.message });
+    throw error;
+  }
+}
+
 async function saveChanges(body, res) {
   const updated = { ...project, cuts: { ...project.cuts }, exports: { ...project.exports } };
-  if (!Array.isArray(body.edits) || body.edits.length > 2) throw new Error('Provide the cut edits to save.');
+  if (!Array.isArray(body.edits) || body.edits.length > Object.keys(project.cuts).length) throw new Error('Provide the cut edits to save.');
   for (const { cut, baseCut } of body.edits) {
     validateCut(cut, project.capture);
+    if (!Object.hasOwn(project.cuts, cut.id)) throw new Error('Unknown presentation.');
     if (!isDeepStrictEqual(baseCut, project.cuts[cut.id]) && !isDeepStrictEqual(cut, project.cuts[cut.id])) {
       return json(res, 409, { code: 'stale_project', error: 'This cut changed in another editor. Reload the project to continue.' });
     }
     if (cut.backgroundImage && cut.backgroundImage !== project.cuts[cut.id].backgroundImage) await readBackground(dir, cut.backgroundImage);
-    await verifyVideos(dir, cut);
+    await Promise.all([verifyVideos(dir, cut), verifyAudio(dir, cut)]);
     updated.cuts[cut.id] = cut;
     if (!isDeepStrictEqual(project.cuts[cut.id], cut)) delete updated.exports[cut.id];
   }
@@ -123,6 +143,19 @@ async function saveChanges(body, res) {
   }
   await persistProject(updated);
   return json(res, 200, project);
+}
+
+function revisePresentations(base, script, cuts, capture) {
+  const after = applyCutEditorial(base, script, cuts, capture);
+  const desired = presentationSpecs(script);
+  const added = Object.keys(desired).filter(id => !Object.hasOwn(cuts, id));
+  if (added.length) {
+    Object.assign(after, createCuts(capture, { ...script, cuts: Object.fromEntries(added.map(id => [id, desired[id]])) }));
+  }
+  const retained = { ...cuts, ...after };
+  const removed = Object.keys(presentationSpecs(base)).filter(id => !Object.hasOwn(desired, id));
+  for (const id of removed) delete retained[id];
+  return { after, retained, removed };
 }
 
 async function applyChat(body, res) {
@@ -155,7 +188,7 @@ async function applyChat(body, res) {
       }
       validateCut(edit.cut, project.capture);
       if (edit.cut.id !== id) throw new Error('Cut drafts must match their cut ID.');
-      await verifyVideos(dir, edit.cut);
+      await Promise.all([verifyVideos(dir, edit.cut), verifyAudio(dir, edit.cut)]);
       snapshot.cuts[id] = edit.cut;
       delete snapshot.exports[id];
     }
@@ -164,15 +197,17 @@ async function applyChat(body, res) {
     if (body.cutEditorial && !isDeepStrictEqual(body.cutEditorial, withCutEditorial(active, snapshot.cuts, active, project.capture).cuts ?? {})) {
       return stale('The text layers changed while the agent was preparing the edit. Try again.');
     }
-    const after = applyCutEditorial(base, script, snapshot.cuts, project.capture);
+    const { after, retained, removed } = revisePresentations(base, script, snapshot.cuts, project.capture);
+    for (const id of removed) delete snapshot.exports[id];
     const before = {};
     for (const [id, cut] of Object.entries(after)) {
       validateCut(cut, project.capture);
+      await verifyAudio(dir, cut);
       before[id] = snapshot.cuts[id];
       delete snapshot.exports[id];
     }
     editorialEdit = { before, after };
-    draft.cuts = { ...snapshot.cuts, ...after };
+    draft.cuts = retained;
     draft.exports = snapshot.exports;
     draft.storyboard = sameJourney ? body.storyboard : { ...withCutEditorial(active, draft.cuts, active, project.capture), conversation };
   }
@@ -197,37 +232,28 @@ async function applyChat(body, res) {
 }
 
 async function reuseTake(body, res) {
-  if ((project.chatRevision ?? null) !== body.chatRevision || !project.capture) {
-    return json(res, 409, { code: 'stale_project', error: 'The current script or take changed. Reload the project to continue.' });
+  try {
+    validate(body.storyboard);
+    const result = reuseHostedTake(project, body);
+    for (const cut of Object.values(result.editorialEdit.after)) {
+      validateCut(cut, project.capture);
+      await verifyAudio(dir, cut);
+    }
+    await persistProject(result.project);
+    return json(res, 200, result);
+  } catch (error) {
+    if (error.code === 'stale_project') return json(res, 409, { code: error.code, error: error.message });
+    throw error;
   }
-  validate(body.storyboard);
-  if (!sameRecording(project.storyboard, body.storyboard)) {
-    throw new Error('Record this storyboard to apply its walkthrough changes.');
-  }
-  const base = withCutEditorial(project.storyboard, project.cuts, project.storyboard, project.capture);
-  const after = applyCutEditorial(base, body.storyboard, project.cuts, project.capture);
-  const before = {};
-  const exports = { ...project.exports };
-  for (const [id, cut] of Object.entries(after)) {
-    validateCut(cut, project.capture);
-    before[id] = project.cuts[id];
-    delete exports[id];
-  }
-  const updated = { ...project, storyboard: body.storyboard, cuts: { ...project.cuts, ...after },
-    exports, chatRevision: randomUUID() };
-  delete updated.editorText;
-  delete updated.scriptDraft;
-  await persistProject(updated);
-  return json(res, 200, { project, editorialEdit: { before, after } });
 }
 
 async function serveMedia(req, res, url) {
-  const match = /^\/media\/(videos\/[a-f0-9]{64}\.mp4|takes\/[\w-]+\/(?:demo|preview)\.mp4|exports\/[\w-]+\/(tutorial|showcase)-[\w-]+\.mp4)$/.exec(url.pathname);
+  const match = /^\/media\/(audio\/[a-f0-9]{64}\.wav|videos\/[a-f0-9]{64}\.mp4|takes\/[\w-]+\/(?:demo|preview)\.mp4|exports\/[\w-]+\/([a-z0-9-]+)-[\w-]+\.(mp4|webm))$/.exec(url.pathname);
   if (!match) return json(res, 404, { error: 'Media not found.' });
   const media = path.join(dir, match[1]);
   const { size } = await stat(media);
   let start = 0, end = size - 1;
-  const headers = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes' };
+  const headers = { 'Content-Type': media.endsWith('.wav') ? 'audio/wav' : media.endsWith('.webm') ? 'video/webm' : 'video/mp4', 'Accept-Ranges': 'bytes' };
   const range = req.headers.range;
   if (range) {
     const parts = /^bytes=(\d*)-(\d*)$/.exec(range);
@@ -240,7 +266,11 @@ async function serveMedia(req, res, url) {
     }
     headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
   }
-  if (match[2]) headers['Content-Disposition'] = `attachment; filename="${match[2]}.mp4"`;
+  if (match[2]) {
+    const active = Object.entries(project.exports).find(([, urlPath]) => urlPath === url.pathname);
+    const name = active ? active[0] + path.extname(media) : path.basename(media);
+    headers['Content-Disposition'] = `attachment; filename="${name}"`;
+  }
   res.writeHead(range ? 206 : 200, { ...headers, 'Content-Length': end - start + 1 });
   if (req.method === 'HEAD') return res.end();
   const stream = createReadStream(media, { start, end });
@@ -252,9 +282,9 @@ async function serveMedia(req, res, url) {
 async function finishExport(job, updated, cut, videoPath) {
   try {
     const { exportCut } = await import('./export-cut.mjs');
-    const relative = `exports/${updated.capture?.id ?? 'sequence'}/${cut.id}-${job.id}.mp4`;
+    const relative = `exports/${updated.capture?.id ?? 'sequence'}/${cut.id}-${job.id}.${cut.format ?? 'mp4'}`;
     const background = cut.backgroundImage ? await readBackground(dir, cut.backgroundImage) : null;
-    await exportCut({ videoPath, background, videosDir: path.join(dir, 'videos'), capture: updated.capture, cut, outputPath: path.join(dir, relative),
+    await exportCut({ videoPath, background, videosDir: path.join(dir, 'videos'), audioDir: path.join(dir, 'audio'), capture: updated.capture, cut, outputPath: path.join(dir, relative),
       onProgress: progress => { job.progress = progress; } });
     updated.exports[cut.id] = '/media/' + relative;
     await writeJson(file, updated);
@@ -269,7 +299,17 @@ async function finishExport(job, updated, cut, videoPath) {
 
 async function middleware(req, res, next) {
   const url = new URL(req.url, 'http://localhost');
+  if (blocksWalkthroughRoute(url.pathname)) {
+    return json(res, 403, { error: 'This action is unavailable in the recording target.' });
+  }
   if (!url.pathname.startsWith('/media/') && !url.pathname.startsWith('/api/')) return next();
+  if (url.pathname === '/media/clip-thumbnail' && req.method === 'GET') {
+    const bytes = await clipThumbnail(dir, project.capture, url.searchParams);
+    if (!bytes) return json(res, 404, { error: 'Clip thumbnail unavailable.' });
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': bytes.length,
+      'Cache-Control': 'private, max-age=31536000, immutable' });
+    return res.end(bytes);
+  }
   if (url.pathname.startsWith('/media/backgrounds/') && ['GET', 'HEAD'].includes(req.method)) {
     const id = url.pathname.slice('/media/backgrounds/'.length);
     const bytes = await readBackground(dir, id);
@@ -287,6 +327,7 @@ async function middleware(req, res, next) {
   if (url.pathname === '/api/project' && req.method === 'GET') {
     // A window reopened during a chat recording should load the resulting timeline.
     if (chatUpdate) await Promise.allSettled([chatUpdate]);
+    res.setHeader('X-Studio-Draft-Scope', draftScope);
     return json(res, 200, project);
   }
   if (url.pathname === '/api/scripts' && req.method === 'GET') {
@@ -297,10 +338,11 @@ async function middleware(req, res, next) {
     })));
     return json(res, 200, { saved: await savedScripts(dir), samples });
   }
-  if (req.method !== 'POST' || !['/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
+  if (req.method !== 'POST' || !['/api/presentations', '/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
     return json(res, 404, { error: 'Unknown authoring operation.' });
   }
   if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { error: 'Origin mismatch.' });
+  if (url.pathname === '/api/audio') return json(res, 200, await uploadAudio(req, dir));
   if (url.pathname === '/api/videos') return json(res, 200, await uploadVideo(req, dir));
   if (url.pathname === '/api/backgrounds') return json(res, 200, { id: await uploadBackground(req, dir) });
   if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Send a JSON request.' });
@@ -331,11 +373,12 @@ async function middleware(req, res, next) {
   if (operation) return json(res, 409, { error: 'Another authoring operation is in progress.' });
   operation = { action: url.pathname.slice(5), progress: 0 };
   try {
-    const body = await requestJson(req, ['/api/save', '/api/chat'].includes(url.pathname) ? 6 * 1024 * 1024 : undefined);
+    const body = await requestJson(req, ['/api/save', '/api/chat', '/api/presentations'].includes(url.pathname) ? 6 * 1024 * 1024 : undefined);
     if (url.pathname === '/api/scripts') return json(res, 200, { saved: await saveScript(dir, body.storyboard) });
     if (body.captureId !== (project.capture?.id ?? null)) {
       return json(res, 409, { code: 'stale_project', error: 'The current take changed. Reload the project to continue.' });
     }
+    if (url.pathname === '/api/presentations') return await editPresentations(body, res);
     if (url.pathname === '/api/save') return await saveChanges(body, res);
     if (url.pathname === '/api/chat') {
       chatUpdate = applyChat(body, res);
@@ -360,7 +403,7 @@ async function middleware(req, res, next) {
       updated = { ...project, cuts: { ...project.cuts, [cut.id]: cut }, exports: { ...project.exports } };
       if (!isDeepStrictEqual(project.cuts[cut.id], cut)) delete updated.exports[cut.id];
       if (url.pathname === '/api/export') {
-        await verifyVideos(dir, cut);
+        await Promise.all([verifyVideos(dir, cut), verifyAudio(dir, cut)]);
         const videoPath = project.capture ? await verifySource(dir, project.capture) : null;
         const id = body.jobId;
         if (typeof id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) || exportsById.has(id)) {

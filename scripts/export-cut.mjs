@@ -9,6 +9,8 @@ import { filmDuration, visibleVideos } from '../studio/video-clips.mjs';
 import { TEXT_FONT_FILE } from '../studio/text-layers.mjs';
 import { FPS, outputSize, validateCut, captureForCut, sourceTimeAt } from '../studio/composition.mjs';
 
+const mp4Input = ['-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0'];
+
 function startFfmpeg(args, stdio) {
   const process = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio });
   let diagnostics = '';
@@ -45,11 +47,12 @@ async function* readJpegBatches(stream, batchSize) {
 }
 
 export async function openFramePage(browser, size, background) {
-  const page = await browser.newPage({ viewport: size });
+  const page = await browser.newPage({ viewport: size, serviceWorkers: 'block' });
+  await page.route('**/*', route => route.abort());
   const site = 'http://127.0.0.1/author/';
   await page.route(site, route => route.fulfill({ contentType: 'text/html',
     body: '<!doctype html><meta charset="utf-8"><canvas></canvas>' }));
-  for (const name of ['composition.mjs', 'effects.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
+  for (const name of ['composition.mjs', 'audio-clips.mjs', 'presentations.mjs', 'effects.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
     'radiant.mjs', 'radiant-library.mjs', TEXT_FONT_FILE]) {
     const body = await readFile(new URL('../studio/' + name, import.meta.url));
     await page.route(site + name, route => route.fulfill({
@@ -117,7 +120,7 @@ async function* editedVideoFrames(videoPath, timeline, total) {
     if (beat.video) { yield* emptyFrames(count); continue; }
     const sourceFrame = Math.floor(sourceTimeAt(beat, first / FPS) * FPS + 1e-8);
     const available = Math.max(1, Math.ceil(beat.sourceEnd * FPS - 1e-8) - sourceFrame);
-    const decoder = startFfmpeg(['-threads', '2', '-ss', String(sourceFrame / FPS), '-i', path.resolve(videoPath),
+    const decoder = startFfmpeg(['-threads', '2', '-ss', String(sourceFrame / FPS), ...mp4Input, '-i', path.resolve(videoPath),
       '-map', '0:v:0', '-an', '-vf', `fps=${FPS},trim=end_frame=${available},tpad=stop_mode=clone:stop=${count}`,
       '-frames:v', String(count), '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2', '-threads', '2', 'pipe:1'],
     ['ignore', 'pipe', 'pipe']);
@@ -136,7 +139,7 @@ function* emptyFrames(count) {
 }
 
 async function* clipImages(file, firstFrame) {
-  const decoder = startFfmpeg(['-threads', '2', '-ss', String(firstFrame / FPS), '-i', file, '-map', '0:v:0',
+  const decoder = startFfmpeg(['-threads', '2', '-ss', String(firstFrame / FPS), ...mp4Input, '-i', file, '-map', '0:v:0',
     '-an', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2', '-threads', '2', 'pipe:1'], ['ignore', 'pipe', 'pipe']);
   try {
     for await (const batch of readJpegBatches(decoder.process.stdout, 1)) yield batch[0].data;
@@ -174,7 +177,32 @@ async function* withVideoLayers(picture, tailFrames, capture, cut, videosDir) {
   }
 }
 
-export async function exportCut({ videoPath, capture, cut, outputPath, onProgress, background, videosDir }) {
+// Audio imports use 48 kHz PCM, so each film frame is exactly 2,000 samples.
+function audioMixArgs(clips, audioDir, totalFrames, webm) {
+  if (!clips.length) return ['-an'];
+  const samples = frames => frames * (48000 / FPS);
+  const inputs = [];
+  const chains = [];
+  const labels = [];
+  for (const [index, clip] of clips.entries()) {
+    inputs.push('-protocol_whitelist', 'file', '-f', 'wav', '-i', path.join(audioDir, clip.asset));
+    const filters = [
+      `atrim=start_sample=${samples(clip.inFrame)}:end_sample=${samples(clip.outFrame)}`,
+      'asetpts=PTS-STARTPTS',
+      `volume=${clip.volume}`,
+    ];
+    if (clip.fadeIn) filters.push(`afade=t=in:ss=0:ns=${samples(clip.fadeIn)}`);
+    if (clip.fadeOut) filters.push(`afade=t=out:ss=${samples(clip.outFrame - clip.inFrame - clip.fadeOut)}:ns=${samples(clip.fadeOut)}`);
+    if (clip.startFrame) filters.push(`adelay=${samples(clip.startFrame)}S:all=1`);
+    const label = `[clip${index}]`;
+    chains.push(`[${index + 1}:a]${filters.join(',')}${label}`);
+    labels.push(label);
+  }
+  chains.push(`${labels.join('')}amix=inputs=${clips.length}:normalize=0,apad,atrim=end_sample=${samples(totalFrames)}[mix]`);
+  return [...inputs, '-filter_complex', chains.join(';'), '-map', '[mix]', '-c:a', webm ? 'libopus' : 'aac', '-b:a', '192k'];
+}
+
+export async function exportCut({ videoPath, capture, cut, outputPath, onProgress, background, videosDir, audioDir }) {
   const trimTop = capture?.trimTop ?? 0;
   if (capture && (!Array.isArray(capture.timeline) || !capture.timeline.length || !Number.isFinite(capture.duration) || capture.duration <= 0 ||
       !Number.isInteger(capture.width) || capture.width <= 0 || !Number.isInteger(capture.height) || capture.height <= 0 ||
@@ -187,7 +215,9 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
   if (!capture || !filmDuration(capture, cut)) throw new Error('Add a title, video or recorded take before exporting.');
   const output = path.resolve(outputPath);
   await mkdir(path.dirname(output), { recursive: true });
-  const partial = `${output}.${randomUUID()}.partial.mp4`;
+  const format = cut.format ?? 'mp4';
+  const webm = format === 'webm';
+  const partial = `${output}.${randomUUID()}.partial.${format}`;
   let browser;
   let decoder;
   let encoder;
@@ -205,14 +235,17 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
     const pictureFrames = Math.min(totalFrames, Math.ceil(capture.duration * FPS - 1e-8));
     // Sequential decoding avoids repeatedly seeking to earlier keyframes inside the source GOP.
     if (!capture.uiReplaySha256 && capture === sourceCapture) decoder = startFfmpeg([
-      '-threads', '2', '-i', path.resolve(videoPath), '-map', '0:v:0', '-an',
+      '-threads', '2', ...mp4Input, '-i', path.resolve(videoPath), '-map', '0:v:0', '-an',
       '-vf', `fps=${FPS},tpad=stop_mode=clone:stop_duration=0.1`, '-frames:v', String(pictureFrames),
       '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2', '-threads', '2', 'pipe:1',
     ], ['ignore', 'pipe', 'pipe']);
     encoder = startFfmpeg([
       '-f', 'image2pipe', '-framerate', String(FPS), '-vcodec', 'mjpeg', '-i', 'pipe:0',
-      '-map', '0:v:0', '-an', '-c:v', 'libx264', '-preset', 'fast', '-crf', '17', '-pix_fmt', 'yuv420p',
-      '-threads', '2', '-movflags', '+faststart', partial,
+      ...audioMixArgs(cut.audioClips ?? [], audioDir, totalFrames, webm),
+      '-map', '0:v:0', '-pix_fmt', 'yuv420p', '-threads', '2',
+      ...(webm ? ['-c:v', 'libvpx-vp9', '-row-mt', '1', '-cpu-used', '4', '-b:v', '0', '-crf', '28']
+        : ['-c:v', 'libx264', '-preset', 'fast', '-crf', '17', '-movflags', '+faststart']),
+      partial,
     ], ['pipe', 'ignore', 'pipe']);
     const { stdin } = encoder.process;
     stdin.on('error', () => {});

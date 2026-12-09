@@ -24,7 +24,7 @@ test('16× MP4 resolves subpixel UI detail and replays its timed change', async 
   const sha = await saveUiRecording(page, dir, start, async () => ({}));
   const capture = { width: 1280, height: 720, duration: 0.5, uiReplaySha256: sha,
     timeline: [{ id: 'one', caption: '', start: 0, end: 0.5 }] };
-  const cut = createCuts(capture).tutorial;
+  const cut = createCuts(capture).main;
   Object.assign(cut.shots[0], { zoom: 16, focusX: 845 / 1280, focusY: 425 / 720 });
   const outputPath = path.join(dir, 'close-up.mp4');
   await exportCut({ capture, cut, videoPath: path.join(dir, 'demo.mp4'), outputPath });
@@ -59,7 +59,7 @@ test('reordered replay export samples each beat at its original recording time',
   const split = (changedAt - start) / 1000 + 0.04;
   const capture = { width: 640, height: 360, duration: split + 0.25, uiReplaySha256: sha,
     timeline: [{ id: 'red', caption: '', start: 0, end: split }, { id: 'blue', caption: '', start: split, end: split + 0.25 }] };
-  const cut = createCuts(capture).tutorial;
+  const cut = createCuts(capture).main;
   cut.shots.reverse();
   cut.shots[0].durationSeconds = 0.5;
   cut.shots[1].durationSeconds = 0.125;

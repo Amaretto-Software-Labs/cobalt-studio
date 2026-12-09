@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 import React from 'react';
+import { ColorPicker } from './color-picker.jsx';
+import { SelectMenu } from './select-menu.jsx';
 import { VIDEO_FPS } from './video-clips.mjs';
 import { Captions, Type } from 'lucide-react';
 import { InspectorSection } from './inspector-section.jsx';
@@ -12,11 +14,10 @@ export function TextStyleFields({ label, value, change }) {
 
   return <div className="text-style-fields">
     <ShaderGallery label={label} value={style.preset} change={preset => change({ ...style, preset })} />
-    <label>Fill color <input type="color" value={style.color} onChange={event => change({ ...style, color: event.target.value })} /></label>
+    <ColorPicker label="Fill color" value={style.color} change={(color, group) => change({ ...style, color }, group)} />
     {style.preset !== 'plain' && <>
-      {!isRadiantPreset(style.preset) && <label>{style.preset === 'glow' ? 'Glow color' : 'Second fill color'}
-        <input type="color" value={style.color2} onChange={event => change({ ...style, color2: event.target.value })} />
-      </label>}
+      {!isRadiantPreset(style.preset) && <ColorPicker label={style.preset === 'glow' ? 'Glow color' : 'Second fill color'}
+        value={style.color2} change={(color2, group) => change({ ...style, color2 }, group)} />}
       <label>Intensity <input type="range" min="0" max="1" step=".01" value={style.intensity}
         onChange={event => change({ ...style, intensity: Number(event.target.value) })} /></label>
       <label>Speed <input type="range" min="0" max="4" step=".05" value={style.speed}
@@ -40,7 +41,7 @@ export function PictureStart({ cut, change }) {
 }
 
 export function TitleInspector({ title, edit, disabled }) {
-  const change = patch => edit(title, { ...title, ...patch });
+  const change = (patch, group) => edit(title, { ...title, ...patch }, group);
   return <aside className="inspector" aria-label="Title inspector">
     <div className="panel-title"><h2><Type size={15} /> Title</h2></div>
     <fieldset className="inspector-fields" disabled={disabled}>
@@ -48,16 +49,14 @@ export function TitleInspector({ title, edit, disabled }) {
         <label>Title text
           <textarea aria-label="Title text" rows="3" maxLength="300" value={title.text} onChange={event => change({ text: event.target.value })} />
         </label>
-        <label>Alignment
-          <select value={title.align} onChange={event => change({ align: event.target.value })}>
-            <option value="left">Left</option>
-            <option value="center">Center</option>
-            <option value="right">Right</option>
-          </select>
-        </label>
+        <div className="select-field">Alignment
+          <SelectMenu label="Alignment" value={title.align} disabled={disabled}
+            options={[{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }]}
+            onChange={align => change({ align })} />
+        </div>
       </InspectorSection>
       <InspectorSection title="Appearance">
-        <TextStyleFields label="Title style" value={title.style} change={style => change({ style })} />
+        <TextStyleFields key={title.id} label="Title style" value={title.style} change={(style, group) => change({ style }, group)} />
         <button type="button" className="button" onClick={() => edit(title, undefined)}>Delete title</button>
       </InspectorSection>
     </fieldset>
@@ -65,12 +64,13 @@ export function TitleInspector({ title, edit, disabled }) {
 }
 
 export function SubtitleFields({ cut, shot, updateCut, updateShot, showStyle = true }) {
-  return <InspectorSection title={shot ? "Beat subtitles" : "Cut subtitles"} className="caption-section">
+  return <InspectorSection title={shot ? "Clip subtitles" : "Cut subtitles"} className="caption-section">
     <div className="setting-heading">
       <label htmlFor="cut-subtitles"><Captions size={15} /> Subtitles</label>
       <input id="cut-subtitles" role="switch" type="checkbox" checked={cut.subtitles} onChange={event => updateCut({ ...cut, subtitles: event.target.checked })} />
     </div>
-    {showStyle && !shot && <TextStyleFields label="Cut subtitle style" value={cut.captionStyle} change={captionStyle => updateCut({ ...cut, captionStyle })} />}
+    {showStyle && !shot && <TextStyleFields key={cut.id} label="Cut subtitle style" value={cut.captionStyle}
+      change={(captionStyle, group) => updateCut({ ...cut, captionStyle }, group)} />}
     {shot && <>
       <label className="field-name" htmlFor="shot-caption">Subtitle text</label>
       <textarea id="shot-caption" rows="3" maxLength="300" value={shot.caption ?? ''} onChange={event => updateShot({ caption: event.target.value })} />
@@ -79,7 +79,8 @@ export function SubtitleFields({ cut, shot, updateCut, updateShot, showStyle = t
           updateShot({ captionStyle: event.target.checked ? cut.captionStyle ?? defaultTextStyle() : null })} />
         Override subtitle style
       </label>
-      {shot.captionStyle && <TextStyleFields label="Subtitle style" value={shot.captionStyle} change={captionStyle => updateShot({ captionStyle })} />}
+      {shot.captionStyle && <TextStyleFields key={cut.id + "/" + shot.beatId} label="Subtitle style" value={shot.captionStyle}
+        change={(captionStyle, group) => updateShot({ captionStyle }, group)} />}
     </>}
   </InspectorSection>;
 }

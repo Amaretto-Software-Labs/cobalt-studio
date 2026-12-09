@@ -12,14 +12,20 @@ const title = { id: 'opening', text: 'Start here', startFrame: 0, durationFrames
 const storyboard = {
   version: 1, title: 'Test', start: '/', viewport: { width: 1280, height: 720 },
   ready: { role: 'heading', name: 'Ready' },
-  beats: [{ action: 'expect', role: 'heading', name: 'Ready', captionStyle: glow }],
-  cuts: { showcase: { titles: [title], captionStyle: gradient, subtitles: true, pictureStartFrame: 24,
+  clips: [{ action: 'expect', role: 'heading', name: 'Ready', captionStyle: glow }],
+  cuts: { tutorial: { title: 'Tutorial' }, showcase: { title: 'Showcase', cameraStyle: 'angled', titles: [title], captionStyle: gradient, subtitles: true, pictureStartFrame: 24,
     beatCaptions: { 'beat-1': 'Showcase caption' }, beatCaptionStyles: { 'beat-1': null } } },
 };
 const capture = { width: 1280, height: 720, duration: 2,
   timeline: [{ id: 'beat-1', start: 0, end: 2, caption: 'Start here' }] };
 
-test('storyboards validate and load a cut title, cut caption style and per-beat caption style', () => {
+test('storyboards require the canonical clips array', () => {
+  const { clips, ...withoutClips } = storyboard;
+  assert.throws(() => validate({ ...withoutClips, beats: clips }), /1–100 clips/);
+  assert.throws(() => validate({ ...storyboard, beats: clips }), /1–100 clips/);
+});
+
+test('storyboards validate and load a cut title, cut caption style and per-clip caption style', () => {
   validate(storyboard);
   const cuts = createCuts(capture, storyboard);
   assert.deepEqual(cuts.showcase.titles, [title]);
@@ -35,7 +41,7 @@ test('storyboards validate and load a cut title, cut caption style and per-beat 
   assert.equal(cuts.tutorial.titles, undefined);
   const invalid = structuredClone(storyboard);
   invalid.cuts.showcase.beatCaptionStyles.missing = glow;
-  assert.throws(() => validate(invalid), /Unknown beat ID/);
+  assert.throws(() => validate(invalid), /Unknown clip ID/);
   invalid.cuts.showcase.beatCaptionStyles = {};
   invalid.cuts.showcase.beatCaptions = { 'beat-1': 'x'.repeat(301) };
   assert.throws(() => validate(invalid), /Invalid cut caption/);

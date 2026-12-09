@@ -3,10 +3,11 @@
   "title": "Give a title an animated fill",
   "viewport": { "width": 1440, "height": 810 },
   "start": "/",
-  "ready": { "role": "button", "name": "Add title" },
-  "beats": [
+  "ready": { "role": "button", "name": "Add" },
+  "clips": [
     { "id": "film", "zoom": 1, "action": "click", "role": "button", "name": "Film", "caption": "Open Film to see the finished frame.", "hold": 850 },
-    { "id": "add", "zoom": 1.32, "action": "click", "role": "button", "name": "Add title", "caption": "Add a title at the playhead.", "hold": 1000 },
+    { "id": "open-add", "zoom": 1, "action": "click", "role": "button", "name": "Add", "hold": 350 },
+    { "id": "add", "zoom": 1.32, "action": "click", "role": "menuitem", "name": "Title", "caption": "Add a title at the playhead.", "hold": 1000 },
     { "id": "write", "zoom": 1.13, "action": "type", "role": "textbox", "name": "Title text", "text": "Opening night", "caption": "Type the words that should appear on screen.", "hold": 1250 },
     { "id": "gallery", "zoom": 1, "action": "click", "role": "button", "name": "Title style", "caption": "Open the shader gallery in the title inspector.", "hold": 1350 },
     { "id": "shader", "zoom": 1.25, "action": "click", "role": "button", "name": "Gradient sweep", "caption": "Choose Gradient sweep for an animated fill.", "hold": 1150 },
