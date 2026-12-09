@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Circle, FolderOpen, LoaderCircle, Redo2, RotateCw, Save, Undo2 } from 'lucide-react';
+import { Circle, FolderOpen, Folders, LoaderCircle, Redo2, RotateCw, Save, Undo2 } from 'lucide-react';
 import { sameRecording, withCutEditorial } from './script-editorial.mjs';
 import { useConfirmation } from './confirmation-dialog.jsx';
 import { ScriptDialog } from './script-dialog.jsx';
@@ -39,7 +39,7 @@ function scriptTitle(script, savedTitle) {
   }
 }
 
-function Header({ busy, record, edit, save, canSave, history }) {
+function Header({ busy, record, edit, save, canSave, history, openProjects }) {
   return (
     <header className="header">
       <div className="brand">
@@ -51,7 +51,8 @@ function Header({ busy, record, edit, save, canSave, history }) {
       </div>
       <span className="header-divider" aria-hidden="true" />
       <div className="header-actions" role="group" aria-label="Project actions">
-        <ActionMenu label="File" disabled={busy && !history} items={[
+        <ActionMenu label="File" disabled={busy && !history && !openProjects} items={[
+          ...(openProjects ? [{ label: 'Projects', icon: Folders, onSelect: openProjects, disabled: busy && Boolean(history) }] : []),
           { label: 'Load', icon: FolderOpen, onSelect: edit, disabled: busy },
           { label: 'Save', icon: Save, onSelect: save, disabled: busy || !canSave },
         ]} />
@@ -125,6 +126,12 @@ export function App() {
   const dirty = Boolean(drafts[selected]);
   const hasDrafts = Object.keys(drafts).length > 0;
   const unsaved = hasDrafts || state.scriptDirty;
+  const beforeSwitch = useRef(null);
+  beforeSwitch.current = () => unsaved ? state.save() : Promise.resolve(true);
+  const host = globalThis.studioHost;
+  const openProjects = typeof host?.openProjects === 'function'
+    ? () => host.openProjects({ beforeSwitch: () => beforeSwitch.current() })
+    : undefined;
 
   useEffect(() => {
     function keyboard(event) {
@@ -142,7 +149,7 @@ export function App() {
   if (!project || !cut) {
     return (
       <div className="studio">
-        <Header busy />
+        <Header busy openProjects={openProjects} />
         <div className="startup" role={status.error ? 'alert' : 'status'}>
           {status.error ? <p>{status.message}</p> : <p><LoaderCircle className="spin" size={18} /> Loading the studio…</p>}
           {status.error && <button className="button primary" onClick={state.reload}>Retry</button>}
@@ -348,7 +355,7 @@ export function App() {
   return (
     <div className="studio">
       {confirmation}
-      <Header busy={busy} history={history} canSave={unsaved}
+      <Header busy={busy} history={history} canSave={unsaved} openProjects={openProjects}
         edit={() => { playback.pause(); setScriptOpen(true); }} record={recordDraft} save={() => state.save()} />
       <Workbench layout={layout} busy={busy}
         timeline={<Timeline presentations={<Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}

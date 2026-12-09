@@ -164,6 +164,38 @@ async function selectPresentation(page, name) {
   await page.getByRole('option', { name, exact: true }).click();
 }
 
+test('File offers Projects only for a host with a project picker', async t => {
+  const { page, origin } = await openStudio(t);
+  const file = page.getByRole('button', { name: 'File', exact: true });
+  const projects = page.getByRole('menuitem', { name: 'Projects', exact: true });
+  await page.goto(origin);
+  await file.click();
+  await expect(page.getByRole('menuitem', { name: 'Load', exact: true })).toBeVisible();
+  await expect(projects).toHaveCount(0);
+
+  await page.addInitScript(() => {
+    window.studioHost = {
+      async openProjects({ beforeSwitch }) {
+        document.documentElement.dataset.switchAllowed = String(await beforeSwitch());
+      },
+    };
+  });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Record demo' })).toBeEnabled();
+  await file.click();
+  await projects.click();
+  await expect(page.locator('html')).toHaveAttribute('data-switch-allowed', 'true');
+
+  await page.route('**/api/project', route => route.fulfill({
+    status: 500, json: { error: 'Project could not be loaded.' },
+  }));
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await file.click();
+  await projects.click();
+  await expect(page.locator('html')).toHaveAttribute('data-switch-allowed', 'true');
+});
+
 test('expanded theme picker remembers separate palettes and follows the system', async t => {
   const { page, origin } = await openStudio(t);
   const trigger = page.getByRole('banner').getByRole('button', { name: 'Choose a theme' });
