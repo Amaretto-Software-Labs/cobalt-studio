@@ -29,7 +29,13 @@ Start with a [digital double](digital-twin.md) recorded with named elements. Add
 
 Add a second surface and set **Source type** to **Named element**. Choose a visible element, enable **Breakout** and choose the first surface under **Breakout from**. Set the child’s start to the moment the element should detach. Keyframe its depth or rotation. Studio reveals the underlying app on the parent while the child is in flight. To show a second view of a component while retaining the original, leave Breakout off.
 
-A recording of Slack or another desktop app can supply a full frame or rectangular crop. Capturing the individual shape of a message or button requires a digital double with that element tagged. To cut from a recorded interaction to an animated double, reuse the window setup and align the same UI state on both sides of the cut.
+## Cut from Slack to your app
+
+Record the Slack interaction in a demo channel. Keep the request and its reply in the same take so their timing survives the edit. Import that recording as a video surface. To bring a reply closer, project the same timeline video onto a second surface and crop it to the message. Both surfaces will show the reply on the same frame.
+
+Bring the app recording or digital double into view when the user opens the result. For a side-by-side shot, place the two surfaces at different depths and keyframe a focus pull from the Slack message to the result. For a cut within one desktop frame, apply the same saved surface setup to both and line up their ends on the Surfaces lane.
+
+An imported video gives you a full picture or a rectangular crop. To lift a button or message with its own silhouette and reveal the content behind it, use a tagged element from the digital double.
 
 ## Save, share and export
 

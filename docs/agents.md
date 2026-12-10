@@ -108,12 +108,12 @@ npm run --silent elements -- apply projects/demo patch.json --revision "$REVISIO
 
 An agent can record a storyboard, save an editable project and export its film in one command. Follow the [headless recording guide](headless.md) for local capture or a signed-in preview in [Enclave](https://enclavehq.io).
 
----
-
-[All Studio docs](README.md)
-
 ## Edit projection surfaces with MCP
 
 Use the same local MCP server described above. Call `inspect_surfaces` with the presentation ID to retrieve available video clips, surface definitions, focus keys, shared light and the current revision. Call `edit_surfaces` with that revision, the presentation ID and complete surface definitions in `upsert`. Keep IDs stable when replacing a surface. Edit an ordinary recording or start with an imported video alone. For a named element, use `inspect_clip` to discover the captured ID first.
 
 An agent can also edit `cuts.<id>.projectionSurfaces` directly in the storyboard. See the [projection guide](projection-surfaces.md) for placement, breakout, timing and focus.
+
+---
+
+[All Studio docs](README.md)

@@ -38,7 +38,7 @@ Choose **Add → Video** in the timeline bar to import `.mp4`, `.mov` or `.webm`
 
 ## Add music or narration
 
-Place the playhead where the sound should start. Choose **Add → Audio**, select a WAV, MP3, M4A, AAC, FLAC or Ogg file, then click **Insert audio**. Select the clip on the Audio lane to set its start time, trim the source, adjust volume or add fades. Overlapping audio clips play together. Preview mute affects monitoring only. [Publish the mix](export.md).
+Place the playhead where the sound should start. Choose **Add → Audio**, select an audio file or a video containing the soundtrack, then click **Insert audio**. Select the clip on the Audio lane to set its start time, trim the source, adjust volume or add fades. Overlapping audio clips play together. Preview mute affects monitoring only. [Publish the mix](export.md).
 
 <picture><source media="(prefers-color-scheme: light)" srcset="media/add-audio-light.webp"><img src="media/add-audio.webp" alt="Add → Audio places the sound at the playhead" width="720"></picture><br><sub>Add → Audio places the sound at the playhead</sub>
 
