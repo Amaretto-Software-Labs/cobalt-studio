@@ -99,6 +99,34 @@ test('new animations must fit their clip and existing animations survive a later
     .project.cuts.main.shots[1].elementAnimations[0], { ...animation, preset: 'fade-in' });
 });
 
+test('Lift and Explode preserve ordered targets and phase timing through cut and storyboard edits', () => {
+  const before = project();
+  const targets = ['assistant-reply-2', 'assistant-reply-1'];
+  const lift = { id: 'lift-reply', preset: 'lift', targets: targets.slice(0, 1), depth: 0.6,
+    startFrame: 0, durationFrames: 8, liftFrames: 2, returnFrames: 2 };
+  const explode = { id: 'explode-replies', preset: 'explode', targets, depth: 0.8,
+    startFrame: 8, durationFrames: 32, liftFrames: 8, returnFrames: 8 };
+  const upsert = [lift, explode];
+  const editDepth = { ...edit, upsert };
+  const { project: edited } = applyElementEdits(before, [editDepth]);
+  assert.equal(edited.capture, before.capture);
+  assert.equal(edited.cuts.social, before.cuts.social);
+  assert.deepEqual(discoverElements(edited, { clip: edit.clip }).clips[0].animations, upsert);
+  const script = withCutEditorial(storyboard, edited.cuts, storyboard, capture);
+  validate(script);
+  assert.equal(sameRecording(storyboard, script), true);
+  assert.deepEqual(createCuts(capture, script).main.shots[1].elementAnimations, upsert);
+  assert.deepEqual(applyCutEditorial(storyboard, script, before.cuts, capture).main.shots[1].elementAnimations, upsert);
+  for (const [invalid, error] of [
+    [{ targets: targets.slice(0, 1) }, /Explode requires/],
+    [{ targets: [targets[0], targets[0]] }, /distinct captured element IDs/],
+    [{ targets: [targets[0], 'missing'] }, /was not captured/],
+    [{ depth: 1.1 }, /depth must be/],
+    [{ liftFrames: 25 }, /fit inside the animation duration/],
+    [{ startFrame: 17 }, /clip has 48 frames/],
+  ]) assert.throws(() => applyElementEdits(before, [{ ...editDepth, upsert: [{ ...explode, ...invalid }] }]), error);
+});
+
 test('agent catalog reuses target names and prioritizes relevant items in oversized takes', () => {
   const repeated = { id: 'assistant-reply-2', label: 'Assistant reply 2', firstFrame: 4, lastFrame: 20 };
   const clips = Array.from({ length: 20 }, (_, index) => ({ id: `clip-${index}`, durationFrames: 32, actionFrame: 2,

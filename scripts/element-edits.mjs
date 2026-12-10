@@ -7,7 +7,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import lockfile from 'proper-lockfile';
 import { captureForCut, elementClipFrames, validateCut, validateNewCutElementTiming } from '../studio/composition.mjs';
 import { discoverElements, getElementCut, requireEditableCapture } from '../studio/element-catalog.mjs';
-import { isElementId, MAX_ELEMENT_ANIMATIONS, validateElementAnimations } from '../studio/element-animations.mjs';
+import { isDepthAnimation, isElementId, MAX_ELEMENT_ANIMATIONS, validateElementAnimations } from '../studio/element-animations.mjs';
 import { readBackground } from '../studio/background-store.mjs';
 import { readJson, verifySource, writeJson } from '../studio/project-store.mjs';
 
@@ -17,6 +17,8 @@ const usage = `Usage: npm run --silent elements -- discover PROJECT [--cut ID] [
 
 PATCH is a JSON array of {cut, clip, upsert?, remove?} operations.
 Upsert uses stable animation IDs. Remove lists animation IDs.
+Lift and Explode use ordered targets, depth (0–1), liftFrames and returnFrames.
+Hold lasts for the remaining frames in durationFrames.
 Preview samples the final composition at a clip-local frame. Add --film for a full render.
 Apply writes the batch to a closed local project. Use the revision returned by discovery or preview.`;
 
@@ -138,8 +140,9 @@ async function run(args) {
     const clip = values.clip ?? edit?.clip;
     if (!clip) throw new Error('Choose a recorded clip with --clip.');
     const animation = edit?.upsert?.[0];
-    const frame = values.frame === undefined ? (animation ? animation.startFrame + Math.floor(animation.durationFrames / 2) : 0)
-      : /^[0-9]+$/.test(values.frame) ? Number(values.frame) : NaN;
+    const defaultFrame = animation ? animation.startFrame + Math.min(animation.durationFrames - 1,
+      isDepthAnimation(animation) ? animation.liftFrames : Math.floor(animation.durationFrames / 2)) : 0;
+    const frame = values.frame === undefined ? defaultFrame : /^[0-9]+$/.test(values.frame) ? Number(values.frame) : NaN;
     const [sample] = await previewElementFrames(dir, project, cut.id, clip, [frame]);
     const image = path.join(output, 'preview.jpg');
     await mkdir(output, { recursive: true });

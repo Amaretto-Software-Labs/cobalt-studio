@@ -80,7 +80,7 @@ Each clip is one Playwright action, found by its accessible **role** and exact *
 
 ## Animate a named UI element
 
-Studio can apply an entrance or pulse to a specific element in a DOM replay take. Give the node a stable `data-studio-element` ID in your [digital twin](digital-twin.md). Add `data-studio-label` for a readable name in the editor and search. Pick the element in the recorded clip and review it in Film.
+Studio can apply an entrance, pulse, or depth animation to captured elements in a DOM replay take. Give the node a stable `data-studio-element` ID in your [digital twin](digital-twin.md). Add `data-studio-label` for a readable name in the editor and search. Pick the element in the recorded clip and review it in Film.
 
 Use `beatElementAnimations` on a presentation to define the same edit in JSON. This example adds a slide-up animation to the second reply.
 
@@ -94,7 +94,16 @@ Use `beatElementAnimations` on a presentation to define the same edit in JSON. T
 }
 ```
 
-The map keys are storyboard clip IDs. The target must have been visible in that clip's recorded UI. Use `fade-in`, `slide-up` or `pulse`. Start and duration are relative to the clip at 24 frames per second. Fit the start and duration inside the clip. When discovery reports first and last observed frames, use them to find the target on screen. The sampled interval may contain gaps. Studio applies animations wherever the named element is visible during their interval, so use a frame inside the time when the element is on screen. Video captures and imported video clips use their recorded pixels.
+The map keys are storyboard clip IDs. `fade-in`, `slide-up` and `pulse` take a single `target`. Lift and Explode take an ordered `targets` array of distinct IDs from that clip. Use one to six for `lift` or two to six for `explode`. Lift raises the elements together. Explode stacks the first target closest to the screen, then spaces each later target farther out along the screen's normal.
+
+```json
+{"id":"separate-replies","preset":"explode","targets":["assistant-reply-1","assistant-reply-2"],"depth":0.8,
+ "startFrame":8,"durationFrames":32,"liftFrames":8,"returnFrames":8}
+```
+
+All timing is in clip-local frames at 24 fps. This example spends eight frames lifting, holds for sixteen frames and returns over eight frames. `durationFrames - liftFrames - returnFrames` gives the hold. A zero lift or return makes that edge immediate. Use a `depth` between 0 and 1. It controls Lift height or the gap between Explode layers.
+
+Fit the animation inside the clip. When discovery reports first and last observed frames, choose a time when the intended targets are visible together. The sampled interval may contain gaps, so preview the lift, hold and return. Video captures and imported video clips use their recorded pixels.
 
 ## Check, record and fix
 

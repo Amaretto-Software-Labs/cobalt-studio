@@ -75,6 +75,8 @@ Start local Studio on the project containing your recorded digital double. Regis
 
 Ask the agent to “slide the second reply into view over 32 frames.” It can call `inspect_clip` to search by label, `preview_frames` to see the candidate at specific clip-local frames, and `apply_edits` with the revision from inspection. Approve edits in your agent client when prompted. Studio applies the batch to the open project. Undo restores the previous settings in each affected presentation.
 
+For a depth edit, ask the agent to “explode the two replies in reading order, hold for a second, then return.” It can send an ordered `targets` list, a normalized `depth`, and clip-local `liftFrames`, `returnFrames` and `durationFrames` with `apply_edits`. Use `preview_frames` at the lift, hold and return to check how the layers move. [Storyboard fields and timing](storyboards.md#animate-a-named-ui-element)
+
 This connection uses the local Studio server. Record the instrumented digital double in DOM mode to include named elements and browser replay data in the take.
 
 ## Batch-edit named elements from the terminal
