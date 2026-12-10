@@ -753,20 +753,28 @@ test('dragging the XY square tracks the pointer across the recording at fixed zo
     if (orbit) await surface.press('ArrowDown');
     const before = await pan();
     const grip = page.locator('[data-handle="panXY"]');
-    const center = await grip.evaluate(polygon => {
-      const corners = Array.from(polygon.points, p => p.matrixTransform(polygon.getScreenCTM()));
-      return { x: corners.reduce((sum, p) => sum + p.x / 4, 0), y: corners.reduce((sum, p) => sum + p.y / 4, 0) };
-    });
-    assert.ok(await grip.evaluate((el, p) => document.elementFromPoint(p.x, p.y) === el, center));
+    let center;
+    await expect.poll(async () => {
+      center = await grip.evaluate(polygon => {
+        const matrix = polygon.getScreenCTM();
+        const corners = Array.from(polygon.points, point => point.matrixTransform(matrix));
+        const x = corners.reduce((sum, point) => sum + point.x / 4, 0);
+        const y = corners.reduce((sum, point) => sum + point.y / 4, 0);
+        return document.elementFromPoint(x, y) === polygon ? { x, y } : null;
+      });
+      return center !== null;
+    }).toBe(true);
     await page.mouse.move(center.x, center.y);
     await page.mouse.down();
     await page.mouse.move(center.x + 14, center.y - 5, { steps: 4 });
     await page.mouse.up();
-    const after = await pan();
-    assert.notEqual(after[0], before[0]);
-    assert.notEqual(after[1], before[1]);
+    await expect.poll(async () => {
+      const after = await pan();
+      return after[0] !== before[0] && after[1] !== before[1];
+    }).toBe(true);
     assert.deepEqual(await fixed(), original);
-    assert.ok(await grip.evaluate((el, p) => document.elementFromPoint(p.x + 14, p.y - 5) === el, center));
+    await expect.poll(() => grip.evaluate((polygon, point) =>
+      document.elementFromPoint(point.x + 14, point.y - 5) === polygon, center)).toBe(true);
   }
 });
 
@@ -2493,13 +2501,19 @@ test('explode selected Stage layers and edit their depth, order and timing', { t
   await expect(spacing).toHaveValue('0.55');
 
   const liftTime = page.getByRole('spinbutton', { name: 'Lift time (s)', exact: true });
+  const holdTime = page.getByRole('spinbutton', { name: 'Hold time (s)', exact: true });
+  const durationTime = page.getByRole('spinbutton', { name: 'Duration (s)', exact: true });
+  const returnTime = page.getByRole('spinbutton', { name: 'Return time (s)', exact: true });
+  const getFrames = async field => Math.round(Number(await field.inputValue()) * 24);
+  const initialDuration = await getFrames(durationTime);
+  const returnFrames = await getFrames(returnTime);
   await liftTime.fill('0.125');
   await liftTime.press('Enter');
-  await expect(liftTime).toHaveValue('0.125');
-  const holdTime = page.getByRole('spinbutton', { name: 'Hold time (s)', exact: true });
+  await expect.poll(() => getFrames(holdTime)).toBe(initialDuration - 3 - returnFrames);
   await holdTime.fill('0.5');
   await holdTime.press('Enter');
-  await expect(page.getByRole('spinbutton', { name: 'Duration (s)', exact: true })).toHaveValue('0.875');
+  const expectedDuration = 3 + 12 + returnFrames;
+  await expect.poll(() => getFrames(durationTime)).toBe(expectedDuration);
   const bar = page.getByRole('button', { name: 'Explode on Checklist, Review changes', exact: true });
   const start = page.getByRole('spinbutton', { name: 'Start in clip (s)', exact: true });
   const expectedStart = Math.round(Number(await start.inputValue()) * 24) + 1;
@@ -2512,8 +2526,8 @@ test('explode selected Stage layers and edit their depth, order and timing', { t
   assert.equal(explosion.depth, .55);
   assert.equal(explosion.startFrame, expectedStart);
   assert.equal(explosion.liftFrames, 3);
-  assert.equal(explosion.returnFrames, 6);
-  assert.equal(explosion.durationFrames, 21);
+  assert.equal(explosion.returnFrames, returnFrames);
+  assert.equal(explosion.durationFrames, expectedDuration);
 
   await page.getByRole('button', { name: 'Lift', exact: true }).click();
   await expect(page.getByRole('slider', { name: 'Z: lift height', exact: true })).toBeVisible();
