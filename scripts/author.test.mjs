@@ -2342,6 +2342,64 @@ test('pick a captured element and edit its clip animation with timeline history'
   await expect(animation).toBeVisible();
 });
 
+test('Stage clips alpha-silhouette cast shadows to the recording plane', async t => {
+  const { page, origin } = await openStudio(t);
+  await page.goto(origin);
+  const samples = await page.evaluate(async () => {
+    const { renderStage, cameraGeometry, WIDTH, HEIGHT } = await import('/stage-renderer.mjs');
+    const { elementShadow } = await import('/element-depth.mjs');
+    const capture = { width: 640, height: 360 };
+    const shot = { zoom: 1, focusX: .5, focusY: .5, tiltX: 0, tiltY: 0 };
+    const cut = { cameraStyle: 'flat' };
+    const geometry = cameraGeometry(capture, cut, shot);
+    const project = ([x, y, z]) => [500 + x * 150, 300 - y * 120 - z * 170];
+    const theme = { scheme: 'light', panel: '#ddd', canvas: '#eee', input: '#fff', border: '#ccc', textMuted: '#666' };
+    const canvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
+    const plate = canvas(capture.width, capture.height);
+    plate.getContext('2d').fillStyle = '#fff';
+    plate.getContext('2d').fillRect(0, 0, plate.width, plate.height);
+    const panel = canvas(210, 170);
+    const ink = panel.getContext('2d');
+    ink.fillStyle = '#ff00f5';
+    ink.fillRect(0, 0, panel.width, panel.height);
+    ink.clearRect(55, 45, 100, 80);
+    const edge = canvas(65, 110);
+    edge.getContext('2d').fillRect(0, 0, edge.width, edge.height);
+    const layers = [
+      { target: 'panel', bounds: { x: 120, y: 170, width: 210, height: 170 }, image: panel },
+      { target: 'edge', bounds: { x: 575, y: 210, width: 65, height: 110 }, image: edge },
+    ];
+    const draw = depth => {
+      const ctx = canvas(WIDTH, HEIGHT).getContext('2d');
+      renderStage(ctx, plate, capture, shot, 0, project, geometry, theme, layers,
+        new Map(depth ? layers.map(layer => [layer.target, depth]) : []));
+      return (x, y) => {
+        const [px, py] = project(geometry.plane.point(x / capture.width, y / capture.height));
+        return ctx.getImageData(Math.round(px), Math.round(py), 1, 1).data[1];
+      };
+    };
+    const ground = draw(0);
+    const halfway = draw(.5);
+    const shaded = draw(1);
+    const shadow = elementShadow(1);
+    const dx = shadow.x * capture.height;
+    const dy = shadow.y * capture.height;
+    const darkening = (x, y) => ground(x, y) - shaded(x, y);
+    return {
+      opaque: darkening(145 + dx, 195 + dy),
+      hole: darkening(220 + dx, 255 + dy),
+      insideEdge: darkening(634, 280 + dy),
+      travel: halfway(634, 356) - shaded(634, 356),
+      outsideEdge: darkening(647, 280 + dy),
+    };
+  });
+  assert.ok(samples.opaque > 15, JSON.stringify(samples));
+  assert.ok(samples.hole < 5, JSON.stringify(samples));
+  assert.ok(samples.insideEdge > 15, JSON.stringify(samples));
+  assert.ok(samples.travel > 15, JSON.stringify(samples));
+  assert.equal(samples.outsideEdge, 0, JSON.stringify(samples));
+});
+
 test('explode selected Stage layers and edit their depth, order and timing', { timeout: 50000 }, async t => {
   const { page, origin } = await openElementStudio(t,
     '<button data-studio-element="checklist" data-studio-label="Checklist" style="background:#ff00f5">Checklist</button>');

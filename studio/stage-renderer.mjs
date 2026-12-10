@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { cameraFrame } from './composition.mjs';
+import { elementShadow, elementShadowMask } from './element-depth.mjs';
 import { initialAzimuth } from './stage-navigation.mjs';
 
 export const WIDTH = 1000;
@@ -93,7 +94,7 @@ function drawLabel(ctx, project, point, text, detail, offset, color, detailColor
   ctx.fillText(detail, tx, y + dy + 12);
 }
 
-function drawTriangle(ctx, source, src, dest) {
+function drawTriangle(ctx, source, src, dest, overlap) {
   const [[sx, sy], [su, sv], [sw, sz]] = src;
   const [[dx, dy], [du, dv], [dw, dz]] = dest;
   const ax = su - sx, ay = sv - sy;
@@ -109,9 +110,9 @@ function drawTriangle(ctx, source, src, dest) {
   const centerY = (dy + dv + dz) / 3;
   // Overlap adjacent clip edges by a fraction of a pixel to hide antialiasing seams.
   dest.forEach(([x, y], i) => {
-    const length = Math.hypot(x - centerX, y - centerY);
-    const clipX = x + (x - centerX) * 0.65 / length;
-    const clipY = y + (y - centerY) * 0.65 / length;
+    const length = Math.max(0.001, Math.hypot(x - centerX, y - centerY));
+    const clipX = x + (x - centerX) * overlap / length;
+    const clipY = y + (y - centerY) * overlap / length;
     if (i) ctx.lineTo(clipX, clipY); else ctx.moveTo(clipX, clipY);
   });
   ctx.closePath();
@@ -121,7 +122,7 @@ function drawTriangle(ctx, source, src, dest) {
   ctx.restore();
 }
 
-function drawScreenTexture(ctx, source, project, screenPoint, columns = 8, rows = 4) {
+function drawScreenTexture(ctx, source, project, screenPoint, columns = 8, rows = 4, overlap = 0.65) {
   if (!source || source.readyState < 2) return;
   const width = source.videoWidth ?? source.width;
   const height = source.videoHeight ?? source.height;
@@ -133,7 +134,7 @@ function drawScreenTexture(ctx, source, project, screenPoint, columns = 8, rows 
       const input = corners.map(([u, v]) => [u * width, v * height]);
       const output = corners.map(([u, v]) => project(screenPoint(u, v)));
       for (const indices of [[0, 1, 2], [0, 2, 3]]) {
-        drawTriangle(ctx, source, indices.map(i => input[i]), indices.map(i => output[i]));
+        drawTriangle(ctx, source, indices.map(i => input[i]), indices.map(i => output[i]), overlap);
       }
     }
   }
@@ -165,6 +166,21 @@ export function cameraGeometry(capture, cut, shot) {
   ];
   const frame = [[left, top], [right, top], [right, bottom], [left, bottom]].map(([u, v]) => screenPoint(u, v));
   return { camera, focal, frame, focusX, focusY, plane };
+}
+
+function drawDepthShadows(ctx, capture, project, plane, layers, depths) {
+  ctx.save();
+  for (const { target, bounds, image } of layers) {
+    const shadow = elementShadow(depths.get(target) ?? 0);
+    if (!shadow.opacity) continue;
+    const mask = elementShadowMask(image, bounds, shadow.blur * capture.height);
+    const left = mask.bounds.x + shadow.x * capture.height;
+    const top = mask.bounds.y + shadow.y * capture.height;
+    ctx.globalAlpha = shadow.opacity;
+    drawScreenTexture(ctx, mask.image, project, (u, v) =>
+      plane.point((left + u * mask.bounds.width) / capture.width, (top + v * mask.bounds.height) / capture.height), 3, 3, 0);
+  }
+  ctx.restore();
 }
 
 function drawDepthLayers(ctx, capture, project, plane, layers, depths) {
@@ -207,6 +223,7 @@ export function renderStage(ctx, source, capture, shot, time, project, geometry,
   line(screen, null, { close: true });
   ctx.clip();
   drawScreenTexture(ctx, source, project, plane.point);
+  if (layers.length) drawDepthShadows(ctx, capture, project, plane, layers, depths);
   ctx.restore();
   line(screen, theme.textMuted, { close: true, width: 1.4 });
   if (layers.length) drawDepthLayers(ctx, capture, project, plane, layers, depths);
