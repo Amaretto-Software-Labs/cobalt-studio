@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { validateElementAnimations, validateElementAnimationTiming } from './element-animations.mjs';
-import { ELEMENT_LIFT_HEIGHT } from './element-depth.mjs';
+import { ELEMENT_LIFT_HEIGHT, elementShadow, elementShadowMask } from './element-depth.mjs';
 import { ASPECT_RATIOS, presentationSpecs, presentationTitle, validPresentationId, validateBackgroundColor, validatePublishSettings } from './presentations.mjs';
 import { validateAudioClips } from './audio-clips.mjs';
 import { drawTextLayer, validateTextStyle, validateTitles, visibleTitles } from './text-layers.mjs';
@@ -528,15 +528,28 @@ function drawProjected(ctx, source, corners, region, bounds, depthOfField, size)
   ctx.drawImage(surface, 0, 0, size.width, size.height);
 }
 
-function drawDepthLayers(ctx, depthLayers, capture, sourceToFilm, size) {
-  for (const { image, bounds, depth } of [...depthLayers].sort((a, b) => a.depth - b.depth)) {
-    const { x, y, width, height } = bounds;
-    const top = y / capture.height;
-    const bottom = (y + height) / capture.height;
-    const left = x / capture.width;
-    const right = (x + width) / capture.width;
-    const corners = [[left, top], [right, top], [left, bottom], [right, bottom]].map(([u, v]) => sourceToFilm(u, v, depth));
-    drawProjected(ctx, image, corners, bounds, bounds, 0, size);
+function drawElementPlane(ctx, { image, bounds }, capture, sourceToFilm, size, depth = 0, offsetX = 0, offsetY = 0) {
+  const { x, y, width, height } = bounds;
+  const left = (x + offsetX) / capture.width, right = left + width / capture.width;
+  const top = (y + offsetY) / capture.height, bottom = top + height / capture.height;
+  const projected = [[left, top], [right, top], [left, bottom], [right, bottom]].map(([u, v]) => sourceToFilm(u, v, depth));
+  drawProjected(ctx, image, projected, bounds, bounds, 0, size);
+}
+
+function drawDepthLayers(ctx, depthLayers, capture, sourceToFilm, size, screenCorners) {
+  ctx.save();
+  screenPath(ctx, screenCorners);
+  ctx.clip();
+  for (const { image, bounds, depth } of depthLayers) {
+    if (depth <= 0) continue;
+    const shadow = elementShadow(depth);
+    const mask = elementShadowMask(image, bounds, shadow.blur * capture.height);
+    ctx.globalAlpha = shadow.opacity;
+    drawElementPlane(ctx, mask, capture, sourceToFilm, size, 0, shadow.x * capture.height, shadow.y * capture.height);
+  }
+  ctx.restore();
+  for (const layer of [...depthLayers].sort((a, b) => a.depth - b.depth)) {
+    drawElementPlane(ctx, layer, capture, sourceToFilm, size, layer.depth);
   }
 }
 
@@ -592,7 +605,7 @@ function screen(ctx, source, capture, shot, cut, time, bounds, effects, depthLay
   ctx.lineWidth = 1.5;
   ctx.stroke();
   if (shot.tickStrength > 0) cursorTick(ctx, capture, shot, region, point => project(framePoint(point)), time);
-  if (depthLayers.length) drawDepthLayers(ctx, depthLayers, capture, sourceToFilm, size);
+  if (depthLayers.length) drawDepthLayers(ctx, depthLayers, capture, sourceToFilm, size, corners);
 }
 
 function cursorTick(ctx, capture, shot, region, project, time) {

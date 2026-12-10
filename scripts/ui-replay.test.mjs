@@ -6,9 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { chromium } from '@playwright/test';
-import { createCuts, filmProjection, shotAt } from '../studio/composition.mjs';
+import { createCuts, filmProjection, outputSize, shotAt } from '../studio/composition.mjs';
 import { beginElementCapture, beginUiRecording, openUiReplay, readUiElements, saveUiRecording } from './ui-replay.mjs';
-import { exportCut } from './export-cut.mjs';
+import { exportCut, openFramePage } from './export-cut.mjs';
 
 test('16× MP4 resolves subpixel UI detail and replays its timed change', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-detail-'));
@@ -195,4 +195,35 @@ test('angled replay lifts distinct transparent element planes and exports the sa
   assert.ok(blueRaised[0] < 15 && Math.abs(blueRaised[1] - 84) < 12 && Math.abs(blueRaised[2] - 117) < 12,
     'the second card composites with straight alpha on its own depth plane');
   assert.ok(redReturned[0] > 200 && redReturned[1] < 30, 'the elevated element returns to its recorded location');
+
+  const shadowPoint = mapping.sourceToFilm((281 + 36) / 640, (166 + 50.4) / 360);
+  const shadowFringe = mapping.sourceToFilm((281 + 36) / 640, (166 + 73) / 360);
+  const shadow = at(shadowPoint, 2)[1];
+  const fringe = at(shadowFringe, 2)[1];
+  const settled = at(shadowPoint, 6)[1];
+  assert.ok(shadow < settled - 35 && fringe > shadow + 10 && fringe < settled - 5, 'the cast shadow falls onto the plane with a soft edge');
+  assert.ok(Math.abs(settled - at(shadowPoint, 0)[1]) < 4, 'standing and fully returned frames cast no shadow');
+
+  const filmPage = await openFramePage(browser, outputSize(cut));
+  const film = await filmPage.evaluate(async ({ capture, cut, raised, flat }) => {
+    const { renderFrame, FPS } = await import('./composition.mjs');
+    const canvas = document.querySelector('canvas');
+    const ctx = canvas.getContext('2d');
+    async function image(data) {
+      const element = new Image();
+      element.src = 'data:image/png;base64,' + data;
+      await element.decode();
+      return element;
+    }
+    return Promise.all([[raised, 2], [flat, 6]].map(async ([frame, index]) => {
+      const base = await image(frame.data);
+      const layers = await Promise.all((frame.depthLayers ?? []).map(async ({ data, ...layer }) => ({ ...layer, image: await image(data) })));
+      renderFrame(ctx, base, capture, cut, index / FPS, frame.bounds, undefined, undefined, layers);
+      return canvas.toDataURL('image/png').split(',')[1];
+    }));
+  }, { capture, cut, raised, flat });
+  for (const [index, encoded] of [shadow, settled].entries()) {
+    const live = pixel(Buffer.from(film[index], 'base64'), shadowPoint.x, shadowPoint.y)[1];
+    assert.ok(Math.abs(live - encoded) < 8, `Film and MP4 agree on shadow frame ${index}`);
+  }
 });
