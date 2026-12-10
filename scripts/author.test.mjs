@@ -2344,12 +2344,57 @@ test('pick a captured element and edit its clip animation with timeline history'
 
 test('explode selected Stage layers and edit their depth, order and timing', { timeout: 50000 }, async t => {
   const { page, origin } = await openElementStudio(t,
-    '<button data-studio-element="checklist" data-studio-label="Checklist">Checklist</button>');
+    '<button data-studio-element="checklist" data-studio-label="Checklist" style="background:#ff00f5">Checklist</button>');
+  const raisedPixels = () => page.locator('#stage-pane canvas').evaluate(canvas => {
+    const { width, height } = canvas;
+    const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+    let count = 0;
+    let rowSum = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 220 && pixels[i + 1] < 55 && pixels[i + 2] > 200) {
+        count++;
+        rowSum += Math.floor(i / 4 / width);
+      }
+    }
+    return { width, count, y: count ? rowSum / count : 0 };
+  });
+  await expect.poll(async () => (await raisedPixels()).count).toBeGreaterThan(30);
+  const ground = await raisedPixels();
+  await page.getByRole('button', { name: 'Stage', exact: true }).click();
+  await expect.poll(async () => (await raisedPixels()).width).toBeGreaterThan(ground.width + 100);
+  await expect.poll(async () => (await raisedPixels()).count).toBeGreaterThan(30);
+  const stageGround = await raisedPixels();
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  await page.getByRole('slider', { name: 'Zoom', exact: true }).press('End');
   await page.getByRole('button', { name: 'Pick element', exact: true }).click();
   await page.getByRole('button', { name: 'Select Review changes', exact: true }).click();
   await page.getByRole('button', { name: 'Select Checklist', exact: true }).click({ modifiers: ['Shift'] });
+  const replay = page.waitForResponse(response => response.url().endsWith('/api/replay-frame') &&
+    response.ok() && response.headers()['content-type']?.startsWith('application/json'));
   await page.getByRole('button', { name: 'Explode', exact: true }).click();
+  assert.ok((await (await replay).json()).stageData, 'A cropped Film shot includes the full Stage replay underlay.');
+  await expect.poll(async () => {
+    const raised = await raisedPixels();
+    return raised.count > 30 && raised.y < ground.y - 2;
+  }).toBe(true);
+  await page.getByRole('button', { name: 'Stage', exact: true }).click();
+  await expect.poll(async () => {
+    const raised = await raisedPixels();
+    return raised.count > 30 && raised.y < stageGround.y - 2;
+  }).toBe(true);
 
+  const elevated = await raisedPixels();
+  const angle = page.getByRole('combobox', { name: 'Stage angle' });
+  await angle.click();
+  await page.getByRole('option', { name: 'Front', exact: true }).click();
+  await expect.poll(async () => {
+    const changed = await raisedPixels();
+    return changed.count > 30 && Math.abs(changed.y - elevated.y) > 2;
+  }).toBe(true);
+  await angle.click();
+  await page.getByRole('option', { name: 'Perspective', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
   const order = page.getByRole('list', { name: 'Layer order' });
   await expect(order.getByRole('listitem')).toHaveText(['Review changes', 'Checklist']);
   await order.getByRole('button', { name: 'Move Checklist up' }).click();
@@ -2363,12 +2408,29 @@ test('explode selected Stage layers and edit their depth, order and timing', { t
   await handle.press('ArrowUp');
   await expect(spacing).toHaveValue('0.55');
   await expect(outline).not.toHaveAttribute('points', points);
+  const laidOut = await raisedPixels();
   const end = await handle.locator('circle').boundingBox();
-  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2 - 20, { steps: 4 });
-  await page.mouse.up();
-  await expect(spacing).not.toHaveValue('0.55');
+  let unblockReplay;
+  const delayed = new Promise(resolve => { unblockReplay = resolve; });
+  const replayRoute = '**/api/replay-frame';
+  await page.route(replayRoute, async route => {
+    await delayed;
+    await route.continue().catch(() => {});
+  });
+  try {
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2 - 20, { steps: 4 });
+    await page.mouse.up();
+    await expect(spacing).not.toHaveValue('0.55');
+    await expect.poll(async () => {
+      const lifted = await raisedPixels();
+      return lifted.count > 30 && lifted.y < laidOut.y - 1;
+    }).toBe(true);
+  } finally {
+    unblockReplay();
+    await page.unroute(replayRoute);
+  }
   await page.getByRole('button', { name: 'Undo edit' }).click();
   await expect(spacing).toHaveValue('0.55');
 

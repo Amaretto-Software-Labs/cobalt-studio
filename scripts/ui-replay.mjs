@@ -222,7 +222,7 @@ export async function openUiReplay(browser, videoPath, sourceCapture, cut) {
     return window.seekUi({ time: 0 });
   }, { events, start });
   const cdp = await page.context().newCDPSession(page);
-  return async (time, capture = sourceCapture, activeCut = cut) => {
+  return async (time, capture = sourceCapture, activeCut = cut, { fullStage = false } = {}) => {
     const shot = shotAt(capture, activeCut, time);
     if (!shot) return {};
     const output = outputSize(activeCut);
@@ -250,6 +250,10 @@ export async function openUiReplay(browser, videoPath, sourceCapture, cut) {
     if (!layers.length) return { data: await screenshot(bounds, scale), bounds };
     await page.evaluate(() => window.setDepthIsolation(''));
     const data = await screenshot(bounds, scale);
+    const cropped = x !== 0 || y !== 0 || width !== capture.width || height !== capture.height;
+    const stageData = fullStage && cropped
+      ? await screenshot({ x: 0, y: 0, width: capture.width, height: capture.height }, Math.min(1, 1280 / capture.width))
+      : undefined;
     const layerArea = layers.reduce((sum, { bounds }) => sum + bounds.width * bounds.height, 0);
     const layerScale = Math.min(scale, Math.sqrt(2 * output.width * output.height / layerArea));
     await cdp.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
@@ -263,7 +267,7 @@ export async function openUiReplay(browser, videoPath, sourceCapture, cut) {
       await cdp.send('Emulation.setDefaultBackgroundColorOverride');
       await page.evaluate(() => window.setDepthIsolation(null));
     }
-    return { data, bounds, depthLayers: layers };
+    return { data, bounds, depthLayers: layers, stageData };
   };
 }
 

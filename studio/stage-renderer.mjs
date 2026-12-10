@@ -121,14 +121,16 @@ function drawTriangle(ctx, source, src, dest) {
   ctx.restore();
 }
 
-function drawScreenTexture(ctx, source, project, screenPoint) {
+function drawScreenTexture(ctx, source, project, screenPoint, columns = 8, rows = 4) {
   if (!source || source.readyState < 2) return;
+  const width = source.videoWidth ?? source.width;
+  const height = source.videoHeight ?? source.height;
+  if (!width || !height) return;
   // Small patches preserve perspective while drawing a video to the overview canvas.
-  const columns = 8, rows = 4;
   for (let x = 0; x < columns; x++) {
     for (let y = 0; y < rows; y++) {
       const corners = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]].map(([u, v]) => [u / columns, v / rows]);
-      const input = corners.map(([u, v]) => [u * source.videoWidth, v * source.videoHeight]);
+      const input = corners.map(([u, v]) => [u * width, v * height]);
       const output = corners.map(([u, v]) => project(screenPoint(u, v)));
       for (const indices of [[0, 1, 2], [0, 2, 3]]) {
         drawTriangle(ctx, source, indices.map(i => input[i]), indices.map(i => output[i]));
@@ -165,7 +167,17 @@ export function cameraGeometry(capture, cut, shot) {
   return { camera, focal, frame, focusX, focusY, plane };
 }
 
-export function renderStage(ctx, source, capture, shot, time, project, geometry, theme) {
+function drawDepthLayers(ctx, capture, project, plane, layers, depths) {
+  const ordered = layers.filter(layer => depths.has(layer.target)).sort((a, b) => depths.get(a.target) - depths.get(b.target));
+  for (const { target, bounds, image } of ordered) {
+    drawScreenTexture(ctx, image, project, (u, v) => {
+      const [x, y, z] = plane.point((bounds.x + u * bounds.width) / capture.width, (bounds.y + v * bounds.height) / capture.height);
+      return [x, y, z + depths.get(target) * plane.length / 4];
+    }, 3, 3);
+  }
+}
+
+export function renderStage(ctx, source, capture, shot, time, project, geometry, theme, layers = [], depths) {
   const line = drawLine.bind(null, ctx, project);
   const label = drawLabel.bind(null, ctx, project);
   const skin = ctx.createRadialGradient(528, 211, 20, 473, 261, 619);
@@ -197,6 +209,7 @@ export function renderStage(ctx, source, capture, shot, time, project, geometry,
   drawScreenTexture(ctx, source, project, plane.point);
   ctx.restore();
   line(screen, theme.textMuted, { close: true, width: 1.4 });
+  if (layers.length) drawDepthLayers(ctx, capture, project, plane, layers, depths);
 
   if (capture) {
     line(frame.map(([x, y, z]) => [x, y, z + 0.009]), cameraColor, { close: true, width: 1.3, dash: [4, 4] });

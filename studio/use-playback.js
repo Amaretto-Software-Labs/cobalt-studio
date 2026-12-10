@@ -7,12 +7,14 @@ import { createPreviewAudio } from './preview-audio.js';
 import { loadRadiantPreset, radiantPresets, releaseRadiant } from './radiant.mjs';
 import { loadTextFont } from './text-layers.mjs';
 import { beatAt } from './project.js';
-import { FPS, outputSize, renderFrame, sourceTimeAt } from './composition.mjs';
+import { elementClipFrames, FPS, outputSize, renderFrame, sourceTimeAt } from './composition.mjs';
 import { useReplayPictures } from './preview-replay.js';
 import { isDepthAnimation } from './element-animations.mjs';
+import { elementDepths } from './element-depth.mjs';
 
 const noAudio = [];
 const noReplayFrames = [];
+const noDepths = new Map();
 
 export function usePlayback(capture, cut) {
   const video = useRef(null);
@@ -81,25 +83,36 @@ export function usePlayback(capture, cut) {
   const beat = beatAt(capture?.timeline ?? [], frame / FPS);
   const hasAnimations = Boolean(cut?.shots.some(shot => shot.elementAnimations?.length));
   const canReplay = hostCapability('replayFrames') && Boolean(capture?.uiReplaySha256);
-  const usesReplay = canReplay && hasAnimations && view !== 'stage';
+  const hasDepth = Boolean(cut?.shots.some(shot => shot.elementAnimations?.some(isDepthAnimation)));
+  const fullStage = view !== 'film' && hasDepth;
+  const usesReplay = canReplay && hasAnimations && (view !== 'stage' || hasDepth);
   const replayStep = usesReplay ? frame : null;
+  const stageDepths = useMemo(() => {
+    if (!fullStage || !canReplay || !beat || beat.video || frame / FPS < beat.start || frame / FPS >= capture.duration) return noDepths;
+    const index = capture.timeline.indexOf(beat);
+    return elementDepths(cut.shots[index].elementAnimations, frame - elementClipFrames(capture, index).first);
+  }, [fullStage, canReplay, capture, cut, beat, frame]);
   const needsReplay = useCallback(index => {
     if (!usesReplay || index < (cut.pictureStartFrame ?? 0) || index / FPS >= capture.duration) return false;
     const recorded = beatAt(capture.timeline, index / FPS);
-    return recorded && !recorded.video;
-  }, [capture, cut, usesReplay]);
+    if (!recorded || recorded.video) return false;
+    if (view !== 'stage') return true;
+    const beatIndex = capture.timeline.indexOf(recorded);
+    return elementDepths(cut.shots[beatIndex].elementAnimations, index - elementClipFrames(capture, beatIndex).first).size > 0;
+  }, [capture, cut, usesReplay, view]);
   const replayFrames = useMemo(() => {
     if (replayStep === null) return noReplayFrames;
     const { width, height } = outputSize(cut);
     // Keep room for the current picture and Chromium's higher-resolution tilted frames.
-    const hasDepth = cut.shots.some(shot => shot.elementAnimations?.some(isDepthAnimation));
     const bytesPerPixel = hasDepth ? 17 : 9;
-    const ahead = playing ? Math.max(1, Math.min(4, Math.floor(64 * 1024 * 1024 / (width * height * bytesPerPixel)) - 1)) : 0;
+    const stageBytes = fullStage ? 4 * capture.width * capture.height * Math.min(1, (1280 / capture.width) ** 2) : 0;
+    const ahead = playing ? Math.max(1, Math.min(4, Math.floor(64 * 1024 * 1024 / (width * height * bytesPerPixel + stageBytes)) - 1)) : 0;
     return Array.from({ length: ahead + 1 }, (_, index) => replayStep + index).filter(needsReplay);
-  }, [cut, replayStep, needsReplay, playing]);
-  const replay = useReplayPictures(canReplay && hasAnimations ? capture.id : null, cut, replayFrames);
-  const requestsReplay = needsReplay(frame);
+  }, [capture, cut, replayStep, needsReplay, playing, hasDepth, fullStage]);
+  const replay = useReplayPictures(canReplay && hasAnimations ? capture.id : null, cut, replayFrames, fullStage);
+  const requestsReplay = view !== 'stage' && needsReplay(frame);
   const replayPicture = requestsReplay ? replay?.cache.get(frame) : null;
+  const stagePicture = stageDepths.size ? replay?.cache.get(frame) : null;
 
   useEffect(() => {
     audio.stop();
@@ -155,7 +168,8 @@ export function usePlayback(capture, cut) {
         return;
       }
       const painted = paintedReplay.current;
-      const ready = painted?.frame === replayStep && painted.capture === capture && painted.cut === cut;
+      const ready = view === 'stage' ? replay?.cache.has(replayStep) :
+        painted?.frame === replayStep && painted.capture === capture && painted.cut === cut;
       if (usesReplay && ((needsReplay(replayStep) && !ready) || !textFontReady || presets !== loadedPresets)) {
         hold(position.current);
         request = requestAnimationFrame(tick);
@@ -199,7 +213,7 @@ export function usePlayback(capture, cut) {
     }
     request = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(request);
-  }, [capture, cut, playing, duration, audio, audioClips, usesReplay, replayStep, replay, replayFrames, needsReplay, textFontReady, presets, loadedPresets]);
+  }, [capture, cut, playing, duration, audio, audioClips, usesReplay, replayStep, replay, replayFrames, needsReplay, textFontReady, presets, loadedPresets, view]);
 
   useEffect(() => {
     const source = video.current;
@@ -261,5 +275,5 @@ export function usePlayback(capture, cut) {
   const replayNotice = hasAnimations && !canReplay && view !== 'stage'
     ? 'This host shows the source recording in Film. Named element animations are unavailable in preview.' : '';
   return { video, canvas, textFontReady, duration, time: displayedTime, frame, seek, step, playing, playPause, pause, buffering,
-    pauseAtDisplayedTime: pause, mediaError: mediaError || replay?.error, replayNotice, setMediaError, view, setView, muted, toggleMute };
+    pauseAtDisplayedTime: pause, mediaError: mediaError || replay?.error, replayNotice, stagePicture, stageDepths, setMediaError, view, setView, muted, toggleMute };
 }

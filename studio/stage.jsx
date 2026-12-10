@@ -14,16 +14,31 @@ import './stage.css';
 
 const neutralCamera = { zoom: 1, focusX: 0.5, focusY: 0.5, tiltX: 0, tiltY: 0 };
 
-export function Stage({ visible, capture, cut, time, source, view, setView, shot, updateShot, busy, pause, elements }) {
+export function Stage({ visible, capture, cut, time, source, view, setView, shot, updateShot, busy, pause, elements, picture, depths, frame }) {
   const { theme } = useSyncExternalStore(subscribe, snapshot);
   const canvas = useRef(null);
   const surface = useRef(null);
   const overlay = useRef(null);
+  const previous = useRef(null);
   const [dragMode, setDragMode] = useState('orbit');
   const canPick = !busy && Boolean(elements?.frames?.count && elements.targets.some(element => element.width > 0 && element.height > 0));
   const picking = dragMode === 'elements' && canPick;
   const depthEdit = canPick && isDepthAnimation(elements.animation);
-  const depths = picking || depthEdit ? elementDepths(elements.animations, elements.playheadFrame - elements.frames.first) : null;
+  const outlinedDepths = picking || depthEdit ? elementDepths(elements.animations, elements.playheadFrame - elements.frames.first) : null;
+  const sceneId = capture?.id + '/' + cut.id + '/' + frame;
+  const sceneImage = picture?.stageImage ?? (picture?.bounds.x === 0 && picture.bounds.y === 0 &&
+    picture.bounds.width === capture.width && picture.bounds.height === capture.height ? picture.image : null);
+  const scene = sceneImage && picture.depthLayers?.length ? { id: sceneId, image: sceneImage, layers: picture.depthLayers, depths } : null;
+  // A depth drag changes the cut immediately. Keep this frame's textures while replay refreshes them.
+  const retained = previous.current;
+  const painted = scene ?? (retained?.id === sceneId && retained.depths.size === depths.size &&
+    [...depths.keys()].every(id => retained.depths.has(id)) ? retained : null);
+  const paintedLayers = painted?.layers;
+  const pickedTargets = outlinedDepths && elements.targets.map(target => {
+    const bounds = paintedLayers?.find(layer => layer.target === target.id)?.bounds;
+    return bounds ? { ...target, x: bounds.x / capture.width, y: bounds.y / capture.height,
+      width: bounds.width / capture.width, height: bounds.height / capture.height } : target;
+  });
   const navigationMode = dragMode === 'elements' ? 'orbit' : dragMode;
   const [size, setSize] = useState({ width: WIDTH, height: HEIGHT });
   const pose = capture && cut ? shotAt(capture, cut, time) : null;
@@ -47,7 +62,8 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
     const ctx = canvas.current.getContext('2d');
     ctx.setTransform(scale, 0, 0, scale, (size.width - WIDTH * scale) / 2, (size.height - HEIGHT * scale) / 2);
     const video = source?.current;
-    const draw = () => renderStage(ctx, video, capture, pose ?? neutralCamera, time, project, geometry, theme);
+    if (scene || previous.current?.id !== sceneId) previous.current = scene;
+    const draw = () => renderStage(ctx, painted?.image ?? video, capture, pose ?? neutralCamera, time, project, geometry, theme, paintedLayers, depths);
     draw();
     video?.addEventListener('seeked', draw);
     video?.addEventListener('loadeddata', draw);
@@ -55,7 +71,7 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
       video?.removeEventListener('seeked', draw);
       video?.removeEventListener('loadeddata', draw);
     };
-  }, [visible, size, scale, source, capture, pose, time, project, geometry, theme]);
+  }, [visible, size, scale, source, capture, pose, time, project, geometry, theme, scene, sceneId, painted, paintedLayers, depths]);
 
   return (
     <>
@@ -65,10 +81,10 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
           aria-label="3D stage overview showing the film camera, view frustum, focus point and recording plane" />
         <svg ref={overlay} className="stage-overlay" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden={picking || depthEdit ? undefined : true}>
           {shot && !busy && !picking && !depthEdit && <CameraGizmo handles={handles} grab={grab} />}
-          {(picking || depthEdit) && <ElementPicker elements={picking ? elements.targets : elements.targets.filter(target => elements.animation.targets.includes(target.id))}
+          {(picking || depthEdit) && <ElementPicker elements={picking ? pickedTargets : pickedTargets.filter(target => elements.animation.targets.includes(target.id))}
             selected={depthEdit ? elements.animation.targets : elements.selection} select={elements.select}
-            project={project} plane={geometry.plane} depths={depths} />}
-          {depthEdit && scale > 0 && <ElementDepthHandle elements={elements} depths={depths} project={project}
+            project={project} plane={geometry.plane} depths={outlinedDepths} />}
+          {depthEdit && scale > 0 && <ElementDepthHandle elements={{ ...elements, targets: pickedTargets }} depths={outlinedDepths} project={project}
             plane={geometry.plane} scale={scale} pause={pause} />}
         </svg>
       </div>

@@ -64,7 +64,8 @@ export function Preview({ openCutSettings, effect, editEffect, previewEffect, pl
           <div id="stage-pane" className="video-frame stage-frame" hidden={view === 'film'}>
             {view === 'split' && <span className="preview-label">Stage</span>}
             <Stage visible={view !== 'film'} view={stageView} setView={setStageView} shot={shot} updateShot={updateShot} busy={busy}
-              pause={playback.pauseAtDisplayedTime} elements={elements} capture={capture} cut={cut} time={time} source={capture ? video : undefined} />
+              pause={playback.pauseAtDisplayedTime} elements={elements} capture={capture} cut={cut} time={time} source={capture ? video : undefined}
+              picture={playback.stagePicture} depths={playback.stageDepths} frame={playback.frame} />
           </div>
           {view === 'split' && <ResizeDivider label="Stage and Film" controls="stage-pane film-pane" size={stageWidth}
             min={minimum} max={available - minimum} resize={value => setStageRatio(value / available)} />}

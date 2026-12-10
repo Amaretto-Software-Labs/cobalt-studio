@@ -5,7 +5,7 @@ import { hostFetch } from './host.mjs';
 const cacheBytes = 64 * 1024 * 1024;
 const noFrames = [];
 const imageBytes = image => image.width * image.height * 4;
-const pixelBytes = picture => imageBytes(picture.image) +
+const pixelBytes = picture => imageBytes(picture.image) + (picture.stageImage ? imageBytes(picture.stageImage) : 0) +
   (picture.depthLayers ?? []).reduce((sum, layer) => sum + imageBytes(layer.image), 0);
 
 async function decode(blob) {
@@ -24,24 +24,27 @@ function decodePng(data) {
   return decode(new Blob([bytes], { type: 'image/png' }));
 }
 
-async function requestPicture(captureId, cut, frame, signal) {
+async function requestPicture(captureId, cut, frame, fullStage, signal) {
   const response = await hostFetch('/api/replay-frame', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ captureId, cut, frame }), signal,
+    body: JSON.stringify({ captureId, cut, frame, ...(fullStage ? { fullStage: true } : {}) }), signal,
   });
   if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? 'Could not render the recorded UI.');
   if (response.headers.get('Content-Type')?.startsWith('application/json')) {
-    const { bounds, data, depthLayers } = await response.json();
-    const image = await decodePng(data);
-    const decoded = await Promise.all(depthLayers.map(async ({ data, ...layer }) => ({ ...layer, image: await decodePng(data) })));
-    return { image, bounds, depthLayers: decoded };
+    const { bounds, data, depthLayers, stageData } = await response.json();
+    const [image, stageImage, decoded] = await Promise.all([
+      decodePng(data),
+      stageData ? decodePng(stageData) : undefined,
+      Promise.all(depthLayers.map(async ({ data, ...layer }) => ({ ...layer, image: await decodePng(data) }))),
+    ]);
+    return { image, bounds, depthLayers: decoded, stageImage };
   }
   const bounds = JSON.parse(response.headers.get('X-Studio-Frame-Bounds'));
   if (!bounds) throw new Error('The recorded UI frame is unavailable.');
   return { image: await decode(await response.blob()), bounds };
 }
 
-export function useReplayPictures(captureId, cut, frames) {
+export function useReplayPictures(captureId, cut, frames, fullStage) {
   const [, refresh] = useState(0);
   const state = useRef(null);
 
@@ -52,7 +55,7 @@ export function useReplayPictures(captureId, cut, frames) {
     }
     const controller = new AbortController();
     const cache = new Map();
-    const session = { captureId, cut, cache, desired: noFrames, error: '', pump };
+    const session = { captureId, cut, fullStage, cache, desired: noFrames, error: '', pump };
     state.current = session;
     let pending = false;
     let bytes = 0;
@@ -67,7 +70,7 @@ export function useReplayPictures(captureId, cut, frames) {
         refresh(value => value + 1);
       }
       try {
-        const picture = await requestPicture(captureId, cut, frame, controller.signal);
+        const picture = await requestPicture(captureId, cut, frame, fullStage, controller.signal);
         if (controller.signal.aborted) return;
         bytes += pixelBytes(picture);
         cache.set(frame, picture);
@@ -90,7 +93,7 @@ export function useReplayPictures(captureId, cut, frames) {
     }
 
     return () => controller.abort();
-  }, [captureId, cut]);
+  }, [captureId, cut, fullStage]);
 
   useEffect(() => {
     const session = state.current;
@@ -103,7 +106,7 @@ export function useReplayPictures(captureId, cut, frames) {
       session.cache.set(frame, current);
     }
     void session.pump();
-  }, [captureId, cut, frames]);
+  }, [captureId, cut, frames, fullStage]);
 
-  return state.current?.captureId === captureId && state.current.cut === cut ? state.current : null;
+  return state.current?.captureId === captureId && state.current.cut === cut && state.current.fullStage === fullStage ? state.current : null;
 }

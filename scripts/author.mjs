@@ -346,11 +346,11 @@ async function middleware(req, res, next) {
   if (url.pathname === '/api/replay-frame' && req.method === 'POST') {
     if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { error: 'Origin mismatch.' });
     if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Send a JSON request.' });
-    const { captureId, cut, frame } = await requestJson(req, 6 * 1024 * 1024);
+    const { captureId, cut, frame, fullStage } = await requestJson(req, 6 * 1024 * 1024);
     if (!project.capture || captureId !== project.capture.id) {
       return json(res, 409, { code: 'stale_project', error: 'The current take changed. Reload the project to continue.' });
     }
-    return replayPreview(project.capture, cut, frame, res);
+    return replayPreview(project.capture, cut, frame, fullStage === true, res);
   }
   if (req.method !== 'POST' || !['/api/elements/apply', '/api/elements/inspect', '/api/elements/preview', '/api/presentations', '/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
     return json(res, 404, { error: 'Unknown authoring operation.' });

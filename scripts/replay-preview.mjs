@@ -13,7 +13,7 @@ export function createReplayPreview(projectDir) {
     await current?.close();
   }
 
-  return (source, cut, frame, response) => {
+  return (source, cut, frame, fullStage, response) => {
     if (!source.uiReplaySha256 || !Number.isSafeInteger(frame) || frame < 0) throw new Error('Invalid UI replay frame.');
     validateCut(cut, source);
     const capture = captureForCut(source, cut);
@@ -30,11 +30,11 @@ export function createReplayPreview(projectDir) {
           render = await openUiReplay(browser, path.join(projectDir, 'takes', source.id, 'demo.mp4'), source);
           captureId = source.id;
         }
-        const { bounds, data, depthLayers } = await render(time, capture, cut);
+        const { bounds, data, depthLayers, stageData } = await render(time, capture, cut, { fullStage });
         if (!data) return response.writeHead(204).end();
         if (depthLayers?.length) {
           response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-          return response.end(JSON.stringify({ bounds, data, depthLayers }));
+          return response.end(JSON.stringify({ bounds, data, depthLayers, stageData }));
         }
         response.writeHead(200, {
           'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Studio-Frame-Bounds': JSON.stringify(bounds),
