@@ -142,7 +142,7 @@ test('angled replay lifts distinct transparent element planes and exports the sa
     body { margin: 0; background: rgb(0 168 0); }
     div { position: absolute; width: 42px; height: 32px; border-radius: 6px; }
     #red { left: 260px; top: 150px; background: rgb(235 0 0); }
-    #blue { left: 340px; top: 184px; background: rgb(0 0 235 / 50%); }
+    #blue { left: 430px; top: 184px; background: linear-gradient(to right, transparent 35%, rgb(0 0 235 / 50%) 35%); }
     #hidden { left: 242px; top: 150px; width: 15px; background: rgb(235 0 235); visibility: hidden; }
   </style><div id="red" data-studio-element="red" style="visibility:visible!important"></div>
     <div id="hidden" data-studio-element="red"></div><div id="blue" data-studio-element="blue"></div>`);
@@ -190,12 +190,15 @@ test('angled replay lifts distinct transparent element planes and exports the sa
   const at = (location, frame) => pixel(undefined, location.x, location.y, outputPath, frame);
   const redRaised = at(mapping.sourceToFilm(281 / 640, 166 / 360, 1), 2);
   const redGround = at(mapping.sourceToFilm(281 / 640, 166 / 360), 2);
-  const blueRaised = at(mapping.sourceToFilm(361 / 640, 200 / 360, 1 / 6), 2);
+  const blueRaised = at(mapping.sourceToFilm(451 / 640, 200 / 360, 1 / 6), 2);
+  // Sample the shadowed green backing through the clear strip next to the translucent blue.
+  const blueBacking = at(mapping.sourceToFilm(441 / 640, 200 / 360, 1 / 6), 2);
   const redReturned = at(mapping.sourceToFilm(281 / 640, 166 / 360), 6);
   assert.ok(redRaised[0] > 200 && redRaised[1] < 30, 'raised card is independently projected');
   assert.ok(redGround[0] < 30 && redGround[1] > 130, 'ground position has no duplicate or hole');
-  assert.ok(blueRaised[0] < 15 && Math.abs(blueRaised[1] - 84) < 12 && Math.abs(blueRaised[2] - 117) < 12,
-    'the second card composites with straight alpha on its own depth plane');
+  assert.ok(blueBacking[1] > 100 && blueBacking[2] < 12, `clear strip shows the green backing: ${[...blueBacking]}`);
+  assert.ok(blueRaised[0] < 15 && Math.abs(blueRaised[1] - blueBacking[1] / 2) < 12 && Math.abs(blueRaised[2] - 117) < 12,
+    `50% blue composites over the shadowed backing: pixel ${[...blueRaised]}, backing ${[...blueBacking]}`);
   assert.ok(redReturned[0] > 200 && redReturned[1] < 30, 'the elevated element returns to its recorded location');
 
   const shadowPoint = mapping.sourceToFilm((281 + 36) / 640, (166 + 50.4) / 360);
