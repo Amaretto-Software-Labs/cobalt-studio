@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { validateNewCutElementTiming } from './composition.mjs';
+import { pictureVideos, restorePictureVideos } from './script-video.mjs';
 import { presentationTitle } from './presentations.mjs';
 export function beatId(beat, index) {
   return beat.id ?? 'beat-' + (index + 1);
@@ -19,7 +20,7 @@ function equal(left, right) {
   return canonicalJson(left) === canonicalJson(right);
 }
 
-const cutFields = ['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'audioClips', 'backgroundColor', 'backgroundShader', 'titles', 'captionStyle', 'pictureStartFrame', 'subtitles'];
+const cutFields = ['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'projectionSurfaces', 'projectionLight', 'projectionCamera', 'videoLanes', 'audioClips', 'backgroundColor', 'backgroundShader', 'titles', 'captionStyle', 'pictureStartFrame', 'subtitles'];
 
 function recordingScript({ cuts, conversation, clips, ...script }) {
   return { ...script, clips: clips.map(beat => {
@@ -51,6 +52,11 @@ export function withCutEditorial(storyboard, cuts, active = storyboard, capture 
       if (key === 'subtitles' && source?.[key] === undefined && cut.subtitles === true) continue;
       if (cut[key] !== undefined) next[key] = cut[key];
       else delete next[key];
+    }
+    if (equal(source?.pictureVideos, current?.pictureVideos)) {
+      const inserts = pictureVideos(cut.shots);
+      if (inserts) next.pictureVideos = inserts;
+      else delete next.pictureVideos;
     }
     const overrides = { ...next.beatCaptionStyles };
     const beatCaptions = { ...next.beatCaptions };
@@ -130,6 +136,9 @@ export function applyCutEditorial(base, storyboard, cuts, capture = null) {
       else updatedShot.captionStyle = style;
       return updatedShot;
     });
+    if (!equal(priorCut?.pictureVideos, nextCut?.pictureVideos)) {
+      next.shots = restorePictureVideos(next.shots, nextCut?.pictureVideos);
+    }
     if (!equal(next, cut)) {
       validateNewCutElementTiming(next, capture, cut);
       updated[id] = next;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { registerProjectionTools } from './projection-mcp.mjs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -57,4 +58,5 @@ server.registerTool('preview_frames', {
     { type: 'text', text: 'Frame ' + frame }, { type: 'image', data, mimeType },
   ]) };
 });
+registerProjectionTools(server, request, asText);
 await server.connect(new StdioServerTransport());

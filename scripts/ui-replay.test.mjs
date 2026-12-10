@@ -7,6 +7,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { chromium } from '@playwright/test';
 import { createCuts, filmProjection, outputSize, shotAt } from '../studio/composition.mjs';
+import { defaultProjectionSurface } from '../studio/projection-surfaces.mjs';
+import { projectionInputs, projectionPoint } from '../studio/projection-renderer.mjs';
 import { beginElementCapture, beginUiRecording, openUiReplay, readUiElements, saveUiRecording } from './ui-replay.mjs';
 import { exportCut, openFramePage } from './export-cut.mjs';
 
@@ -226,4 +228,37 @@ test('angled replay lifts distinct transparent element planes and exports the sa
     const live = pixel(Buffer.from(film[index], 'base64'), shadowPoint.x, shadowPoint.y)[1];
     assert.ok(Math.abs(live - encoded) < 8, `Film and MP4 agree on shadow frame ${index}`);
   }
+
+  const projectionCut = createCuts(capture).main;
+  projectionCut.projectionLight = { x: 0.1, y: 0.1, z: 1, intensity: 0 };
+  projectionCut.projectionSurfaces = [
+    { ...defaultProjectionSurface('parent', 0, 7), x: 0.42, width: 0.5, height: 0.5, desktopFrame: true, replaceOriginal: true },
+    { ...defaultProjectionSurface('breakout', 2, 4), source: { type: 'element', target: 'red' },
+      breakout: true, parentSurfaceId: 'parent', x: 0.82, z: 0.35, width: 0.3, height: 0.3 },
+  ];
+  const mirrored = await render(1 / 24, capture, projectionCut);
+  const breakout = await render(2 / 24, capture, projectionCut);
+  function platePixel({ data, bounds }) {
+    const png = Buffer.from(data, 'base64');
+    const scale = png.readUInt32BE(16) / bounds.width;
+    return [...pixel(png, 281 * scale, 166 * scale)];
+  }
+  assert.deepEqual(platePixel(mirrored.projectionPlate), [235, 0, 0, 255]);
+  assert.deepEqual(platePixel(breakout.projectionPlate), [235, 0, 0, 255]);
+  assert.deepEqual(platePixel(breakout.projectionPlates[0]), [0, 168, 0, 255]);
+  assert.equal(breakout.projectionLayers[0].target, 'red');
+  assert.deepEqual(await render(2 / 24, capture, projectionCut), breakout);
+
+  const projectionOutput = path.join(dir, 'breakout.mp4');
+  await exportCut({ capture, cut: projectionCut, videoPath, outputPath: projectionOutput });
+  const projectionSize = outputSize(projectionCut);
+  const [parent, layer] = projectionInputs(projectionCut, 2 / 24, { capture, size: projectionSize,
+    source: breakout.projectionPlate.bounds, bounds: breakout.projectionPlate.bounds,
+    projectionLayers: breakout.projectionLayers.map(item => ({ ...item, image: item.bounds })) });
+  const childPoint = projectionPoint(layer.surface, 0.5, 0.5, projectionSize);
+  const parentPoint = projectionPoint(parent.surface, 281 / 640, 166 / 360, projectionSize);
+  const exportedChild = pixel(undefined, childPoint.x, childPoint.y, projectionOutput, 2);
+  const exportedParent = pixel(undefined, parentPoint.x, parentPoint.y, projectionOutput, 2);
+  assert.ok(exportedChild[0] > 200 && exportedChild[1] < 30, 'MP4 shows the isolated child at its attached 3D position');
+  assert.ok(exportedParent[1] > 145 && exportedParent[0] < 20, 'MP4 repaints the parent plate beneath the breakout');
 });

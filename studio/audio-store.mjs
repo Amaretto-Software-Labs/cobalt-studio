@@ -2,8 +2,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
-import { copyFile, mkdir } from 'node:fs/promises';
-import { storeMedia, verifyMedia } from './media-store.mjs';
+import { copyMedia, storeMedia, verifyMedia } from './media-store.mjs';
 import { VIDEO_FPS } from './video-clips.mjs';
 import { audioAssetPattern } from './audio-clips.mjs';
 
@@ -14,9 +13,9 @@ export function uploadAudio(request, dir) {
   return storeMedia(request, path.join(dir, 'audio'), '.wav', async (input, output) => {
     try {
       await run('ffmpeg', ['-nostdin', '-v', 'error', '-protocol_whitelist', 'file',
-        '-format_whitelist', 'wav,mp3,mov,aac,flac,ogg', '-i', input, '-map', '0:a:0', '-vn',
+        '-format_whitelist', 'wav,mp3,mov,aac,flac,ogg,matroska', '-i', input, '-map', '0:a:0', '-vn',
         '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', '-map_metadata', '-1', output]);
-    } catch { throw new Error('Choose a readable WAV, MP3, M4A, AAC, FLAC or Ogg audio file.'); }
+    } catch { throw new Error('Choose an audio file or a video recording with an audio track.'); }
     const { stdout } = await run('ffprobe', ['-v', 'error', '-select_streams', 'a:0',
       '-show_entries', 'stream=duration_ts', '-of', 'csv=p=0', output]);
     const frames = Math.ceil(Number(stdout.trim()) * VIDEO_FPS / 48000);
@@ -31,12 +30,5 @@ export function verifyAudio(dir, cut) {
 
 export async function copyScriptAudio(storyboard, sourceDir, projectDir) {
   const clips = Object.values(storyboard.cuts ?? {}).flatMap(cut => cut.audioClips ?? []);
-  if (!clips.length) return;
-  await verifyAudio(sourceDir, { audioClips: clips });
-  await mkdir(path.join(projectDir, 'audio'), { recursive: true });
-  for (const asset of new Set(clips.map(clip => clip.asset))) {
-    for (const name of [asset, asset + '.json']) {
-      await copyFile(path.join(sourceDir, 'audio', name), path.join(projectDir, 'audio', name));
-    }
-  }
+  return copyMedia(path.join(sourceDir, 'audio'), path.join(projectDir, 'audio'), clips, audioAssetPattern, 'audio');
 }

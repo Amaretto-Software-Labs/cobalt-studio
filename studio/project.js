@@ -281,7 +281,7 @@ export function useProject() {
       setStatus({ action: '', error: true, message: 'This project changed while disconnected. Reload to see the latest edits.' });
       return false;
     }
-    if (current?.capture?.id !== change.captureId || current.chatRevision === change.chatRevision) return false;
+    if ((current?.capture?.id ?? null) !== change.captureId || current.chatRevision === change.chatRevision) return false;
     const ids = Object.keys(change.after);
     if (pending.current || (current.chatRevision ?? null) !== change.priorChatRevision || ids.some(id => drafts[id] ||
         JSON.stringify(current.cuts[id]) !== JSON.stringify(change.before[id]))) {

@@ -160,3 +160,23 @@ Inspect the take’s `manifest.json` for completed clips and their timings, and 
 For script-only delivery, give the file path and say which checks ran. **Apply to timeline** applies text layers and named element animations to the current take when the walkthrough matches. A changed walkthrough records a new take and starts fresh cuts.
 
 An agent can capture the storyboard and export its cut with `npm run --silent headless -- walkthrough.json artifacts/film --cut showcase`. In a Cobalt task, add `--preview-id "$PREVIEW_ID"` to use an existing Enclave page. See the [capture skill](../capture-running-app/SKILL.md) for runtime requirements and outputs.
+
+## Author a projection scene
+
+Use `cuts.<id>.projectionSurfaces`. Give each surface a stable `id`, a display `name`, a presentation-relative `startFrame`, positive `durationFrames`, and a `source`. The presentation clock runs at 24 fps. Pick one source:
+
+- `{"type":"capture"}` uses the full recording. `{"type":"crop","crop":{"x":0.1,"y":0.2,"width":0.5,"height":0.4}}` selects a normalized region.
+- `{"type":"video","clipId":"existing-id"}` links to an imported picture or video lane clip. Inspect actual IDs and preserve the referenced `pictureVideos` and `videoLanes`. A standalone surface can use `source.video` containing the verified asset, name, frame count, trim and fades of an imported video. Keep its file and metadata under `videos/` beside a headless storyboard.
+- `{"type":"element","target":"captured-id"}` isolates a named replay element. Set `breakout:true` and `parentSurfaceId` to a captured-page or cropped-page surface to remove the element from that parent during the child's interval. Ordinary MP4s support crops. Choose the interval when the target exists.
+
+Flat, curved and hinged wall/floor geometry use `surface:"flat"|"curved"|"wall-floor"`. Positions `x,y` and sizes `width,height` are normalized to the output, `z` is measured in frame heights toward camera, and angles are degrees. Pivots are local to the panel. Four ordered `cornerPin` XY pairs start at top left and run clockwise. Defaults center a flat surface. `desktopFrame` draws window chrome. `replaceOriginal` hides the source picture while its projection is active. Each surface can `castShadow` and `receiveShadow`. The cut owns one `projectionLight` with `x,y,z,intensity`.
+
+A surface's numeric `keyframes` use **surface-local** frame numbers, in ascending order. For example, hinge the captured page open over one second:
+
+```json
+{"id":"review","name":"Review window","source":{"type":"capture"},"startFrame":48,"durationFrames":96,"desktopFrame":true,"replaceOriginal":true,"pivotX":0,"rotationY":-40,"keyframes":[{"frame":24,"rotationY":0}]}
+```
+
+Set `followCamera:true` on the subject that should stay centered. For a focus pull, set cut-level `projectionCamera` to `{"depthOfField":0.8,"focusKeys":[{"frame":48,"surfaceId":"near"},{"frame":72,"surfaceId":"far"}]}`. The focus frames use the **presentation** clock. Each target must be active at its focus key.
+
+Through local MCP, call `inspect_surfaces` then `edit_surfaces` with the returned revision and complete definitions for the surfaces you change. Check the first pose, an overlap, and the last pose in Film. Preserve independent titles, audio, and other surfaces. Imported media plays picture on a surface and sound on the Audio lane.

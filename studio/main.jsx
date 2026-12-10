@@ -263,6 +263,12 @@ export function App() {
   const selectedElement = elementSelectionTargets.includes(activeElementSelection?.target)
     ? activeElementSelection.target : elementSelectionTargets[0];
   const elements = hostCapability('replayFrames') && capture?.uiReplaySha256 ? {
+    projectTarget: (cut.projectionSurfaces?.length ?? 0) < 32 ? target => {
+      const first = frames.first + (target.firstFrame ?? 0);
+      const last = frames.first + (target.lastFrame ?? frames.count - 1);
+      const start = Math.max(first, Math.min(last, playback.frame));
+      createSurfaceFor({ type: 'element', target: target.id }, target.label || target.id, start, last - start + 1);
+    } : undefined,
     scope: elementScope, selectedId: selectedElement, animationId: selectedAnimation?.id,
     targets, animations, frames, beat: currentBeat, selection: elementSelectionTargets, animation: selectedAnimation, playheadFrame: playback.frame,
     select: selectElement, selectAnimation: selectElementAnimation, edit: history.editElementAnimation,
@@ -332,7 +338,19 @@ export function App() {
     editSurface(item, {});
     selectSurface(item, false);
   }
+  function createSurfaceFor(source, name, startFrame, durationFrames, replaceOriginal = false) {
+    if ((cut.projectionSurfaces?.length ?? 0) >= 32) return;
+    const item = { ...defaultProjectionSurface(crypto.randomUUID(), startFrame, durationFrames), source, name, replaceOriginal };
+    editSurface(item, {});
+    selectSurface(item);
+  }
+  function projectVideo(clip) {
+    const beat = timeline.find(item => item.id === clip.id);
+    const start = clip.startFrame ?? Math.ceil((beat?.start ?? 0) * VIDEO_FPS - 1e-8);
+    createSurfaceFor({ type: 'video', clipId: clip.id }, clip.video.name.slice(0,120), start, clipFrames(clip.video), true);
+  }
   function addSurface() {
+    if (selectedClip && !surface && !title && !audio && !captionSelection) return projectVideo(selectedClip);
     if (!capture) {
       playback.pause();
       setVideoOpen('new-surface');
@@ -565,6 +583,7 @@ export function App() {
             updateShot={(patch, group) => updateSubtitleShot(captionShot, patch, group)} disabled={editingLocked} /> :
           audio ? <AudioInspector key={audio.id} item={audio} edit={editAudio} busy={editingLocked} /> :
           selectedClip ? <VideoInspector key={selectedClip.id} item={selectedClip} cut={cut} beatIndex={beatIndex} time={playback.time}
+          projectOnSurface={(cut.projectionSurfaces?.length ?? 0) < 32 ? () => projectVideo(selectedClip) : undefined}
           edit={history.editVideo} busy={editingLocked} /> : <Inspector elements={elements} updateSubtitleCut={updateSubtitleCut}
             updateSubtitleShot={(patch, group) => updateSubtitleShot(shot, patch, group)} effect={effect} effectTime={playback.time} selectEffect={item => selectEffect(currentBeat, item)} editEffect={editEffect} shot={shot} updateShot={updateShot} beat={currentBeat} cut={cut} capture={editedCapture} disabled={editingLocked} onFocus={playback.pauseAtDisplayedTime} />} />}>
         <Preview surfaceEditor={{ selected: surface?.id, select: selectSurface, edit: editSurfacePose }} elements={elements} openCutSettings={openCutSettings} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} busy={editingLocked} />

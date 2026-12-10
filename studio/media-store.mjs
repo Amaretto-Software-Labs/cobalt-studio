@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rename, stat, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rename, stat, rm, writeFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 
@@ -39,5 +39,16 @@ export async function verifyMedia(folder, clips, assetPattern, kind) {
       known.set(clip.asset, JSON.parse(data).frames);
     }
     if (known.get(clip.asset) !== clip.frames) throw new Error('The imported ' + kind + ' duration has changed.');
+  }
+}
+
+export async function copyMedia(folder, destination, clips, pattern, kind) {
+  if (!clips.length) return;
+  await verifyMedia(folder, clips, pattern, kind);
+  await mkdir(destination, { recursive: true });
+  for (const asset of new Set(clips.map(clip => clip.asset))) {
+    for (const name of [asset, asset + '.json']) {
+      await copyFile(path.join(folder, name), path.join(destination, name));
+    }
   }
 }

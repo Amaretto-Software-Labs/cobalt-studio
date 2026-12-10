@@ -22,7 +22,7 @@ import { presentationSpecs } from '../studio/presentations.mjs';
 import { editHostedPresentations } from '../studio/host-presentations.mjs';
 import { reuseHostedTake } from '../studio/host-reuse-take.mjs';
 import { uploadAudio, verifyAudio } from '../studio/audio-store.mjs';
-import { uploadVideo, verifyVideos } from '../studio/video-store.mjs';
+import { uploadVideo, verifyVideos, verifyScriptVideos } from '../studio/video-store.mjs';
 import { uploadBackground, readBackground } from '../studio/background-store.mjs';
 import { openProject, projectFromTake, readJson, savedScripts, saveScript, verifySource, writeJson } from '../studio/project-store.mjs';
 
@@ -71,7 +71,7 @@ async function requestJson(req, limit = 1024 * 1024) {
 
 async function record(storyboard) {
   validate(storyboard);
-  for (const cut of Object.values(storyboard.cuts ?? {})) await verifyAudio(dir, cut);
+  for (const cut of Object.values(storyboard.cuts ?? {})) await Promise.all([verifyAudio(dir, cut), verifyScriptVideos(dir, cut)]);
   const inputs = path.join(dir, 'scripts');
   await mkdir(inputs, { recursive: true });
   const request = await mkdtemp(path.join(inputs, 'script-'));
@@ -97,7 +97,7 @@ async function persistProject(updated) {
 }
 
 function hasTimelineMedia(cut) {
-  return Boolean(cut.audioClips?.length || cut.titles?.length || allVideos(cut).length);
+  return Boolean(cut.projectionSurfaces?.length || cut.audioClips?.length || cut.titles?.length || allVideos(cut).length);
 }
 
 async function archiveCutProject(previous) {
@@ -207,7 +207,7 @@ async function applyChat(body, res) {
     const before = {};
     for (const [id, cut] of Object.entries(after)) {
       validateCut(cut, project.capture);
-      await verifyAudio(dir, cut);
+      await Promise.all([verifyAudio(dir, cut), verifyVideos(dir, cut)]);
       before[id] = snapshot.cuts[id];
       delete snapshot.exports[id];
     }
@@ -242,7 +242,7 @@ async function reuseTake(body, res) {
     const result = reuseHostedTake(project, body);
     for (const cut of Object.values(result.editorialEdit.after)) {
       validateCut(cut, project.capture);
-      await verifyAudio(dir, cut);
+      await Promise.all([verifyAudio(dir, cut), verifyVideos(dir, cut)]);
     }
     await persistProject(result.project);
     return json(res, 200, result);
@@ -352,7 +352,7 @@ async function middleware(req, res, next) {
     }
     return replayPreview(project.capture, cut, frame, fullStage === true, res);
   }
-  if (req.method !== 'POST' || !['/api/elements/apply', '/api/elements/inspect', '/api/elements/preview', '/api/presentations', '/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
+  if (req.method !== 'POST' || !['/api/elements/inspect-surfaces', '/api/elements/edit-surfaces', '/api/elements/apply', '/api/elements/inspect', '/api/elements/preview', '/api/presentations', '/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
     return json(res, 404, { error: 'Unknown authoring operation.' });
   }
   if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { error: 'Origin mismatch.' });
@@ -385,7 +385,7 @@ async function middleware(req, res, next) {
         ? elementPromptCatalog(discoverElements({ ...project, cuts }, { cut: request.cutId }), request.instruction)
         : null;
       const proposal = await proposeScript({ ...request, storyboard: baseStoryboard, elementCatalog }, controller.signal);
-      if (elementCatalog && proposal.storyboard && sameRecording(project.storyboard, proposal.storyboard)) {
+      if (proposal.storyboard && sameRecording(project.storyboard, proposal.storyboard)) {
         const { after } = revisePresentations(baseStoryboard, proposal.storyboard, cuts, project.capture);
         for (const cut of Object.values(after)) validateCut(cut, project.capture);
       }

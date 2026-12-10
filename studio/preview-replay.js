@@ -6,7 +6,8 @@ const cacheBytes = 64 * 1024 * 1024;
 const noFrames = [];
 const imageBytes = image => image.width * image.height * 4;
 const pixelBytes = picture => imageBytes(picture.image) + (picture.stageImage ? imageBytes(picture.stageImage) : 0) +
-  (picture.depthLayers ?? []).reduce((sum, layer) => sum + imageBytes(layer.image), 0);
+  (picture.projection?.image && picture.projection.image !== picture.image ? imageBytes(picture.projection.image) : 0) +
+  [...(picture.depthLayers ?? []), ...(picture.projection?.layers ?? []), ...(picture.projection?.plates ?? [])].reduce((sum, layer) => sum + imageBytes(layer.image), 0);
 
 async function decode(blob) {
   const url = URL.createObjectURL(blob);
@@ -31,13 +32,16 @@ async function requestPicture(captureId, cut, frame, fullStage, signal) {
   });
   if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? 'Could not render the recorded UI.');
   if (response.headers.get('Content-Type')?.startsWith('application/json')) {
-    const { bounds, data, depthLayers, stageData } = await response.json();
-    const [image, stageImage, decoded] = await Promise.all([
+    const { bounds, data, depthLayers = [], stageData, projectionLayers = [], projectionPlate, projectionPlates = [] } = await response.json();
+    const decodeLayers = layers => Promise.all(layers.map(async ({ data, ...layer }) => ({ ...layer, image: await decodePng(data) })));
+    const [image, stageImage, decoded, layers, plate, plates] = await Promise.all([
       decodePng(data),
       stageData ? decodePng(stageData) : undefined,
-      Promise.all(depthLayers.map(async ({ data, ...layer }) => ({ ...layer, image: await decodePng(data) }))),
+      decodeLayers(depthLayers), decodeLayers(projectionLayers),
+      projectionPlate?.data ? decodePng(projectionPlate.data) : undefined, decodeLayers(projectionPlates),
     ]);
-    return { image, bounds, depthLayers: decoded, stageImage };
+    return { image, bounds, depthLayers: decoded, stageImage,
+      projection: { image: plate ?? (projectionPlate ? image : undefined), bounds: projectionPlate?.bounds, layers, plates } };
   }
   const bounds = JSON.parse(response.headers.get('X-Studio-Frame-Bounds'));
   if (!bounds) throw new Error('The recorded UI frame is unavailable.');

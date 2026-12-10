@@ -14,7 +14,7 @@ export function releaseVideos(players) {
 export function syncVideos(players, layers, playing, redraw, error) {
   const cleanup = [];
   for (const [id, player] of players) {
-    if (!layers.some(l => l.id === id)) {
+    if (!layers.some(layer => layer.id === id && layer.video.asset === player.dataset.asset)) {
       player.pause();
       player.removeAttribute('src');
       player.load();
@@ -28,6 +28,7 @@ export function syncVideos(players, layers, playing, redraw, error) {
       player.muted = true;
       player.playsInline = true;
       player.preload = 'auto';
+      player.dataset.asset = layer.video.asset;
       player.src = hostMediaUrl('/media/videos/' + layer.video.asset);
       players.set(layer.id, player);
     }

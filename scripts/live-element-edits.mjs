@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+import { inspectProjections, editProjections } from './projection-edits.mjs';
+import { verifyVideos } from '../studio/video-store.mjs';
 import { WebSocket, WebSocketServer } from 'ws';
 import { discoverElements } from '../studio/element-catalog.mjs';
 import { applyElementEdits, elementRevision, previewElementFrames } from './element-edits.mjs';
@@ -19,11 +21,11 @@ export function createLiveElementEdits(dir) {
         client.on('error', () => client.terminate());
         const current = getProject();
         let revision = url.searchParams.get('revision') || null;
-        if (!current.capture || url.searchParams.get('take') !== current.capture.id ||
+        if (url.searchParams.get('take') !== (current.capture?.id ?? '') ||
             revision === (current.chatRevision ?? null)) return;
         const missed = [];
         for (const event of history) {
-          if (event.captureId === current.capture.id && event.prior === revision) {
+          if (event.captureId === (current.capture?.id ?? null) && event.prior === revision) {
             missed.push(event.data);
             revision = event.next;
           }
@@ -47,24 +49,27 @@ export function createLiveElementEdits(dir) {
   }
 
   async function run(action, body, current, persist) {
+    if (action === 'inspect-surfaces') return inspectProjections(current, body.cut);
     if (action === 'inspect') return { ...discoverElements(current, body), revision: elementRevision(current) };
     if (action === 'preview') {
       const candidate = body.edits ? applyElementEdits(current, body.edits).project : current;
       return { frames: await previewElementFrames(dir, candidate, body.cut, body.clip, body.frames) };
     }
-    if (action !== 'apply' || !/^[a-f0-9]{64}$/.test(body.expectedRevision)) {
+    if (!['apply', 'edit-surfaces'].includes(action) || !/^[a-f0-9]{64}$/.test(body.expectedRevision)) {
       throw new Error('Inspect the clip and supply its project revision before applying edits.');
     }
-    const { project, changedCuts } = applyElementEdits(current, body.edits, body);
+    const { project, changedCuts } = action === 'edit-surfaces'
+      ? editProjections(current, body) : applyElementEdits(current, body.edits, body);
     if (changedCuts.length) {
+      if (action === 'edit-surfaces') await verifyVideos(dir, project.cuts[body.cut]);
       project.chatRevision = crypto.randomUUID();
       await persist(project);
       const subset = cuts => Object.fromEntries(changedCuts.map(id => [id, cuts[id]]));
-      const change = { priorChatRevision: current.chatRevision ?? null, captureId: project.capture.id, chatRevision: project.chatRevision,
+      const change = { priorChatRevision: current.chatRevision ?? null, captureId: project.capture?.id ?? null, chatRevision: project.chatRevision,
         before: subset(current.cuts), after: subset(project.cuts) };
       publish(change);
     }
-    return { captureId: current.capture.id, changedCuts, revision: elementRevision(project) };
+    return { captureId: current.capture?.id ?? null, changedCuts, revision: elementRevision(project) };
   }
   return { attach, run };
 }

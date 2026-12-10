@@ -3,10 +3,14 @@ import { validateElementAnimations, validateElementAnimationTiming } from './ele
 import { ELEMENT_LIFT_HEIGHT, elementShadow, elementShadowMask } from './element-depth.mjs';
 import { ASPECT_RATIOS, presentationSpecs, presentationTitle, validPresentationId, validateBackgroundColor, validatePublishSettings } from './presentations.mjs';
 import { validateAudioClips } from './audio-clips.mjs';
+import { restorePictureVideos } from './script-video.mjs';
 import { drawTextLayer, validateTextStyle, validateTitles, visibleTitles } from './text-layers.mjs';
 import { drawRegionEffects, filterBackground, validateEffects } from './effects.mjs';
 
-import { clipSeconds, drawVideos, validateVideoLanes, visibleVideos, VIDEO_FPS } from './video-clips.mjs';
+import { clipSeconds, drawVideos, validateVideo, validateVideoLanes, renderVideos, VIDEO_FPS } from './video-clips.mjs';
+
+import { activeProjections, validateProjectionSurfaces } from './projection-surfaces.mjs';
+import { drawProjectionSurfaces, projectionInputs } from './projection-renderer.mjs';
 
 import { finishRadiantFrame, radiantFrame, validateBackgroundShader } from './radiant.mjs';
 
@@ -36,6 +40,7 @@ const ease = t => t * t * (3 - 2 * t);
 const cameraKeys = ['panX', 'panY', 'zoom', 'focusX', 'focusY', 'tiltX', 'tiltY', 'depthOfField'];
 const backgroundCache = new Map();
 let perspectiveRenderer;
+const neutralProjectionCamera = { zoom: 1, focusX: 0.5, focusY: 0.5 };
 
 export function createCuts(capture, storyboard) {
   const timeline = capture?.timeline ?? [];
@@ -101,6 +106,9 @@ export function createCuts(capture, storyboard) {
     if (treatment?.backgroundShader) cut.backgroundShader = { ...treatment.backgroundShader };
     if (treatment?.titles !== undefined) cut.titles = structuredClone(treatment.titles);
     if (treatment?.captionStyle !== undefined) cut.captionStyle = { ...treatment.captionStyle };
+    if (treatment?.projectionSurfaces !== undefined) cut.projectionSurfaces = structuredClone(treatment.projectionSurfaces);
+    if (treatment?.projectionLight !== undefined) cut.projectionLight = structuredClone(treatment.projectionLight);
+    if (treatment?.projectionCamera !== undefined) cut.projectionCamera = structuredClone(treatment.projectionCamera);
     const overrides = treatment?.beatCaptionStyles ?? {};
     for (const [index, shot] of cut.shots.entries()) {
       const style = Object.hasOwn(overrides, shot.beatId) ? overrides[shot.beatId] : storyboard?.clips?.[index]?.captionStyle;
@@ -110,6 +118,8 @@ export function createCuts(capture, storyboard) {
       if (style) shot.captionStyle = { ...style };
       if (Object.hasOwn(treatment?.beatCaptions ?? {}, shot.beatId)) shot.caption = treatment.beatCaptions[shot.beatId];
     }
+    if (treatment.videoLanes) cut.videoLanes = structuredClone(treatment.videoLanes);
+    if (treatment.pictureVideos) cut.shots = restorePictureVideos(cut.shots, treatment.pictureVideos);
   }
   if (capture) for (const cut of Object.values(cuts)) validateNewCutElementTiming(cut, capture);
   return cuts;
@@ -129,7 +139,7 @@ function snapFrameBoundary(time) {
 
 // Keep the recorded timeline immutable. Cut shots determine the presentation order and length.
 export function captureForCut(capture, cut) {
-  if (!capture && (cut?.shots.some(s => s.video) || cut?.videoLanes?.some(lane => lane.length) || cut?.titles?.length || cut?.audioClips?.length)) {
+  if (!capture && (cut?.shots.some(s => s.video) || cut?.videoLanes?.some(lane => lane.length) || cut?.titles?.length || cut?.audioClips?.length || cut?.projectionSurfaces?.length)) {
     capture = { width: WIDTH, height: HEIGHT, duration: 0, timeline: [] };
   }
   if (!capture || !cut) return capture;
@@ -204,6 +214,15 @@ export function validateCut(cut, capture) {
   const seen = new Set();
   const imported = new Set();
   validateVideoLanes(cut);
+  validateProjectionSurfaces(cut.projectionSurfaces, cut.projectionLight, cut.projectionCamera);
+  const videoIds = new Set([...cut.shots.filter(shot => shot?.video).map(shot => shot.beatId),
+    ...(cut.videoLanes ?? []).flatMap(lane => lane.map(clip => clip.id))]);
+  for (const { source } of cut.projectionSurfaces ?? []) {
+    if (source.type === 'video' && source.video) validateVideo(source.video);
+    if (source.type === 'video' && source.clipId && !videoIds.has(source.clipId)) throw new Error('Projection video clip is missing.');
+    if (source.type === 'element' && (!capture?.uiReplaySha256 || !capture.timeline.some(beat =>
+      beat.elements?.some(element => element.id === source.target)))) throw new Error(`Projection element ${source.target} requires a matching editable UI recording.`);
+  }
   validateAudioClips(cut.audioClips);
   validateTitles(cut.titles);
   validateTextStyle(cut.captionStyle);
@@ -632,7 +651,7 @@ function cursorTick(ctx, capture, shot, region, project, time) {
   ctx.restore();
 }
 
-export function renderFrame(ctx, source, capture, cut, time, bounds = { x: 0, y: 0, width: capture.width, height: capture.height }, backgroundImage, videoSources, depthLayers = []) {
+export function renderFrame(ctx, source, capture, cut, time, bounds = { x: 0, y: 0, width: capture.width, height: capture.height }, backgroundImage, videoSources, depthLayers = [], projectionReplay = {}) {
   const showcase = cut.cameraStyle === 'angled';
   const size = frameSize(cut);
   const { width, height } = size;
@@ -663,8 +682,17 @@ export function renderFrame(ctx, source, capture, cut, time, bounds = { x: 0, y:
     const progress = beat ? (time - beat.start) / (beat.end - beat.start) : 0;
     const effects = beat ? shot.effects.filter(e => progress >= e.from && progress < e.to) : [];
     filterBackground(ctx, effects, width, height);
-    if (source && shot) screen(ctx, source, capture, shot, cut, time, bounds, effects, depthLayers);
-    drawVideos(ctx, visibleVideos(capture, cut, time), videoSources, width, height);
+    const projections = activeProjections(cut, time);
+    if (source && shot && !projections.some(surface => surface.replaceOriginal && ['capture', 'crop'].includes(surface.source.type))) {
+      screen(ctx, source, capture, shot, cut, time, bounds, effects, depthLayers);
+    }
+    const videos = renderVideos(capture, cut, time);
+    const placedVideos = new Set(projections.filter(surface => surface.replaceOriginal && surface.source.type === 'video')
+      .map(surface => surface.source.clipId));
+    drawVideos(ctx, videos.filter(video => !video.projection && !placedVideos.has(video.id)), videoSources, width, height);
+    const entries = projectionInputs(cut, time, { source: projectionReplay.image ?? source,
+      bounds: projectionReplay.bounds ?? bounds, capture, videos, videoSources, projectionLayers: projectionReplay.layers, projectionPlates: projectionReplay.plates, shot: shot ?? neutralProjectionCamera, size });
+    if (entries.length) drawProjectionSurfaces(ctx, entries, size, cut.projectionLight);
     for (const title of visibleTitles(cut, time)) drawTextLayer(ctx, title, title.style, width, height);
     if (cut.subtitles && time < capture.duration) {
       const captionBeat = capture.timeline.findLast(item => item.start <= time) ?? (shot && capture.timeline[0]);

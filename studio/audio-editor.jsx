@@ -8,8 +8,8 @@ import { Seconds } from './seconds-field.jsx';
 import { clipFrames, VIDEO_FPS } from './video-clips.mjs';
 import './media-import.css';
 
-const audioExtensions = ['.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg'];
-const audioTypes = ['audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/flac', 'audio/ogg'];
+const audioExtensions = ['.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.mp4', '.mov', '.webm'];
+const audioTypes = ['audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/flac', 'audio/ogg', 'video/mp4', 'video/quicktime', 'video/webm'];
 
 export function AudioImport({ time, close, insert }) {
   const dialog = useRef(null), request = useRef(null);
@@ -54,7 +54,7 @@ export function AudioImport({ time, close, insert }) {
       <header className="media-import-heading"><h2 id="audio-import-heading">Add audio</h2></header>
       <div className="media-import-body">
         <MediaFilePicker file={file} kind="audio" disabled={loading} icon={Music}
-          formats="WAV, MP3, M4A, AAC, FLAC, or Ogg" types={audioTypes} extensions={audioExtensions}
+          formats="Audio files or an MP4, MOV, or WebM recording" types={audioTypes} extensions={audioExtensions}
           select={selected => { setFile(selected); setError(''); }} fail={setError} />
         <p className="media-import-note">Starts at playhead · {Number((startFrame / VIDEO_FPS).toFixed(3))} s</p>
       </div>

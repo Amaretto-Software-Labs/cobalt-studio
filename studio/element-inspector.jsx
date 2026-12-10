@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React from 'react';
-import { Layers3, MoveUp, Plus, Trash2 } from 'lucide-react';
+import { Layers3, MoveUp, PanelsTopLeft, Plus, Trash2 } from 'lucide-react';
 import { FLAT_ELEMENT_PRESETS, elementAnimationTargets, isDepthAnimation, MAX_DEPTH_TARGETS, MAX_ELEMENT_ANIMATIONS } from './element-animations.mjs';
 import { DepthAnimationFields } from './element-depth-fields.jsx';
 import { InspectorSection } from './inspector-section.jsx';
@@ -67,6 +67,8 @@ export function ElementInspector({ elements, beat, disabled }) {
         })}
       </div>}
       <div className="element-actions">
+        <button type="button" className="button" disabled={disabled || !elements.projectTarget}
+          onClick={() => elements.projectTarget(target)}><PanelsTopLeft size={14} />Project on surface</button>
         <button type="button" className="button" disabled={disabled || atLimit || !frames} onClick={() => add(presets[0].value)}>
           <Plus size={14} aria-hidden="true" /> Add animation
         </button>

@@ -75,3 +75,5 @@ Click **Cut settings** (the gear) in the Program bar to set the backdrop for the
 ---
 
 [All Studio docs](README.md)
+
+See [Projection surfaces](projection-surfaces.md) to place captured UI or imported footage on independent screens.

@@ -6,9 +6,9 @@ export function useElementUpdates(project, accept, recordUndo) {
   useLayoutEffect(() => {
     handlers.current = { project, accept, recordUndo };
   });
-  const take = !globalThis.studioHost && project?.capture?.uiReplaySha256 && project.capture.id;
+  const take = !globalThis.studioHost && project ? project.capture?.id ?? '' : null;
   useEffect(() => {
-    if (!take) return;
+    if (take === null) return;
     let socket, retry, closed = false;
     function connect() {
       const url = new URL('/api/elements/events', location.origin);

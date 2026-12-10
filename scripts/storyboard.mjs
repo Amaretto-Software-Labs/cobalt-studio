@@ -1,3 +1,5 @@
+import { validateProjectionSurfaces } from '../studio/projection-surfaces.mjs';
+import { validateScriptVideos } from '../studio/script-video.mjs';
 import { validateElementAnimations } from '../studio/element-animations.mjs';
 import { validPresentationId, validPresentationTitle, validatePublishSettings, validateBackgroundColor } from '../studio/presentations.mjs';
 import { validateAudioClips } from '../studio/audio-clips.mjs';
@@ -55,7 +57,7 @@ function validateCutEditorial(cuts, beatIds) {
     throw new Error('Provide at least one named presentation with a valid ID.');
   for (const cut of Object.values(cuts)) {
     if (!cut || typeof cut !== 'object' || Array.isArray(cut) ||
-        Object.keys(cut).some(key => !['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'audioClips', 'backgroundColor', 'backgroundShader', 'titles', 'captionStyle', 'beatCaptionStyles', 'pictureStartFrame', 'subtitles', 'beatCaptions', 'beatElementAnimations'].includes(key)))
+        Object.keys(cut).some(key => !['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'videoLanes', 'pictureVideos', 'projectionSurfaces', 'projectionLight', 'projectionCamera', 'audioClips', 'backgroundColor', 'backgroundShader', 'titles', 'captionStyle', 'beatCaptionStyles', 'pictureStartFrame', 'subtitles', 'beatCaptions', 'beatElementAnimations'].includes(key)))
       throw new Error('Invalid storyboard cut settings.');
     if (cut.title !== undefined && !validPresentationTitle(cut.title)) throw new Error('Invalid presentation name.');
     if (cut.cameraStyle !== undefined && !['flat', 'angled'].includes(cut.cameraStyle)) throw new Error('Invalid presentation camera style.');
@@ -64,6 +66,8 @@ function validateCutEditorial(cuts, beatIds) {
     validateBackgroundColor(cut.backgroundColor);
     validateBackgroundShader(cut.backgroundShader);
     validateAudioClips(cut.audioClips);
+    validateProjectionSurfaces(cut.projectionSurfaces, cut.projectionLight, cut.projectionCamera);
+    validateScriptVideos(cut, beatIds);
     validatePublishSettings(cut);
     if (cut.pictureStartFrame !== undefined && (!Number.isSafeInteger(cut.pictureStartFrame) || cut.pictureStartFrame < 0))
       throw new Error('Cut pictureStartFrame must be a nonnegative frame number.');

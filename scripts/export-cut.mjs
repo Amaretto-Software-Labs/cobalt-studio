@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { filmDuration, visibleVideos } from '../studio/video-clips.mjs';
+import { filmDuration, renderVideos } from '../studio/video-clips.mjs';
 import { TEXT_FONT_FILE } from '../studio/text-layers.mjs';
 import { FPS, outputSize, validateCut, captureForCut, sourceTimeAt } from '../studio/composition.mjs';
 
@@ -53,7 +53,7 @@ export async function openFramePage(browser, size, background) {
   await page.route(site, route => route.fulfill({ contentType: 'text/html',
     body: '<!doctype html><meta charset="utf-8"><canvas></canvas>' }));
   for (const name of ['composition.mjs', 'audio-clips.mjs', 'presentations.mjs', 'effects.mjs', 'element-animations.mjs', 'element-depth.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
-    'radiant.mjs', 'radiant-library.mjs', TEXT_FONT_FILE]) {
+    'radiant.mjs', 'radiant-library.mjs', 'script-video.mjs', 'projection-surfaces.mjs', 'projection-renderer.mjs', 'projection-gpu.mjs', 'projection-shaders.mjs', TEXT_FONT_FILE]) {
     const body = await readFile(new URL('../studio/' + name, import.meta.url));
     await page.route(site + name, route => route.fulfill({
       contentType: name === TEXT_FONT_FILE ? 'font/woff2' : 'text/javascript', body,
@@ -84,22 +84,27 @@ export async function openFramePage(browser, size, background) {
           Uint8Array.from(atob(data), character => character.charCodeAt(0));
         return createImageBitmap(new Blob([bytes]), options);
       }
-      for (const [index, { data, bounds, layers = [], depthLayers = [] }] of input.entries()) {
+      for (const [index, { data, bounds, layers = [], depthLayers = [], projectionLayers = [], projectionPlate, projectionPlates = [] }] of input.entries()) {
         const source = data ? await decode(data) : null;
         const videos = new Map();
         const depthPictures = [];
+        const projection = { layers: [], plates: [], bounds: projectionPlate?.bounds };
         try {
           for (const layer of layers) videos.set(layer.id, await decode(layer.data));
           // WebGL samples straight alpha here. ImageBitmap controls premultiplication at decode time.
           for (const { data, ...layer } of depthLayers) {
             depthPictures.push({ ...layer, image: await decode(data, { premultiplyAlpha: 'none' }) });
           }
-          renderFrame(ctx, source, capture, cut, (frame + index) / FPS, bounds, background, videos, depthPictures);
+          if (projectionPlate) projection.image = projectionPlate.data === data ? source : await decode(projectionPlate.data);
+          for (const { data, ...layer } of projectionLayers) projection.layers.push({ ...layer, image: await decode(data) });
+          for (const { data, ...plate } of projectionPlates) projection.plates.push({ ...plate, image: await decode(data) });
+          renderFrame(ctx, source, capture, cut, (frame + index) / FPS, bounds, background, videos, depthPictures, projection);
           frames.push(canvas.toDataURL('image/jpeg', 0.96).split(',')[1]);
         } finally {
           source?.close();
           for (const video of videos.values()) video.close();
-          for (const layer of depthPictures) layer.image.close();
+          if (projection.image !== source) projection.image?.close();
+          for (const layer of [...depthPictures, ...projection.layers, ...projection.plates]) layer.image.close();
         }
       }
       return frames;
@@ -163,7 +168,7 @@ async function* withVideoLayers(picture, tailFrames, capture, cut, videosDir) {
     for (const batches of [picture, emptyFrames(tailFrames)]) {
       for await (const batch of batches) {
         for (const item of batch) {
-          const layers = visibleVideos(capture, cut, frame++ / FPS);
+          const layers = renderVideos(capture, cut, frame++ / FPS);
           for (const [id, reader] of readers) {
             if (!layers.some(layer => layer.id === id)) { await reader.return(); readers.delete(id); }
           }
@@ -304,7 +309,7 @@ export async function sampleExportFrames({ videoPath, capture, cut, frames, back
       const time = frame / FPS;
       const input = await render(time);
       input.layers = [];
-      for (const layer of visibleVideos(capture, cut, time)) {
+      for (const layer of renderVideos(capture, cut, time)) {
         const reader = clipImages(path.join(videosDir, layer.video.asset), layer.frame);
         try {
           const { value, done } = await reader.next();
