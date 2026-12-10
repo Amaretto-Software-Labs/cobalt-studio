@@ -2747,9 +2747,17 @@ test('projection surface can be authored with an imported video and no recorded 
   await page.mouse.up();
   await expect(inspector.getByLabel('Position X')).not.toHaveValue('0.5');
   const depth = page.getByRole('button', { name: 'Move projection on Z' });
-  await depth.focus();
-  await depth.press('ArrowUp');
-  await expect(inspector.getByRole('spinbutton', { name: 'Depth', exact: true })).toHaveValue('0.01');
+  const depthStart = await depth.boundingBox();
+  await page.mouse.move(depthStart.x + depthStart.width / 2, depthStart.y + depthStart.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(depthStart.x + depthStart.width / 2, depthStart.y + depthStart.height / 2 - 16, { steps: 4 });
+  await page.mouse.up();
+  const depthValue = inspector.getByRole('spinbutton', { name: 'Depth', exact: true });
+  await expect(depthValue).not.toHaveValue('0');
+  const rotate = page.getByRole('button', { name: 'Rotate projection around Z' });
+  await rotate.focus();
+  await rotate.press('ArrowRight');
+  await expect(inspector.getByRole('spinbutton', { name: 'Rotation Z' })).toHaveValue('1');
   const corner = page.getByRole('button', { name: 'Adjust projection corner 1' });
   await corner.focus();
   await corner.press('ArrowRight');
@@ -2761,11 +2769,36 @@ test('projection surface can be authored with an imported video and no recorded 
   await expect(inspector.getByRole('button', { name: 'Remove focus key at playhead' })).toBeVisible();
   await expect.poll(async () => {
     const project = await (await page.request.get(origin + '/api/project')).json();
-    return Object.values(project.cuts)[0].projectionSurfaces?.[0];
+    const cut = Object.values(project.cuts)[0];
+    return { surface: cut.projectionSurfaces?.[0], camera: cut.projectionCamera };
   }, { timeout: 15000 }).toMatchObject({
-    source: { type: 'video', video: { name: 'projection.mp4' } },
-    cornerPin: [[.01, 0], [1, 0], [1, 1], [0, 1]],
-    keyframes: [{ frame: 0 }],
-    z: .01,
+    surface: {
+      source: { type: 'video', video: { name: 'projection.mp4' } },
+      cornerPin: [[.01, 0], [1, 0], [1, 1], [0, 1]],
+      keyframes: [{ frame: 0, rotationZ: 1 }],
+      z: expect.any(Number),
+    },
+    camera: { focusKeys: [{ frame: 0 }] },
   });
+
+  const setups = inspector.getByRole('button', { name: 'Surface setups', exact: true });
+  await setups.click();
+  const setupName = inspector.getByRole('textbox', { name: 'Surface setup name' });
+  await setupName.fill('Angled plate');
+  await setupName.press('Enter');
+  await expect(inspector.getByRole('combobox', { name: 'Apply surface setup' })).toHaveText('Angled plate');
+
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Projection surface', exact: true }).click();
+  await expect(dialog.getByRole('radio', { name: 'New projection surface' })).toBeChecked();
+  await dialog.locator('input[type=file]').setInputFiles(video);
+  await dialog.getByRole('button', { name: 'Attach video' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Surfaces 2', { exact: true })).toBeVisible();
+  await expect(inspector.getByRole('spinbutton', { name: 'Rotation Z' })).toHaveValue('0');
+  await inspector.getByRole('combobox', { name: 'Apply surface setup' }).click();
+  await page.getByRole('option', { name: 'Angled plate' }).click();
+  await expect(inspector.getByRole('spinbutton', { name: 'Rotation Z' })).toHaveValue('1');
+  await expect(inspector.getByRole('spinbutton', { name: 'Depth', exact: true })).not.toHaveValue('0');
+  await expect(inspector.getByRole('combobox', { name: 'Source type' })).toHaveText('Imported video');
 });

@@ -20,6 +20,7 @@
 }
 .projection-check { display: flex; align-items: center; gap: 7px; }
 .projection-keyframes { display: flex; flex-wrap: wrap; gap: 4px; }
+.projection-focus-key { display: flex; align-items: center; gap: 4px; }
 .projection-media-name { overflow-wrap: anywhere; margin: 0; }
 .projection-remove { margin: 12px; }
 .title-track.projection-track { background: var(--panel-raised); }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React from 'react';
+import { X } from 'lucide-react';
 import { InspectorSection } from './inspector-section.jsx';
 
 export function ProjectionCamera({ surface, pose, frame, cut, change, changeCamera, seek, focusCamera }) {
@@ -25,8 +26,12 @@ export function ProjectionCamera({ surface, pose, frame, cut, change, changeCame
       {ownKey ? 'Remove focus key at playhead' : current ? 'Set focus to this surface' : 'Add focus key at playhead'}
     </button>
     {!!keys.length && <div className="projection-keyframes">
-      {keys.map(item => <button type="button" className="button" key={item.frame}
-        aria-pressed={item.frame === frame} onClick={() => seek(item.frame)}>{names.get(item.surfaceId)} · Frame {item.frame}</button>)}
+      {keys.map(item => <div className="projection-focus-key" key={item.frame}>
+        <button type="button" className="button" aria-pressed={item.frame === frame}
+          onClick={() => seek(item.frame)}>{names.get(item.surfaceId)} · Frame {item.frame}</button>
+        <button type="button" className="icon-button" aria-label={'Remove focus key at frame ' + item.frame}
+          onClick={() => changeCamera({ ...camera, focusKeys: keys.filter(key => key.frame !== item.frame) })}><X size={14} /></button>
+      </div>)}
     </div>}
   </InspectorSection>;
 }
