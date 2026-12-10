@@ -2705,3 +2705,67 @@ test('an embedded host must opt in to named element preview and editing', { time
   await expect.poll(async () => Number(await page.getByRole('slider', { name: 'Playhead' }).inputValue())).toBeGreaterThan(.1);
   assert.equal(replayRequests, 0);
 });
+
+test('projection surface can be authored with an imported video and no recorded take', async t => {
+  const { page, origin, directory } = await openStudio(t, null, { singlePresentation: true });
+  page.setDefaultTimeout(15000);
+  const video = path.join(directory, 'projection.mp4');
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=red:s=256x144:r=24:d=2',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', video]);
+  await page.goto(origin);
+  await expect(page.getByText('Surfaces', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Video', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add video' });
+  await dialog.locator('input[type=file]').setInputFiles(video);
+  await dialog.getByRole('radio', { name: 'New projection surface' }).check();
+  await dialog.getByRole('button', { name: 'Attach video' }).click();
+  const inspector = page.getByRole('complementary', { name: 'Projection surface inspector' });
+  await expect(inspector.getByRole('combobox', { name: 'Source type' })).toHaveText('Imported video');
+  await expect(page.getByText('Surfaces', { exact: true })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Timeline' }).getByText('Clips', { exact: true })).toBeVisible();
+  await expect(page.locator('.clip-group')).toHaveCount(0);
+  const surface = page.getByRole('button', { name: 'Select or move projection.mp4' });
+  await expect(surface).toBeVisible();
+  await expect.poll(() => page.locator('#film-pane canvas').evaluate(canvas => {
+    const [red, green] = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
+    return red - green;
+  })).toBeGreaterThan(80);
+  await expect.poll(() => page.locator('#stage-pane canvas').evaluate(canvas => {
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let redPixels = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] - pixels[i + 1] > 80) redPixels++;
+    }
+    return redPixels;
+  })).toBeGreaterThan(100);
+  const moveStart = await surface.boundingBox();
+  await page.mouse.move(moveStart.x + moveStart.width / 2, moveStart.y + moveStart.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(moveStart.x + moveStart.width / 2 + 25, moveStart.y + moveStart.height / 2 + 8, { steps: 4 });
+  await page.mouse.up();
+  await expect(inspector.getByLabel('Position X')).not.toHaveValue('0.5');
+  const depth = page.getByRole('button', { name: 'Move projection on Z' });
+  await depth.focus();
+  await depth.press('ArrowUp');
+  await expect(inspector.getByRole('spinbutton', { name: 'Depth', exact: true })).toHaveValue('0.01');
+  const corner = page.getByRole('button', { name: 'Adjust projection corner 1' });
+  await corner.focus();
+  await corner.press('ArrowRight');
+  await inspector.getByRole('button', { name: 'Four-corner adjustment' }).click();
+  await expect(inspector.getByLabel('Corner 1 X')).toHaveValue('0.01');
+  await inspector.getByRole('button', { name: 'Add keyframe at playhead' }).click();
+  await expect(inspector.getByRole('button', { name: 'Remove keyframe at playhead' })).toBeVisible();
+  await inspector.getByRole('button', { name: 'Add focus key at playhead' }).click();
+  await expect(inspector.getByRole('button', { name: 'Remove focus key at playhead' })).toBeVisible();
+  await expect.poll(async () => {
+    const project = await (await page.request.get(origin + '/api/project')).json();
+    return Object.values(project.cuts)[0].projectionSurfaces?.[0];
+  }, { timeout: 15000 }).toMatchObject({
+    source: { type: 'video', video: { name: 'projection.mp4' } },
+    cornerPin: [[.01, 0], [1, 0], [1, 1], [0, 1]],
+    keyframes: [{ frame: 0 }],
+    z: .01,
+  });
+});

@@ -8,8 +8,11 @@ import { ScriptDialog } from './script-dialog.jsx';
 import { ScriptPanel } from './script-panel.jsx';
 import { elementAnimationTargets, isDepthAnimation, MAX_DEPTH_TARGETS } from './element-animations.mjs';
 import { captureForCut, elementClipFrames } from './composition.mjs';
-import { clipFrames, videoPlacement, VIDEO_FPS } from './video-clips.mjs';
+import { clipFrames, filmDuration, videoPlacement, VIDEO_FPS } from './video-clips.mjs';
 import { AudioImport, AudioInspector } from './audio-editor.jsx';
+import { ProjectionInspector, surfaceAxes } from './projection-inspector.jsx';
+import { defaultProjectionSurface } from './projection-surfaces.mjs';
+import './projection-editor.css';
 import { VideoImport } from './video-import.jsx';
 import { VideoInspector } from './video-editor.jsx';
 import { placeTitle } from './text-track.jsx';
@@ -83,6 +86,7 @@ export function App() {
   const [selectedId, setSelectedId] = useState(null);
   const [cutSettings, setCutSettings] = useState(() => new URLSearchParams(location.search).get('panel') === 'shaders' ? 'shaders' : false);
   const [videoOpen, setVideoOpen] = useState(false);
+  const [surfaceId, setSurfaceId] = useState(null);
   const [videoId, setVideoId] = useState(null);
   const [audioOpen, setAudioOpen] = useState(false);
   const [audioId, setAudioId] = useState(null);
@@ -113,14 +117,15 @@ export function App() {
   const history = useTimelineHistory({ cut, updateCut: state.updateCut, capture, playback, busy: editingLocked || scriptOpen,
     selectVideoId: id => {
       setVideoId(id);
-      if (id) setAudioId(null);
+      if (id) { setAudioId(null); setSurfaceId(null); }
     },
     scope: state.reloadCount + '/' + capture?.id, selectEffectId: id => {
       setEffectId(id);
-      if (id) setAudioId(null);
+      if (id) { setAudioId(null); setSurfaceId(null); }
     }, selectTitleId: id => {
       setTitleId(id);
       if (id) {
+        setSurfaceId(null);
         setCutSettings(false);
         setCaptionSelection(null);
         setVideoId(null);
@@ -178,6 +183,11 @@ export function App() {
 
   const timeline = editedCapture?.timeline ?? [];
   const title = cut.titles?.find(item => item.id === titleId);
+  const surface = cut.projectionSurfaces?.find(item => item.id === surfaceId);
+  const sourceVideos = [...cut.shots.flatMap(shot => shot.video ? [{ id: shot.beatId, video: shot.video }] : []),
+    ...(cut.videoLanes ?? []).flat()];
+  const surfaceTargets = [...new Map((capture?.timeline ?? []).flatMap(beat => beat.elements ?? [])
+    .filter(item => item.width > 0 && item.height > 0).map(item => [item.id, item])).values()];
   const audio = cut.audioClips?.find(item => item.id === audioId);
   const captionShot = cut.shots.find(item => item.beatId === captionSelection?.beatId);
   const currentBeat = beatAt(timeline, playback.time);
@@ -198,6 +208,7 @@ export function App() {
   const targets = shot ? currentBeat.elements ?? [] : [];
 
   function showElementInspector() {
+    setSurfaceId(null);
     setAudioId(null);
     setCaptionSelection(null);
     setCutSettings(false);
@@ -260,11 +271,85 @@ export function App() {
   function openInspector() {
     if (!layout.panels.inspector.open || layout.panels.inspector.tab !== 'Inspector') layout.change('inspector', { open: true, tab: 'Inspector' });
   }
+  function selectSurface(item, seekToSurface = true) {
+    showElementInspector();
+    setSurfaceId(item.id);
+    if (seekToSurface && (playback.frame < item.startFrame || playback.frame >= item.startFrame + item.durationFrames)) {
+      playback.seek(item.startFrame / VIDEO_FPS);
+    }
+    if (playback.view === 'film') playback.setView('split');
+  }
+  function editSurface(item, patch, group) {
+    const next = patch && { ...item, ...patch };
+    const supportsChildren = next && ['capture', 'crop'].includes(next.source.type);
+    const surfaces = (cut.projectionSurfaces ?? []).filter(entry => entry.id !== item.id)
+      .map(entry => {
+        if (!supportsChildren && entry.parentSurfaceId === item.id) entry = { ...entry, parentSurfaceId: undefined };
+        if (patch?.followCamera && entry.followCamera) entry = { ...entry, followCamera: false };
+        return entry;
+      });
+    const index = cut.projectionSurfaces?.findIndex(entry => entry.id === item.id) ?? -1;
+    if (next) surfaces.splice(index < 0 ? surfaces.length : index, 0, next);
+    const timingChanged = next && (next.startFrame !== item.startFrame || next.durationFrames !== item.durationFrames);
+    let projectionCamera = cut.projectionCamera;
+    if (projectionCamera && (!next || timingChanged)) {
+      const other = projectionCamera.focusKeys.filter(key => key.surfaceId !== item.id);
+      const delta = next?.durationFrames === item.durationFrames ? next.startFrame - item.startFrame : 0;
+      const moved = next ? projectionCamera.focusKeys.filter(key => key.surfaceId === item.id)
+        .map(key => ({ ...key, frame: key.frame + delta }))
+        .filter(key => key.frame >= next.startFrame && key.frame < next.startFrame + next.durationFrames) : [];
+      const focusKeys = new Map([...moved, ...other].map(key => [key.frame, key]));
+      projectionCamera = { ...projectionCamera, focusKeys: [...focusKeys.values()].sort((a, b) => a.frame - b.frame) };
+    }
+    const updated = { ...cut, projectionSurfaces: surfaces.length ? surfaces : undefined, projectionCamera };
+    history.editCut(updated, group);
+    if (timingChanged && (playback.frame < next.startFrame || playback.frame >= next.startFrame + next.durationFrames)) {
+      playback.seek(next.startFrame / VIDEO_FPS, filmDuration(editedCapture, updated));
+    }
+    return true;
+  }
+  function editSurfacePose(item, patch, group) {
+    const frame = playback.frame - item.startFrame;
+    const animated = Object.keys(patch).every(key => surfaceAxes.some(([axis]) => axis === key));
+    if (animated && item.keyframes?.length && frame >= 0 && frame < item.durationFrames) {
+      const current = item.keyframes.find(key => key.frame === frame);
+      if (!current && item.keyframes.length >= 120) return;
+      const keyframes = [...item.keyframes.filter(item => item.frame !== frame), { ...current, ...patch, frame }]
+        .sort((a, b) => a.frame - b.frame);
+      editSurface(item, { keyframes }, group);
+    } else editSurface(item, patch, group);
+  }
+  function attachVideoToSurface(video, target) {
+    const source = { type: 'video', video };
+    if (target) {
+      editSurface(target, { source, parentSurfaceId: undefined, replaceOriginal: false });
+      return;
+    }
+    const start = Math.max(0, playback.frame);
+    const item = defaultProjectionSurface(crypto.randomUUID(), start, clipFrames(video));
+    item.name = video.name.slice(0, 120);
+    item.source = source;
+    editSurface(item, {});
+    selectSurface(item, false);
+  }
+  function addSurface() {
+    if (!capture) {
+      playback.pause();
+      setVideoOpen('new-surface');
+      return;
+    }
+    const last = Math.max(0, Math.round(playback.duration * VIDEO_FPS) - 1);
+    const start = Math.min(last, playback.frame);
+    const item = defaultProjectionSurface(crypto.randomUUID(), start, Math.min(3 * VIDEO_FPS, last - start + 1));
+    editSurface(item, {}, undefined);
+    selectSurface(item);
+  }
   function selectEditorTab(tab) {
     layout.change('inspector', { open: true, tab });
     if (tab === 'Publish') playback.setView('film');
   }
   function openCutSettings() {
+    setSurfaceId(null);
     setAudioId(null);
     playback.pause();
     setTitleId(null);
@@ -278,6 +363,7 @@ export function App() {
     history.editCut({ ...cut, backgroundShader });
   }
   function selectTitle(item) {
+    setSurfaceId(null);
     setAudioId(null);
     setCutSettings(false);
     setTitleId(item.id);
@@ -291,6 +377,7 @@ export function App() {
     if (playback.view === 'stage') playback.setView('split');
   }
   function addTitle() {
+    setSurfaceId(null);
     setCutSettings(false);
     const item = placeTitle(cut.titles ?? [], { id: crypto.randomUUID(), text: 'Title',
       startFrame: Math.round(playback.time * VIDEO_FPS), durationFrames: VIDEO_FPS * 3, lane: 0,
@@ -300,6 +387,7 @@ export function App() {
     if (playback.view === 'stage') playback.setView('split');
   }
   function selectCaption(beat) {
+    setSurfaceId(null);
     setAudioId(null);
     setCutSettings(false);
     setCaptionSelection({ beatId: beat?.id });
@@ -320,6 +408,7 @@ export function App() {
   }
 
   function selectClip(clip) {
+    setSurfaceId(null);
     setAudioId(null);
     setCutSettings(false);
     setTitleId(null);
@@ -332,6 +421,7 @@ export function App() {
   }
 
   function selectAudio(item) {
+    setSurfaceId(null);
     setCutSettings(false);
     setTitleId(null);
     setCaptionSelection(null);
@@ -353,6 +443,7 @@ export function App() {
   }
 
   function selectBeat(beat) {
+    setSurfaceId(null);
     setAudioId(null);
     setCutSettings(false);
     setTitleId(null);
@@ -365,6 +456,7 @@ export function App() {
 
   const effect = !title && !captionSelection ? shot?.effects?.find(item => item.id === effectId) : undefined;
   function selectEffect(beat, item) {
+    setSurfaceId(null);
     setAudioId(null);
     setCutSettings(false);
     setTitleId(null);
@@ -407,6 +499,7 @@ export function App() {
   }
 
   function selectPresentation(id) {
+    setSurfaceId(null);
     playback.pause();
     setSelectedId(id);
     setCutSettings(false);
@@ -445,7 +538,7 @@ export function App() {
         timeline={<Timeline presentations={<Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}
           disabled={editingLocked} busy={busy} error={status.error && ['save', 'presentations'].includes(status.operation) ? status.message : ''} />}
           addAudio={() => { playback.pause(); setAudioOpen(true); }} selectedAudio={audio?.id} selectAudio={selectAudio}
-          addTitle={addTitle} selectedTitle={title?.id} selectTitle={selectTitle} captionId={captionSelection?.beatId} selectCaption={selectCaption} addVideo={() => { playback.pause(); setVideoOpen(true); }} selectedVideo={title || captionSelection || audio ? undefined : selectedClip?.id} selectVideo={selectClip} history={history} elements={elements} presentation={editedCapture} effectId={effect?.id} selectEffect={selectEffect} key={state.reloadCount + '/' + capture?.id} timeline={timeline} currentBeat={currentBeat} select={selectBeat} playback={playback} cut={cut} capture={capture} busy={editingLocked} />}
+          addSurface={addSurface} activeSurface={surface?.id} selectSurface={selectSurface} editSurface={editSurface} addTitle={addTitle} selectedTitle={title?.id} selectTitle={selectTitle} captionId={captionSelection?.beatId} selectCaption={selectCaption} addVideo={() => { playback.pause(); setVideoOpen(true); }} selectedVideo={title || captionSelection || audio || surface ? undefined : selectedClip?.id} selectVideo={selectClip} history={history} elements={elements} presentation={editedCapture} effectId={effect?.id} selectEffect={selectEffect} key={state.reloadCount + '/' + capture?.id} timeline={timeline} currentBeat={currentBeat} select={selectBeat} playback={playback} cut={cut} capture={capture} busy={editingLocked} />}
         beats={<ScriptPanel layout={layout} count={timeline.length || project.storyboard.clips.length} script={state.script} cutId={selected} cutDrafts={drafts} disabled={editingLocked}
           saving={status.action === 'save'} onWorking={state.setChatWorking} apply={(script, edited, baseStoryboard, cutEditorial) => {
             if (edited) playback.pause();
@@ -457,22 +550,33 @@ export function App() {
             exporting={status.action === 'export'} canExport={!editingLocked}
             download={dirty ? undefined : project.exports[selected]}
             exportCut={() => { playback.pause(); void state.exportCut(cut); }} />}
-          inspector={(cutSettings || (!shot && !title && !captionSelection && !selectedClip && !audio)) ? <CutInspector openBackgroundGallery={cutSettings === 'shaders'}
+          inspector={(cutSettings || (!shot && !title && !captionSelection && !selectedClip && !audio && !surface)) ? <CutInspector openBackgroundGallery={cutSettings === 'shaders'}
           cut={cut} capture={capture} updateCut={history.editCut} changeBackgroundShader={changeBackgroundShader} updateSubtitleCut={updateSubtitleCut}
-          changePictureStart={changePictureStart} disabled={editingLocked} /> : title ? <TitleInspector title={title} edit={history.editTitle} disabled={editingLocked} /> :
+          changePictureStart={changePictureStart} disabled={editingLocked} /> : surface ?
+          <ProjectionInspector focusCamera={shot ? pose => history.editCut({ ...cut,
+            projectionSurfaces: cut.projectionSurfaces.map(item => ({ ...item, followCamera: item.id === surface.id })),
+            shots: cut.shots.map(item => item.beatId === shot.beatId ? { ...item, focusX: Math.max(0, Math.min(1, pose.x)),
+              focusY: Math.max(0, Math.min(1, pose.y)), panX: 0, panY: 0 } : item),
+          }) : undefined} key={surface.id} surface={surface} cut={cut} capture={capture} targetOptions={surfaceTargets}
+            frame={playback.frame} change={patch => editSurface(surface, patch)}
+            sourceVideos={sourceVideos} changeCamera={projectionCamera => history.editCut({ ...cut, projectionCamera })} changeLight={projectionLight => history.editCut({ ...cut, projectionLight })} changePose={editSurfacePose}
+            importVideo={() => setVideoOpen('surface')} seek={frame => playback.seek(frame / VIDEO_FPS)} disabled={editingLocked} /> : title ? <TitleInspector title={title} edit={history.editTitle} disabled={editingLocked} /> :
           captionSelection ? <SubtitleInspector cut={cut} shot={captionShot} updateCut={updateSubtitleCut}
             updateShot={(patch, group) => updateSubtitleShot(captionShot, patch, group)} disabled={editingLocked} /> :
           audio ? <AudioInspector key={audio.id} item={audio} edit={editAudio} busy={editingLocked} /> :
           selectedClip ? <VideoInspector key={selectedClip.id} item={selectedClip} cut={cut} beatIndex={beatIndex} time={playback.time}
           edit={history.editVideo} busy={editingLocked} /> : <Inspector elements={elements} updateSubtitleCut={updateSubtitleCut}
             updateSubtitleShot={(patch, group) => updateSubtitleShot(shot, patch, group)} effect={effect} effectTime={playback.time} selectEffect={item => selectEffect(currentBeat, item)} editEffect={editEffect} shot={shot} updateShot={updateShot} beat={currentBeat} cut={cut} capture={editedCapture} disabled={editingLocked} onFocus={playback.pauseAtDisplayedTime} />} />}>
-        <Preview elements={elements} openCutSettings={openCutSettings} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} busy={editingLocked} />
+        <Preview surfaceEditor={{ selected: surface?.id, select: selectSurface, edit: editSurfacePose }} elements={elements} openCutSettings={openCutSettings} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} busy={editingLocked} />
       </Workbench>
       <StudioStatusBar title={titleInEditor} cut={cut.title}
         beat={beatIndex + 1} beats={timeline.length} dirty={unsaved} status={status}
         progress={state.progress} reload={reloadProject} />
       {videoOpen && <VideoImport key={selected + '/' + capture?.id} cut={cut} beatIndex={beatIndex} time={playback.time}
+        surface={surface} initialPlacement={typeof videoOpen === 'string' ? videoOpen : undefined}
+        attach={attachVideoToSurface}
         close={() => setVideoOpen(false)} insert={(before, after) => {
+          setSurfaceId(null);
           setCutSettings(false);
           setCaptionSelection(null);
           setEffectId(null);

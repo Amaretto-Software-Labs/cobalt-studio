@@ -1,0 +1,75 @@
+/* SPDX-License-Identifier: MIT */
+.projection-fields {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.projection-fields .disclosure-body:not([hidden]) {
+  display: grid;
+  gap: 8px;
+}
+.projection-fields .clip-field { min-width: 0; display: grid; margin: 0; gap: 3px; }
+.projection-fields .clip-field input,
+.projection-fields .clip-field .select-trigger { min-width: 0; width: 100%; }
+.projection-fields button.button { justify-self: start; }
+.projection-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.projection-check { display: flex; align-items: center; gap: 7px; }
+.projection-keyframes { display: flex; flex-wrap: wrap; gap: 4px; }
+.projection-media-name { overflow-wrap: anywhere; margin: 0; }
+.projection-remove { margin: 12px; }
+.title-track.projection-track { background: var(--panel-raised); }
+.title-track .projection-clip {
+  background: color-mix(in srgb, var(--accent) 25%, var(--panel));
+  border-color: var(--accent-border);
+}
+.stage-overlay .projection-outline {
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+  fill: transparent;
+  cursor: move;
+  pointer-events: all;
+}
+.stage-overlay .projection-outline[aria-pressed="true"] { fill: color-mix(in srgb, var(--accent) 12%, transparent); }
+.stage-overlay .projection-corner {
+  fill: var(--accent);
+  stroke: var(--text);
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+  cursor: crosshair;
+}
+
+.stage-overlay .projection-outline:focus-visible,
+.stage-overlay .projection-corner:focus-visible { stroke: var(--text); stroke-width: 2px; }
+.stage-overlay .projection-axis line {
+  stroke: var(--handle-color);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+.stage-overlay .projection-axis circle {
+  fill: var(--handle-color);
+  stroke: var(--color-canvas);
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+  cursor: grab;
+}
+.stage-overlay .projection-axis text {
+  fill: var(--color-canvas);
+  font-weight: 700;
+}
+.stage-overlay .projection-rotate {
+  fill: none;
+  stroke: var(--axis-z);
+  stroke-width: 3px;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: grab;
+}
+.stage-overlay .projection-axis circle:focus-visible,
+.stage-overlay .projection-rotate:focus-visible { stroke: var(--text); }

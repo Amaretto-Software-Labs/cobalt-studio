@@ -10,7 +10,7 @@ import { visibleTitles } from './text-layers.mjs';
 import { Stage } from './stage.jsx';
 import { defaultView } from './stage-navigation.mjs';
 
-export function Preview({ openCutSettings, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, busy, title, editTitle, previewTitle, elements }) {
+export function Preview({ openCutSettings, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, busy, title, editTitle, previewTitle, elements, surfaceEditor }) {
   const screen = useRef(null);
   const filmSize = outputSize(cut);
   const [panes, { width }] = useElementSize();
@@ -65,7 +65,7 @@ export function Preview({ openCutSettings, effect, editEffect, previewEffect, pl
             {view === 'split' && <span className="preview-label">Stage</span>}
             <Stage visible={view !== 'film'} view={stageView} setView={setStageView} shot={shot} updateShot={updateShot} busy={busy}
               pause={playback.pauseAtDisplayedTime} elements={elements} capture={capture} cut={cut} time={time} source={capture ? video : undefined}
-              picture={playback.stagePicture} depths={playback.stageDepths} frame={playback.frame} />
+              surfaceEditor={surfaceEditor} stageProjections={playback.stageProjections} picture={playback.stagePicture} depths={playback.stageDepths} frame={playback.frame} />
           </div>
           {view === 'split' && <ResizeDivider label="Stage and Film" controls="stage-pane film-pane" size={stageWidth}
             min={minimum} max={available - minimum} resize={value => setStageRatio(value / available)} />}

@@ -4,17 +4,19 @@ import { ElementDepthHandle } from './element-depth-handle.jsx';
 import { elementDepths } from './element-depth.mjs';
 import { isDepthAnimation } from './element-animations.mjs';
 import { ElementPicker } from './element-picker.jsx';
+import { activeProjections } from './projection-surfaces.mjs';
+import { ProjectionHandles } from './projection-handles.jsx';
 import { StageToolbar } from './stage-toolbar.jsx';
 import { shotAt } from './composition.mjs';
 import { cameraHandles, CameraGizmo } from './camera-gizmo.jsx';
-import { cameraGeometry, HEIGHT, projection, renderStage, WIDTH } from './stage-renderer.mjs';
+import { cameraGeometry, HEIGHT, projection, projectionStagePlane, renderStage, WIDTH } from './stage-renderer.mjs';
 import { useStageGestures } from './stage-gestures.js';
 import { snapshot, subscribe } from './appearance/preference.mjs';
 import './stage.css';
 
 const neutralCamera = { zoom: 1, focusX: 0.5, focusY: 0.5, tiltX: 0, tiltY: 0 };
 
-export function Stage({ visible, capture, cut, time, source, view, setView, shot, updateShot, busy, pause, elements, picture, depths, frame }) {
+export function Stage({ visible, capture, cut, time, source, view, setView, shot, updateShot, busy, pause, elements, picture, depths, frame, surfaceEditor, stageProjections }) {
   const { theme } = useSyncExternalStore(subscribe, snapshot);
   const canvas = useRef(null);
   const surface = useRef(null);
@@ -42,7 +44,11 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
   const navigationMode = dragMode === 'elements' ? 'orbit' : dragMode;
   const [size, setSize] = useState({ width: WIDTH, height: HEIGHT });
   const pose = capture && cut ? shotAt(capture, cut, time) : null;
+  const activeSurfaces = activeProjections(cut, time)
+    .map(pose => stageProjections?.find(item => item.surface.id === pose.id)?.surface ?? pose)
+    .sort((a, b) => Number(a.id === surfaceEditor?.selected) - Number(b.id === surfaceEditor?.selected) || a.z - b.z);
   const geometry = cameraGeometry(capture, cut, pose ?? neutralCamera);
+  const projectionPlane = projectionStagePlane(cut, geometry.plane);
   const { project, pointOnPlane } = projection(view);
   const scale = Math.min(size.width / WIDTH, size.height / HEIGHT);
   const handles = cameraHandles(project, pointOnPlane, geometry.camera, scale, geometry.plane);
@@ -63,7 +69,7 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
     ctx.setTransform(scale, 0, 0, scale, (size.width - WIDTH * scale) / 2, (size.height - HEIGHT * scale) / 2);
     const video = source?.current;
     if (scene || previous.current?.id !== sceneId) previous.current = scene;
-    const draw = () => renderStage(ctx, painted?.image ?? video, capture, pose ?? neutralCamera, time, project, geometry, theme, paintedLayers, depths);
+    const draw = () => renderStage(ctx, painted?.image ?? video, capture, pose ?? neutralCamera, time, project, geometry, theme, paintedLayers, depths, stageProjections, cut.projectionLight, projectionPlane);
     draw();
     video?.addEventListener('seeked', draw);
     video?.addEventListener('loadeddata', draw);
@@ -71,7 +77,7 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
       video?.removeEventListener('seeked', draw);
       video?.removeEventListener('loadeddata', draw);
     };
-  }, [visible, size, scale, source, capture, pose, time, project, geometry, theme, scene, sceneId, painted, paintedLayers, depths]);
+  }, [visible, size, scale, source, capture, pose, time, project, geometry, theme, scene, sceneId, painted, paintedLayers, depths, stageProjections, cut.projectionLight, projectionPlane]);
 
   return (
     <>
@@ -79,8 +85,11 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
         title="Drag to navigate · Shift-drag or right-drag to pan · Scroll to zoom · Double-click to frame" {...events}>
         <canvas ref={canvas} width={size.width} height={size.height} role="img"
           aria-label="3D stage overview showing the film camera, view frustum, focus point and recording plane" />
-        <svg ref={overlay} className="stage-overlay" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden={picking || depthEdit ? undefined : true}>
+        <svg ref={overlay} className="stage-overlay" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden={picking || depthEdit || activeSurfaces.length ? undefined : true}>
           {shot && !busy && !picking && !depthEdit && <CameraGizmo handles={handles} grab={grab} />}
+          {!busy && !picking && !depthEdit && surfaceEditor && scale > 0 && activeSurfaces.map(pose =>
+            <ProjectionHandles key={pose.id} authored={cut.projectionSurfaces.find(item => item.id === pose.id)}
+              pose={pose} frame={frame} project={project} plane={projectionPlane} scale={scale} editor={surfaceEditor} />)}
           {(picking || depthEdit) && <ElementPicker elements={picking ? pickedTargets : pickedTargets.filter(target => elements.animation.targets.includes(target.id))}
             selected={depthEdit ? elements.animation.targets : elements.selection} select={elements.select}
             project={project} plane={geometry.plane} depths={outlinedDepths} />}
