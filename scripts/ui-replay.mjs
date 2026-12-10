@@ -5,7 +5,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { cameraFrame, FPS, outputSize, shotAt, sourceTimeAt } from '../studio/composition.mjs';
-import { isElementId } from '../studio/element-animations.mjs';
+import { isDepthAnimation, isElementId } from '../studio/element-animations.mjs';
+import { elementDepths } from '../studio/element-depth.mjs';
 
 const require = createRequire(import.meta.url);
 const bundle = path.join(path.dirname(require.resolve('rrweb')), 'rrweb.umd.min.cjs');
@@ -116,15 +117,40 @@ export async function openUiReplay(browser, videoPath, sourceCapture, cut) {
   await page.addStyleTag({ content: `
     .replayer-mouse { z-index: 1; pointer-events: none; transition: none; }
     .replayer-mouse:not([style*="left"]), .replayer-mouse::after { display: none; }
+    .studio-depth-isolated .replayer-mouse { visibility: hidden !important; }
+    .studio-depth-isolated iframe { color-scheme: var(--studio-layer-color-scheme); }
   ` });
   await page.addScriptTag({ path: bundle });
   await page.evaluate(({ events, start }) => {
     const player = new rrweb.Replayer(events, { mouseTail: false, useVirtualDom: false, pauseAnimation: false });
     const animationStarts = new WeakMap();
     let authored = [];
-    window.seekUi = async ({ time, poses = [] }) => {
+    let isolation;
+    window.setDepthIsolation = selectors => {
+      if (!isolation) return;
+      const { doc, styles, targets } = isolation;
+      if (selectors === null) {
+        doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter(sheet => sheet !== styles);
+        document.documentElement.classList.remove('studio-depth-isolated');
+        isolation = undefined;
+        return;
+      }
+      const shown = targets.get(selectors);
+      // Chromium supplies an opaque canvas color when an iframe and its host use different color schemes.
+      if (shown) document.documentElement.style.setProperty('--studio-layer-color-scheme',
+        doc.defaultView.getComputedStyle(doc.documentElement).colorScheme);
+      document.documentElement.classList.toggle('studio-depth-isolated', Boolean(shown));
+      const hidden = [...targets.values()].filter(target => target !== shown && (!shown || shown.element.contains(target.element)));
+      const hide = selector => `${selector}, ${selector}::before, ${selector}::after`;
+      const rules = hidden.map(({ selector }) => hide(`:is(${selector}, ${selector} *)`));
+      if (shown) rules.push(hide(`:not(:is(${shown.selector}, ${shown.selector} *))`));
+      styles.replaceSync(`${rules.join(',')} { visibility: hidden !important } ` +
+        (shown ? `${shown.selector} { visibility: visible !important } html, body { background: transparent !important; }` : ''));
+    };
+    window.seekUi = async ({ time, poses = [], depths = [], trimTop = 0 }) => {
       for (const animation of authored) animation.cancel();
       authored = [];
+      window.setDepthIsolation(null);
       player.pause(Math.max(1, start - events[0].timestamp + time * 1000));
       const doc = document.querySelector('iframe').contentDocument;
       await doc.fonts.ready;
@@ -153,6 +179,29 @@ export async function openUiReplay(browser, videoPath, sourceCapture, cut) {
           authored.push(animation);
         }
       }
+      const targets = new Map();
+      const layers = [];
+      for (const [target, depth] of depths) {
+        const selector = `[data-studio-element="${CSS.escape(target)}"]`;
+        const elements = [...doc.querySelectorAll(selector)].filter(element =>
+          element !== doc.documentElement && element !== doc.body &&
+          element.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        if (elements.length !== 1) continue;
+        const rect = elements[0].getBoundingClientRect();
+        const x = Math.max(0, Math.floor(rect.left - 24));
+        const y = Math.max(Math.ceil(trimTop), Math.floor(rect.top - 24));
+        const width = Math.min(doc.defaultView.innerWidth, Math.ceil(rect.right + 24)) - x;
+        const height = Math.min(doc.defaultView.innerHeight, Math.ceil(rect.bottom + 24)) - y;
+        if (rect.width <= 0 || rect.height <= 0 || width <= 0 || height <= 0) continue;
+        targets.set(target, { selector, element: elements[0] });
+        layers.push({ target, depth, bounds: { x, y, width, height } });
+      }
+      if (layers.length) {
+        const styles = new doc.defaultView.CSSStyleSheet();
+        doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, styles];
+        isolation = { doc, styles, targets };
+      }
+      return layers;
     };
     return window.seekUi({ time: 0 });
   }, { events, start });
@@ -170,20 +219,43 @@ export async function openUiReplay(browser, videoPath, sourceCapture, cut) {
     const firstFrame = Math.ceil(beat.start * FPS - 1e-8);
     const clipFrame = Math.max(0, Math.round(time * FPS) - firstFrame);
     const poses = elementPoses(shot.elementAnimations, clipFrame);
-    await page.evaluate(input => window.seekUi(input), { time: sourceTimeAt(beat, time), poses });
+    const depths = [...elementDepths(shot.elementAnimations, clipFrame)];
+    const layers = await page.evaluate(input => window.seekUi(input), {
+      time: sourceTimeAt(beat, time), poses, depths, trimTop: capture.trimTop,
+    });
     if (width <= 0 || height <= 0) return { data: null };
     // Chromium paints the visible CSS rectangle at this scale. Its layout viewport stays fixed.
     const perspective = shot.tiltX || shot.tiltY ? 1.5 : 1;
     const scale = perspective * Math.min(output.width / frame.width, output.height / frame.height);
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true,
-      clip: { x, y, width, height, scale } });
-    return { data, bounds: { x, y, width, height } };
+    const bounds = { x, y, width, height };
+    const screenshot = async (rectangle, scale) => (await cdp.send('Page.captureScreenshot', {
+      format: 'png', captureBeyondViewport: true, clip: { ...rectangle, scale },
+    })).data;
+    if (!layers.length) return { data: await screenshot(bounds, scale), bounds };
+    await page.evaluate(() => window.setDepthIsolation(''));
+    const data = await screenshot(bounds, scale);
+    const layerArea = layers.reduce((sum, { bounds }) => sum + bounds.width * bounds.height, 0);
+    const layerScale = Math.min(scale, Math.sqrt(2 * output.width * output.height / layerArea));
+    await cdp.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+    try {
+      for (const layer of layers) {
+        await page.evaluate(target => window.setDepthIsolation(target), layer.target);
+        const { width, height } = layer.bounds;
+        layer.data = await screenshot(layer.bounds, Math.min(layerScale, 4096 / Math.max(width, height)));
+      }
+    } finally {
+      await cdp.send('Emulation.setDefaultBackgroundColorOverride');
+      await page.evaluate(() => window.setDepthIsolation(null));
+    }
+    return { data, bounds, depthLayers: layers };
   };
 }
 
 function elementPoses(animations = [], frame) {
   const poses = new Map();
-  for (const { target, preset, startFrame, durationFrames } of animations) {
+  for (const animation of animations) {
+    if (isDepthAnimation(animation)) continue;
+    const { target, preset, startFrame, durationFrames } = animation;
     const elapsed = frame - startFrame;
     if (elapsed < 0 || elapsed >= durationFrames) continue;
     const progress = elapsed / durationFrames;

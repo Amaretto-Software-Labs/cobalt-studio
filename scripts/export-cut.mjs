@@ -52,7 +52,7 @@ export async function openFramePage(browser, size, background) {
   const site = 'http://127.0.0.1/author/';
   await page.route(site, route => route.fulfill({ contentType: 'text/html',
     body: '<!doctype html><meta charset="utf-8"><canvas></canvas>' }));
-  for (const name of ['composition.mjs', 'audio-clips.mjs', 'presentations.mjs', 'effects.mjs', 'element-animations.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
+  for (const name of ['composition.mjs', 'audio-clips.mjs', 'presentations.mjs', 'effects.mjs', 'element-animations.mjs', 'element-depth.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
     'radiant.mjs', 'radiant-library.mjs', TEXT_FONT_FILE]) {
     const body = await readFile(new URL('../studio/' + name, import.meta.url));
     await page.route(site + name, route => route.fulfill({
@@ -84,16 +84,19 @@ export async function openFramePage(browser, size, background) {
           Uint8Array.from(atob(data), character => character.charCodeAt(0));
         return createImageBitmap(new Blob([bytes]));
       }
-      for (const [index, { data, bounds, layers = [] }] of input.entries()) {
+      for (const [index, { data, bounds, layers = [], depthLayers = [] }] of input.entries()) {
         const source = data ? await decode(data) : null;
         const videos = new Map();
+        const depthPictures = [];
         try {
           for (const layer of layers) videos.set(layer.id, await decode(layer.data));
-          renderFrame(ctx, source, capture, cut, (frame + index) / FPS, bounds, background, videos);
+          for (const { data, ...layer } of depthLayers) depthPictures.push({ ...layer, image: await decode(data) });
+          renderFrame(ctx, source, capture, cut, (frame + index) / FPS, bounds, background, videos, depthPictures);
           frames.push(canvas.toDataURL('image/jpeg', 0.96).split(',')[1]);
         } finally {
           source?.close();
           for (const video of videos.values()) video.close();
+          for (const layer of depthPictures) layer.image.close();
         }
       }
       return frames;

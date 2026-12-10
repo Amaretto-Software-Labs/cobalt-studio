@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { validateElementAnimations, validateElementAnimationTiming } from './element-animations.mjs';
+import { ELEMENT_LIFT_HEIGHT } from './element-depth.mjs';
 import { ASPECT_RATIOS, presentationSpecs, presentationTitle, validPresentationId, validateBackgroundColor, validatePublishSettings } from './presentations.mjs';
 import { validateAudioClips } from './audio-clips.mjs';
 import { drawTextLayer, validateTextStyle, validateTitles, visibleTitles } from './text-layers.mjs';
@@ -496,8 +497,12 @@ export function filmProjection(capture, shot, cut) {
   const cy = size.height * (showcase ? 0.5 : 331 / HEIGHT);
   const distance = 1220 * Math.max(size.width, size.height) / WIDTH;
   const project = projector(shot, width, height, cx, cy, distance);
-  const sourceToFilm = (x, y) => project([2 * (x * capture.width - frame.x) / frame.width - 1,
-    2 * (y * capture.height - frame.y) / frame.height - 1]);
+  function sourceToFilm(x, y, depth = 0) {
+    const point = [2 * (x * capture.width - frame.x) / frame.width - 1,
+      2 * (y * capture.height - frame.y) / frame.height - 1];
+    if (!depth) return project(point);
+    return projector(shot, width, height, cx, cy, distance, -depth * ELEMENT_LIFT_HEIGHT * distance / 1220)(point);
+  }
   // Invert the projected source plane in homogeneous coordinates for Film pointer edits.
   const origin = project([-1, -1]), right = project([1, -1]), bottom = project([-1, 1]);
   function filmToSource(x, y) {
@@ -511,7 +516,31 @@ export function filmProjection(capture, shot, cut) {
   return { frame, size, width, height, cx, cy, distance, project, sourceToFilm, filmToSource };
 }
 
-function screen(ctx, source, capture, shot, cut, time, bounds, effects) {
+function drawProjected(ctx, source, corners, region, bounds, depthOfField, size) {
+  if (!perspectiveRenderer || perspectiveRenderer.isLost()) perspectiveRenderer = makeProjector();
+  if (!perspectiveRenderer) throw new Error('WebGL is required to render the perspective shots.');
+  const { surface } = perspectiveRenderer;
+  if (surface.width !== ctx.canvas.width || surface.height !== ctx.canvas.height) {
+    surface.width = ctx.canvas.width;
+    surface.height = ctx.canvas.height;
+  }
+  perspectiveRenderer.draw(source, corners, region, bounds, depthOfField, size);
+  ctx.drawImage(surface, 0, 0, size.width, size.height);
+}
+
+function drawDepthLayers(ctx, depthLayers, capture, sourceToFilm, size) {
+  for (const { image, bounds, depth } of [...depthLayers].sort((a, b) => a.depth - b.depth)) {
+    const { x, y, width, height } = bounds;
+    const top = y / capture.height;
+    const bottom = (y + height) / capture.height;
+    const left = x / capture.width;
+    const right = (x + width) / capture.width;
+    const corners = [[left, top], [right, top], [left, bottom], [right, bottom]].map(([u, v]) => sourceToFilm(u, v, depth));
+    drawProjected(ctx, image, corners, bounds, bounds, 0, size);
+  }
+}
+
+function screen(ctx, source, capture, shot, cut, time, bounds, effects, depthLayers) {
   const showcase = cut.cameraStyle === 'angled';
   const { frame, size, width, height, cx, cy, distance, project, sourceToFilm } = filmProjection(capture, shot, cut);
   const x = Math.max(0, frame.x);
@@ -540,15 +569,7 @@ function screen(ctx, source, capture, shot, cut, time, bounds, effects) {
 
   if (tilted) {
     if (showcase) screenEdges(ctx, corners, frameCorners.map(projector(shot, width, height, cx, cy, distance, 17)));
-    if (!perspectiveRenderer || perspectiveRenderer.isLost()) perspectiveRenderer = makeProjector();
-    if (!perspectiveRenderer) throw new Error('WebGL is required to render the perspective shots.');
-    const { surface } = perspectiveRenderer;
-    if (surface.width !== ctx.canvas.width || surface.height !== ctx.canvas.height) {
-      surface.width = ctx.canvas.width;
-      surface.height = ctx.canvas.height;
-    }
-    perspectiveRenderer.draw(source, corners, region, bounds, shot.depthOfField, size);
-    ctx.drawImage(surface, 0, 0, size.width, size.height);
+    drawProjected(ctx, source, corners, region, bounds, shot.depthOfField, size);
   } else {
     const [topLeft, , , bottomRight] = corners;
     const sx = (source.videoWidth || source.width) / bounds.width;
@@ -571,6 +592,7 @@ function screen(ctx, source, capture, shot, cut, time, bounds, effects) {
   ctx.lineWidth = 1.5;
   ctx.stroke();
   if (shot.tickStrength > 0) cursorTick(ctx, capture, shot, region, point => project(framePoint(point)), time);
+  if (depthLayers.length) drawDepthLayers(ctx, depthLayers, capture, sourceToFilm, size);
 }
 
 function cursorTick(ctx, capture, shot, region, project, time) {
@@ -597,7 +619,7 @@ function cursorTick(ctx, capture, shot, region, project, time) {
   ctx.restore();
 }
 
-export function renderFrame(ctx, source, capture, cut, time, bounds = { x: 0, y: 0, width: capture.width, height: capture.height }, backgroundImage, videoSources) {
+export function renderFrame(ctx, source, capture, cut, time, bounds = { x: 0, y: 0, width: capture.width, height: capture.height }, backgroundImage, videoSources, depthLayers = []) {
   const showcase = cut.cameraStyle === 'angled';
   const size = frameSize(cut);
   const { width, height } = size;
@@ -628,7 +650,7 @@ export function renderFrame(ctx, source, capture, cut, time, bounds = { x: 0, y:
     const progress = beat ? (time - beat.start) / (beat.end - beat.start) : 0;
     const effects = beat ? shot.effects.filter(e => progress >= e.from && progress < e.to) : [];
     filterBackground(ctx, effects, width, height);
-    if (source && shot) screen(ctx, source, capture, shot, cut, time, bounds, effects);
+    if (source && shot) screen(ctx, source, capture, shot, cut, time, bounds, effects, depthLayers);
     drawVideos(ctx, visibleVideos(capture, cut, time), videoSources, width, height);
     for (const title of visibleTitles(cut, time)) drawTextLayer(ctx, title, title.style, width, height);
     if (cut.subtitles && time < capture.duration) {

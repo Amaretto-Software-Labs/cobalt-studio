@@ -30,8 +30,12 @@ export function createReplayPreview(projectDir) {
           render = await openUiReplay(browser, path.join(projectDir, 'takes', source.id, 'demo.mp4'), source);
           captureId = source.id;
         }
-        const { bounds, data } = await render(time, capture, cut);
+        const { bounds, data, depthLayers } = await render(time, capture, cut);
         if (!data) return response.writeHead(204).end();
+        if (depthLayers?.length) {
+          response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          return response.end(JSON.stringify({ bounds, data, depthLayers }));
+        }
         response.writeHead(200, {
           'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Studio-Frame-Bounds': JSON.stringify(bounds),
         });

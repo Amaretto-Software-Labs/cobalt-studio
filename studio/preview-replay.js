@@ -4,7 +4,25 @@ import { hostFetch } from './host.mjs';
 
 const cacheBytes = 64 * 1024 * 1024;
 const noFrames = [];
-const pixelBytes = picture => picture.image.width * picture.image.height * 4;
+const imageBytes = image => image.width * image.height * 4;
+const pixelBytes = picture => imageBytes(picture.image) +
+  (picture.depthLayers ?? []).reduce((sum, layer) => sum + imageBytes(layer.image), 0);
+
+async function decode(blob) {
+  const url = URL.createObjectURL(blob);
+  const image = new Image();
+  try {
+    image.src = url;
+    await image.decode();
+    return image;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function decodePng(data) {
+  const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(data) :
+    Uint8Array.from(atob(data), character => character.charCodeAt(0));
+  return decode(new Blob([bytes], { type: 'image/png' }));
+}
 
 async function requestPicture(captureId, cut, frame, signal) {
   const response = await hostFetch('/api/replay-frame', {
@@ -12,15 +30,15 @@ async function requestPicture(captureId, cut, frame, signal) {
     body: JSON.stringify({ captureId, cut, frame }), signal,
   });
   if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? 'Could not render the recorded UI.');
+  if (response.headers.get('Content-Type')?.startsWith('application/json')) {
+    const { bounds, data, depthLayers } = await response.json();
+    const image = await decodePng(data);
+    const decoded = await Promise.all(depthLayers.map(async ({ data, ...layer }) => ({ ...layer, image: await decodePng(data) })));
+    return { image, bounds, depthLayers: decoded };
+  }
   const bounds = JSON.parse(response.headers.get('X-Studio-Frame-Bounds'));
   if (!bounds) throw new Error('The recorded UI frame is unavailable.');
-  const url = URL.createObjectURL(await response.blob());
-  const image = new Image();
-  try {
-    image.src = url;
-    await image.decode();
-    return { image, bounds };
-  } finally { URL.revokeObjectURL(url); }
+  return { image: await decode(await response.blob()), bounds };
 }
 
 export function useReplayPictures(captureId, cut, frames) {

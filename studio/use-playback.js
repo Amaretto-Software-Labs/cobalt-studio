@@ -9,6 +9,7 @@ import { loadTextFont } from './text-layers.mjs';
 import { beatAt } from './project.js';
 import { FPS, outputSize, renderFrame, sourceTimeAt } from './composition.mjs';
 import { useReplayPictures } from './preview-replay.js';
+import { isDepthAnimation } from './element-animations.mjs';
 
 const noAudio = [];
 const noReplayFrames = [];
@@ -91,7 +92,9 @@ export function usePlayback(capture, cut) {
     if (replayStep === null) return noReplayFrames;
     const { width, height } = outputSize(cut);
     // Keep room for the current picture and Chromium's higher-resolution tilted frames.
-    const ahead = playing ? Math.max(1, Math.min(4, Math.floor(64 * 1024 * 1024 / (width * height * 9)) - 1)) : 0;
+    const hasDepth = cut.shots.some(shot => shot.elementAnimations?.some(isDepthAnimation));
+    const bytesPerPixel = hasDepth ? 17 : 9;
+    const ahead = playing ? Math.max(1, Math.min(4, Math.floor(64 * 1024 * 1024 / (width * height * bytesPerPixel)) - 1)) : 0;
     return Array.from({ length: ahead + 1 }, (_, index) => replayStep + index).filter(needsReplay);
   }, [cut, replayStep, needsReplay, playing]);
   const replay = useReplayPictures(canReplay && hasAnimations ? capture.id : null, cut, replayFrames);
@@ -218,7 +221,7 @@ export function usePlayback(capture, cut) {
       try {
         renderFrame(canvas.current.getContext('2d'), requestsReplay ? replayPicture.image : needsRaw ? source : null,
           capture, cut, sampleTime, requestsReplay ? replayPicture.bounds : undefined,
-          background?.id === backgroundId ? background?.image : undefined, players.current);
+          background?.id === backgroundId ? background?.image : undefined, players.current, replayPicture?.depthLayers);
         if (requestsReplay) paintedReplay.current = { capture, cut, frame };
       } catch (error) {
         pause();

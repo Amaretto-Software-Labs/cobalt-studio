@@ -128,3 +128,66 @@ test('named UI elements reveal their native background and seek reproducibly in 
   assert.ok(encoded[1] > 165 && encoded[0] < 20, 'the first encoded frame agrees with the replay source');
   assert.ok(encoded[8 * 3] > 210 && encoded[8 * 3 + 1] < 20, 'the settled encoded frame agrees with the replay source');
 });
+
+test('angled replay lifts distinct transparent element planes and exports the same geometry', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-element-depth-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 }, colorScheme: 'dark' });
+  await page.setContent(`<style>
+    html { color-scheme: dark; }
+    body { margin: 0; background: rgb(0 168 0); }
+    div { position: absolute; width: 42px; height: 32px; border-radius: 6px; }
+    #red { left: 260px; top: 150px; background: rgb(235 0 0); }
+    #blue { left: 340px; top: 184px; background: rgb(0 0 235); }
+  </style><div id="red" data-studio-element="red"></div><div id="blue" data-studio-element="blue"></div>`);
+  await beginUiRecording(page);
+  await beginElementCapture(page);
+  const start = await page.evaluate(() => Date.now());
+  const elements = await readUiElements(page, { origin: start, clipStart: 0 });
+  const sha = await saveUiRecording(page, dir, start, async () => ({}));
+  const capture = { width: 640, height: 360, duration: 7 / 24, uiReplaySha256: sha,
+    timeline: [{ id: 'one', caption: '', start: 0, end: 7 / 24, elements }] };
+  const cut = createCuts(capture).main;
+  const shot = cut.shots[0];
+  Object.assign(shot, { tiltX: 16, tiltY: 41, elementAnimations: [
+    { id: 'explode', targets: ['blue', 'red'], preset: 'explode', depth: 1, startFrame: 0, durationFrames: 6, liftFrames: 2, returnFrames: 2 },
+    { id: 'lift', targets: ['red'], preset: 'lift', depth: 1, startFrame: 2, durationFrames: 2, liftFrames: 0, returnFrames: 0 },
+  ] });
+  const videoPath = path.join(dir, 'demo.mp4');
+  const render = await openUiReplay(browser, videoPath, capture, cut);
+  const flat = await render(0);
+  assert.equal(flat.depthLayers, undefined);
+  const split = await render(1 / 24);
+  assert.deepEqual(split.depthLayers.map(layer => [layer.target, layer.depth]), [['blue', 1 / 12], ['red', 1 / 6]]);
+  const raised = await render(2 / 24);
+  assert.deepEqual(raised.depthLayers.map(layer => [layer.target, layer.depth]), [['blue', 1 / 6], ['red', 1]]);
+  assert.equal((await render(6 / 24)).data, flat.data);
+  assert.deepEqual(await render(2 / 24), raised);
+
+  function pixel(bytes, x, y, input = 'pipe:0', frame = 0) {
+    return execFileSync('ffmpeg', ['-v', 'error', '-i', input, '-vf',
+      `select=eq(n\\,${frame}),format=rgba,crop=1:1:${Math.round(x)}:${Math.round(y)}`,
+      '-frames:v', '1', '-pix_fmt', 'rgba', '-f', 'rawvideo', '-'], { input: bytes });
+  }
+  const red = raised.depthLayers.find(layer => layer.target === 'red');
+  const redBytes = Buffer.from(red.data, 'base64');
+  const imageBase = Buffer.from(raised.data, 'base64');
+  assert.deepEqual([...pixel(redBytes, 3, 3)], [0, 0, 0, 0], 'layer padding carries no rectangle of page background');
+  assert.deepEqual([...pixel(redBytes, (281 - red.bounds.x) * 3, (166 - red.bounds.y) * 3)], [235, 0, 0, 255]);
+  assert.deepEqual([...pixel(imageBase, 281 * 3, 166 * 3)], [0, 168, 0, 255], 'the plane under the lifted card is repainted');
+
+  const outputPath = path.join(dir, 'angled-depth.mp4');
+  await exportCut({ capture, cut, videoPath, outputPath });
+  const mapping = filmProjection(capture, shotAt(capture, cut, 2 / 24), cut);
+  const at = (location, frame) => pixel(undefined, location.x, location.y, outputPath, frame);
+  const redRaised = at(mapping.sourceToFilm(281 / 640, 166 / 360, 1), 2);
+  const redGround = at(mapping.sourceToFilm(281 / 640, 166 / 360), 2);
+  const blueRaised = at(mapping.sourceToFilm(361 / 640, 200 / 360, 1 / 6), 2);
+  const redReturned = at(mapping.sourceToFilm(281 / 640, 166 / 360), 6);
+  assert.ok(redRaised[0] > 200 && redRaised[1] < 30, 'raised card is independently projected');
+  assert.ok(redGround[0] < 30 && redGround[1] > 130, 'ground position has no duplicate or hole');
+  assert.ok(blueRaised[2] > 200 && blueRaised[1] < 30, 'the second card is rendered on its own depth plane');
+  assert.ok(redReturned[0] > 200 && redReturned[1] < 30, 'the elevated element returns to its recorded location');
+});
