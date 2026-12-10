@@ -79,10 +79,10 @@ export async function openFramePage(browser, size, background) {
     window.renderCutFrames = async (input, frame, capture, cut) => {
       await Promise.all(radiantPresets(cut).map(loadRadiantPreset));
       const frames = [];
-      async function decode(data) {
+      async function decode(data, options) {
         const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(data) :
           Uint8Array.from(atob(data), character => character.charCodeAt(0));
-        return createImageBitmap(new Blob([bytes]));
+        return createImageBitmap(new Blob([bytes]), options);
       }
       for (const [index, { data, bounds, layers = [], depthLayers = [] }] of input.entries()) {
         const source = data ? await decode(data) : null;
@@ -90,7 +90,10 @@ export async function openFramePage(browser, size, background) {
         const depthPictures = [];
         try {
           for (const layer of layers) videos.set(layer.id, await decode(layer.data));
-          for (const { data, ...layer } of depthLayers) depthPictures.push({ ...layer, image: await decode(data) });
+          // WebGL samples straight alpha here. ImageBitmap controls premultiplication at decode time.
+          for (const { data, ...layer } of depthLayers) {
+            depthPictures.push({ ...layer, image: await decode(data, { premultiplyAlpha: 'none' }) });
+          }
           renderFrame(ctx, source, capture, cut, (frame + index) / FPS, bounds, background, videos, depthPictures);
           frames.push(canvas.toDataURL('image/jpeg', 0.96).split(',')[1]);
         } finally {
