@@ -47,7 +47,6 @@ export async function beginElementCapture(page) {
       const duplicates = new Set();
       for (const element of document.querySelectorAll('[data-studio-element]')) {
         const id = element.getAttribute('data-studio-element');
-        if (current.has(id)) { duplicates.add(id); continue; }
         if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
         const rect = element.getBoundingClientRect();
         const x = Math.max(0, rect.left);
@@ -55,6 +54,7 @@ export async function beginElementCapture(page) {
         const width = Math.min(innerWidth, rect.right) - x;
         const height = Math.min(innerHeight, rect.bottom) - y;
         if (width <= 0 || height <= 0) continue;
+        if (current.has(id)) { duplicates.add(id); continue; }
         const label = element.getAttribute('data-studio-label')?.trim().slice(0, 120) || id;
         current.set(id, { id, label, x: x / innerWidth, y: y / innerHeight, width: width / innerWidth, height: height / innerHeight });
       }
@@ -128,9 +128,12 @@ export async function openUiReplay(browser, videoPath, sourceCapture, cut) {
     let isolation;
     window.setDepthIsolation = selectors => {
       if (!isolation) return;
-      const { doc, styles, targets } = isolation;
+      const { doc, styles, targets, marker, inline } = isolation;
+      for (const [element, value] of inline) element.style.setProperty('visibility', value, 'important');
+      inline.clear();
       if (selectors === null) {
         doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter(sheet => sheet !== styles);
+        for (const { element } of targets.values()) element.removeAttribute(marker);
         document.documentElement.classList.remove('studio-depth-isolated');
         isolation = undefined;
         return;
@@ -141,6 +144,13 @@ export async function openUiReplay(browser, videoPath, sourceCapture, cut) {
         doc.defaultView.getComputedStyle(doc.documentElement).colorScheme);
       document.documentElement.classList.toggle('studio-depth-isolated', Boolean(shown));
       const hidden = [...targets.values()].filter(target => target !== shown && (!shown || shown.element.contains(target.element)));
+      // Inline important declarations outrank the masking stylesheet.
+      for (const element of doc.querySelectorAll('[style*="visibility" i]')) {
+        const hiddenByPass = (shown && !shown.element.contains(element)) || hidden.some(target => target.element.contains(element));
+        if (!hiddenByPass || element.style?.getPropertyPriority('visibility') !== 'important') continue;
+        inline.set(element, element.style.getPropertyValue('visibility'));
+        element.style.setProperty('visibility', 'hidden', 'important');
+      }
       const hide = selector => `${selector}, ${selector}::before, ${selector}::after`;
       const rules = hidden.map(({ selector }) => hide(`:is(${selector}, ${selector} *)`));
       if (shown) rules.push(hide(`:not(:is(${shown.selector}, ${shown.selector} *))`));
@@ -180,6 +190,7 @@ export async function openUiReplay(browser, videoPath, sourceCapture, cut) {
         }
       }
       const targets = new Map();
+      let marker;
       const layers = [];
       for (const [target, depth] of depths) {
         const selector = `[data-studio-element="${CSS.escape(target)}"]`;
@@ -193,13 +204,18 @@ export async function openUiReplay(browser, videoPath, sourceCapture, cut) {
         const width = Math.min(doc.defaultView.innerWidth, Math.ceil(rect.right + 24)) - x;
         const height = Math.min(doc.defaultView.innerHeight, Math.ceil(rect.bottom + 24)) - y;
         if (rect.width <= 0 || rect.height <= 0 || width <= 0 || height <= 0) continue;
-        targets.set(target, { selector, element: elements[0] });
+        if (!marker) {
+          do { marker = 'data-studio-depth-' + crypto.getRandomValues(new Uint32Array(1))[0]; }
+          while (doc.querySelector(`[${marker}]`));
+        }
+        elements[0].setAttribute(marker, String(targets.size));
+        targets.set(target, { selector: `[${marker}="${targets.size}"]`, element: elements[0] });
         layers.push({ target, depth, bounds: { x, y, width, height } });
       }
       if (layers.length) {
         const styles = new doc.defaultView.CSSStyleSheet();
         doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, styles];
-        isolation = { doc, styles, targets };
+        isolation = { doc, styles, targets, marker, inline: new Map() };
       }
       return layers;
     };

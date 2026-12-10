@@ -141,7 +141,9 @@ test('angled replay lifts distinct transparent element planes and exports the sa
     div { position: absolute; width: 42px; height: 32px; border-radius: 6px; }
     #red { left: 260px; top: 150px; background: rgb(235 0 0); }
     #blue { left: 340px; top: 184px; background: rgb(0 0 235); }
-  </style><div id="red" data-studio-element="red"></div><div id="blue" data-studio-element="blue"></div>`);
+    #hidden { left: 242px; top: 150px; width: 15px; background: rgb(235 0 235); visibility: hidden; }
+  </style><div id="red" data-studio-element="red" style="visibility:visible!important"></div>
+    <div id="hidden" data-studio-element="red"></div><div id="blue" data-studio-element="blue"></div>`);
   await beginUiRecording(page);
   await beginElementCapture(page);
   const start = await page.evaluate(() => Date.now());
@@ -175,6 +177,8 @@ test('angled replay lifts distinct transparent element planes and exports the sa
   const redBytes = Buffer.from(red.data, 'base64');
   const imageBase = Buffer.from(raised.data, 'base64');
   assert.deepEqual([...pixel(redBytes, 3, 3)], [0, 0, 0, 0], 'layer padding carries no rectangle of page background');
+  assert.deepEqual([...pixel(redBytes, (249 - red.bounds.x) * 3, (166 - red.bounds.y) * 3)], [0, 0, 0, 0],
+    'a hidden duplicate marker is excluded from the visible element layer');
   assert.deepEqual([...pixel(redBytes, (281 - red.bounds.x) * 3, (166 - red.bounds.y) * 3)], [235, 0, 0, 255]);
   assert.deepEqual([...pixel(imageBase, 281 * 3, 166 * 3)], [0, 168, 0, 255], 'the plane under the lifted card is repainted');
 
