@@ -123,7 +123,11 @@ export async function openUiReplay(browser, videoPath, sourceCapture, cut) {
   ` });
   await page.addScriptTag({ path: bundle });
   await page.evaluate(({ events, start }) => {
-    const player = new rrweb.Replayer(events, { mouseTail: false, useVirtualDom: false, pauseAnimation: false });
+    const player = new rrweb.Replayer(events, { mouseTail: false, useVirtualDom: false, pauseAnimation: false, triggerFocus: false });
+    const { EventType, IncrementalSource, MouseInteractions } = rrweb;
+    const focusEvents = events.filter(event => event.type === EventType.FullSnapshot ||
+      (event.type === EventType.IncrementalSnapshot && event.data.source === IncrementalSource.MouseInteraction &&
+      [MouseInteractions.Focus, MouseInteractions.Blur].includes(event.data.type)));
     const animationStarts = new WeakMap();
     let authored = [];
     let isolation;
@@ -164,10 +168,25 @@ export async function openUiReplay(browser, videoPath, sourceCapture, cut) {
       for (const animation of authored) animation.cancel();
       authored = [];
       window.setDepthIsolation(null);
-      player.pause(Math.max(1, start - events[0].timestamp + time * 1000));
+      const timestamp = Math.max(events[0].timestamp + 1, start + time * 1000);
+      player.pause(timestamp - events[0].timestamp);
       const doc = document.querySelector('iframe').contentDocument;
+      // Restore the recorded focus even when the path to this frame removed it from the iframe.
+      const focus = focusEvents.findLast(event => event.timestamp <= timestamp);
+      const target = focus?.type === EventType.IncrementalSnapshot && focus.data.type === MouseInteractions.Focus
+        ? player.getMirror().getNode(focus.data.id) : null;
+      if (doc.activeElement !== target) {
+        doc.activeElement?.blur();
+        if (target?.isConnected) target.focus?.({ preventScroll: true });
+      }
       await doc.fonts.ready;
       for (const animation of doc.getAnimations()) {
+        // rrweb applies recorded DOM changes in batches. Let CSS resolve to the recorded
+        // style without depending on which earlier frames started a native transition.
+        if (animation instanceof doc.defaultView.CSSTransition) {
+          animation.cancel();
+          continue;
+        }
         if (!animationStarts.has(animation)) {
           animationStarts.set(animation, time);
           animation.pause();

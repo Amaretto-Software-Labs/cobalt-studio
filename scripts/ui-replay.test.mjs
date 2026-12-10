@@ -262,3 +262,54 @@ test('angled replay lifts distinct transparent element planes and exports the sa
   assert.ok(exportedChild[0] > 200 && exportedChild[1] < 30, 'MP4 shows the isolated child at its attached 3D position');
   assert.ok(exportedParent[1] > 145 && exportedParent[0] < 20, 'MP4 repaints the parent plate beneath the breakout');
 });
+
+test('UI transition and focus pixels agree when a recorded frame is sought directly or stepped through', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-replay-parity-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  await page.setContent(`<style>
+    body { margin: 0; background: black; }
+    button { position: absolute; inset: 100px auto auto 100px; width: 200px; height: 100px;
+      border: 0; background: red; transition: background-color 60s linear; }
+    button.changed { background: blue; }
+    button:focus { outline: 8px solid lime; }
+  </style><button></button>`);
+  await beginUiRecording(page);
+  const start = await page.evaluate(() => Date.now());
+  await page.waitForTimeout(70);
+  const changedAt = await page.locator('button').evaluate(element => {
+    element.focus();
+    element.classList.add('changed');
+    return Date.now();
+  });
+  await page.waitForTimeout(80);
+  const blurredAt = await page.locator('button').evaluate(element => { element.blur(); return Date.now(); });
+  const sha = await saveUiRecording(page, dir, start, async () => ({}));
+  const duration = (blurredAt - start) / 1000 + 0.1;
+  const capture = { width: 640, height: 360, duration, uiReplaySha256: sha,
+    timeline: [{ id: 'one', caption: '', start: 0 }] };
+  const cut = createCuts(capture).main;
+  const media = path.join(dir, 'demo.mp4');
+  const direct = await openUiReplay(browser, media, capture, cut);
+  const stepped = await openUiReplay(browser, media, capture, cut);
+  const changed = (changedAt - start) / 1000 + 0.025;
+  const blurred = (blurredAt - start) / 1000 + 0.025;
+  const before = await stepped(0);
+  await stepped(Math.max(0, changed - 0.05));
+  const after = await stepped(changed);
+  assert.equal(after.data, (await direct(changed)).data);
+  assert.equal((await stepped(blurred)).data, (await direct(blurred)).data);
+  assert.equal((await stepped(changed)).data, after.data);
+
+  function sample(frame, x, y) {
+    return [...execFileSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-vf',
+      `format=rgb24,crop=1:1:${x * 2}:${y * 2}`, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'],
+    { input: Buffer.from(frame.data, 'base64') })];
+  }
+  assert.deepEqual(sample(before, 200, 125), [255, 0, 0]);
+  assert.deepEqual(sample(after, 200, 125), [0, 0, 255]);
+  assert.deepEqual(sample(after, 95, 125), [0, 255, 0]);
+  assert.deepEqual(sample(await direct(blurred), 95, 125), [0, 0, 0]);
+});
