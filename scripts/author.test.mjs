@@ -753,20 +753,28 @@ test('dragging the XY square tracks the pointer across the recording at fixed zo
     if (orbit) await surface.press('ArrowDown');
     const before = await pan();
     const grip = page.locator('[data-handle="panXY"]');
-    const center = await grip.evaluate(polygon => {
-      const corners = Array.from(polygon.points, p => p.matrixTransform(polygon.getScreenCTM()));
-      return { x: corners.reduce((sum, p) => sum + p.x / 4, 0), y: corners.reduce((sum, p) => sum + p.y / 4, 0) };
-    });
-    assert.ok(await grip.evaluate((el, p) => document.elementFromPoint(p.x, p.y) === el, center));
+    let center;
+    await expect.poll(async () => {
+      center = await grip.evaluate(polygon => {
+        const matrix = polygon.getScreenCTM();
+        const corners = Array.from(polygon.points, point => point.matrixTransform(matrix));
+        const x = corners.reduce((sum, point) => sum + point.x / 4, 0);
+        const y = corners.reduce((sum, point) => sum + point.y / 4, 0);
+        return document.elementFromPoint(x, y) === polygon ? { x, y } : null;
+      });
+      return center !== null;
+    }).toBe(true);
     await page.mouse.move(center.x, center.y);
     await page.mouse.down();
     await page.mouse.move(center.x + 14, center.y - 5, { steps: 4 });
     await page.mouse.up();
-    const after = await pan();
-    assert.notEqual(after[0], before[0]);
-    assert.notEqual(after[1], before[1]);
+    await expect.poll(async () => {
+      const after = await pan();
+      return after[0] !== before[0] && after[1] !== before[1];
+    }).toBe(true);
     assert.deepEqual(await fixed(), original);
-    assert.ok(await grip.evaluate((el, p) => document.elementFromPoint(p.x + 14, p.y - 5) === el, center));
+    await expect.poll(() => grip.evaluate((polygon, point) =>
+      document.elementFromPoint(point.x + 14, point.y - 5) === polygon, center)).toBe(true);
   }
 });
 
@@ -2258,4 +2266,553 @@ test('named presentations preserve pending edits and can be created, duplicated,
   await expect(picker).toHaveText('Main');
   const project = await (await page.request.get(origin + '/api/project')).json();
   assert.deepEqual(Object.values(project.cuts).map(cut => cut.title), ['Main', 'Alternative']);
+});
+
+async function openElementStudio(t, extraMarkup = '') {
+  const directory = await mkdtemp(path.join(tmpdir(), 'studio-element-editor-'));
+  const cleanup = [() => rm(directory, { recursive: true, force: true })];
+  t.after(async () => {
+    for (const dispose of cleanup.reverse()) await dispose();
+  });
+  const stage = path.join(directory, 'stage');
+  const take = path.join(directory, 'take');
+  const storyboard = path.join(directory, 'script.json');
+  await mkdir(stage);
+  await Promise.all([
+    writeFile(path.join(stage, 'index.html'), `<!doctype html>
+      <style>body{display:grid;place-items:center;min-height:100vh;margin:0} button{padding:20px 60px}</style>
+      <button data-studio-element="review" data-studio-label="Review changes">Review changes</button>${extraMarkup}`),
+    writeFile(storyboard, JSON.stringify({
+      version: 1, title: 'Review changes', viewport: { width: 640, height: 360 }, start: '/',
+      ready: { role: 'button', name: 'Review changes' },
+      clips: [{ id: 'review', action: 'expectText', text: 'Review changes', hold: 1700 }],
+    })),
+  ]);
+  execFileSync(process.execPath, ['scripts/record.mjs', storyboard, take], {
+    cwd: root, env: { ...process.env, STUDIO_STAGE_DIR: stage, STUDIO_CAPTURE_MODE: 'dom' }, timeout: 20000,
+  });
+  const origin = await startAuthor(path.join(directory, 'project'), take, dispose => cleanup.push(dispose));
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  cleanup.push(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(10000);
+  page.setDefaultNavigationTimeout(30000);
+  await page.goto(origin);
+  await page.waitForLoadState('networkidle');
+  return { page, origin };
+}
+
+test('pick a captured element and edit its clip animation with timeline history', { timeout: 50000 }, async t => {
+  const { page, origin } = await openElementStudio(t);
+  const { capture } = await (await page.request.get(origin + '/api/project')).json();
+  const firstFrame = capture.timeline[0].elements[0].firstFrame ?? 0;
+  const seconds = frame => String(Number((frame / 24).toFixed(3)));
+  const initialTime = seconds(firstFrame);
+  const movedTime = seconds(firstFrame + 1);
+  await page.getByRole('button', { name: 'Pick element', exact: true }).click();
+  await page.getByRole('button', { name: 'Select Review changes', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Captured element' })).toHaveText('Review changes');
+  await page.getByRole('button', { name: 'Add animation' }).click();
+  await page.getByRole('combobox', { name: 'Animation preset' }).click();
+  await page.getByRole('option', { name: 'Pulse', exact: true }).click();
+
+  const animation = page.getByRole('button', { name: 'Pulse on Review changes', exact: true });
+  await expect(animation).toBeVisible();
+  const start = page.getByRole('spinbutton', { name: 'Start in clip (s)', exact: true });
+  await expect(start).toHaveValue(initialTime);
+  await animation.press('ArrowRight');
+  await expect(start).toHaveValue(movedTime);
+  await page.getByRole('button', { name: 'Undo edit' }).click();
+  await expect(start).toHaveValue(initialTime);
+  await page.getByRole('button', { name: 'Redo edit' }).click();
+  await expect(start).toHaveValue(movedTime);
+
+  const bar = await animation.boundingBox();
+  await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bar.x + bar.width / 2 + 70, bar.y + bar.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(start).not.toHaveValue(movedTime);
+  await page.getByRole('button', { name: 'Undo edit' }).click();
+  await expect(start).toHaveValue(movedTime);
+
+  const duration = page.getByRole('spinbutton', { name: 'Duration (s)', exact: true });
+  await duration.fill('0.5');
+  await duration.press('Enter');
+  await saveProject(page);
+  await page.reload();
+  await animation.click();
+  await expect(start).toHaveValue(movedTime);
+  await expect(duration).toHaveValue('0.5');
+  await page.getByRole('button', { name: 'Remove animation' }).click();
+  await expect(animation).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo edit' }).click();
+  await expect(animation).toBeVisible();
+});
+
+test('Stage clips alpha-silhouette cast shadows to the recording plane', async t => {
+  const { page, origin } = await openStudio(t);
+  await page.goto(origin);
+  const samples = await page.evaluate(async () => {
+    const { renderStage, cameraGeometry, WIDTH, HEIGHT } = await import('/stage-renderer.mjs');
+    const { elementShadow } = await import('/element-depth.mjs');
+    const capture = { width: 640, height: 360 };
+    const shot = { zoom: 1, focusX: .5, focusY: .5, tiltX: 0, tiltY: 0 };
+    const cut = { cameraStyle: 'flat' };
+    const geometry = cameraGeometry(capture, cut, shot);
+    const project = ([x, y, z]) => [500 + x * 150, 300 - y * 120 - z * 170];
+    const theme = { scheme: 'light', panel: '#ddd', canvas: '#eee', input: '#fff', border: '#ccc', textMuted: '#666' };
+    const canvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
+    const plate = canvas(capture.width, capture.height);
+    plate.getContext('2d').fillStyle = '#fff';
+    plate.getContext('2d').fillRect(0, 0, plate.width, plate.height);
+    const panel = canvas(210, 170);
+    const ink = panel.getContext('2d');
+    ink.fillStyle = '#ff00f5';
+    ink.fillRect(0, 0, panel.width, panel.height);
+    ink.clearRect(55, 45, 100, 80);
+    const edge = canvas(65, 110);
+    edge.getContext('2d').fillRect(0, 0, edge.width, edge.height);
+    const layers = [
+      { target: 'panel', bounds: { x: 120, y: 170, width: 210, height: 170 }, image: panel },
+      { target: 'edge', bounds: { x: 575, y: 210, width: 65, height: 110 }, image: edge },
+    ];
+    const draw = depth => {
+      const ctx = canvas(WIDTH, HEIGHT).getContext('2d');
+      renderStage(ctx, plate, capture, shot, 0, project, geometry, theme, layers,
+        new Map(depth ? layers.map(layer => [layer.target, depth]) : []));
+      return (x, y) => {
+        const [px, py] = project(geometry.plane.point(x / capture.width, y / capture.height));
+        return ctx.getImageData(Math.round(px), Math.round(py), 1, 1).data[1];
+      };
+    };
+    const ground = draw(0);
+    const halfway = draw(.5);
+    const shaded = draw(1);
+    const shadow = elementShadow(1);
+    const dx = shadow.x * capture.height;
+    const dy = shadow.y * capture.height;
+    const darkening = (x, y) => ground(x, y) - shaded(x, y);
+    return {
+      opaque: darkening(145 + dx, 195 + dy),
+      hole: darkening(220 + dx, 255 + dy),
+      insideEdge: darkening(634, 280 + dy),
+      travel: halfway(634, 356) - shaded(634, 356),
+      outsideEdge: darkening(647, 280 + dy),
+    };
+  });
+  assert.ok(samples.opaque > 15, JSON.stringify(samples));
+  assert.ok(samples.hole < 5, JSON.stringify(samples));
+  assert.ok(samples.insideEdge > 15, JSON.stringify(samples));
+  assert.ok(samples.travel > 15, JSON.stringify(samples));
+  assert.equal(samples.outsideEdge, 0, JSON.stringify(samples));
+});
+
+test('explode selected Stage layers and edit their depth, order and timing', { timeout: 50000 }, async t => {
+  const { page, origin } = await openElementStudio(t,
+    '<button data-studio-element="checklist" data-studio-label="Checklist" style="background:#ff00f5">Checklist</button>');
+  const raisedPixels = () => page.locator('#stage-pane canvas').evaluate(canvas => {
+    const { width, height } = canvas;
+    const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+    let count = 0;
+    let rowSum = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 220 && pixels[i + 1] < 55 && pixels[i + 2] > 200) {
+        count++;
+        rowSum += Math.floor(i / 4 / width);
+      }
+    }
+    return { width, count, y: count ? rowSum / count : 0 };
+  });
+  await expect.poll(async () => (await raisedPixels()).count).toBeGreaterThan(30);
+  const ground = await raisedPixels();
+  await page.getByRole('button', { name: 'Stage', exact: true }).click();
+  await expect.poll(async () => (await raisedPixels()).width).toBeGreaterThan(ground.width + 100);
+  await expect.poll(async () => (await raisedPixels()).count).toBeGreaterThan(30);
+  const stageGround = await raisedPixels();
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  await page.getByRole('slider', { name: 'Zoom', exact: true }).press('End');
+  await page.getByRole('button', { name: 'Pick element', exact: true }).click();
+  await page.getByRole('button', { name: 'Select Review changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Select Checklist', exact: true }).click({ modifiers: ['Shift'] });
+  const replay = page.waitForResponse(response => response.url().endsWith('/api/replay-frame') &&
+    response.ok() && response.headers()['content-type']?.startsWith('application/json'));
+  await page.getByRole('button', { name: 'Explode', exact: true }).click();
+  assert.ok((await (await replay).json()).stageData, 'A cropped Film shot includes the full Stage replay underlay.');
+  await expect.poll(async () => {
+    const raised = await raisedPixels();
+    return raised.count > 30 && raised.y < ground.y - 2;
+  }).toBe(true);
+  await page.getByRole('button', { name: 'Stage', exact: true }).click();
+  await expect.poll(async () => {
+    const raised = await raisedPixels();
+    return raised.count > 30 && raised.y < stageGround.y - 2;
+  }).toBe(true);
+
+  const elevated = await raisedPixels();
+  const angle = page.getByRole('combobox', { name: 'Stage angle' });
+  await angle.click();
+  await page.getByRole('option', { name: 'Front', exact: true }).click();
+  await expect.poll(async () => {
+    const changed = await raisedPixels();
+    return changed.count > 30 && Math.abs(changed.y - elevated.y) > 2;
+  }).toBe(true);
+  await angle.click();
+  await page.getByRole('option', { name: 'Perspective', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  const order = page.getByRole('list', { name: 'Layer order' });
+  await expect(order.getByRole('listitem')).toHaveText(['Review changes', 'Checklist']);
+  await order.getByRole('button', { name: 'Move Checklist up' }).click();
+  await expect(order.getByRole('listitem')).toHaveText(['Checklist', 'Review changes']);
+
+  const spacing = page.getByRole('slider', { name: 'Layer spacing', exact: true });
+  const handle = page.getByRole('slider', { name: 'Z: layer spacing', exact: true });
+  await expect(spacing).toHaveValue('0.5');
+  const outline = page.getByRole('button', { name: 'Select Review changes', exact: true });
+  const points = await outline.getAttribute('points');
+  await handle.press('ArrowUp');
+  await expect(spacing).toHaveValue('0.55');
+  await expect(outline).not.toHaveAttribute('points', points);
+  const laidOut = await raisedPixels();
+  const end = await handle.locator('circle').boundingBox();
+  let unblockReplay;
+  const delayed = new Promise(resolve => { unblockReplay = resolve; });
+  const replayRoute = '**/api/replay-frame';
+  await page.route(replayRoute, async route => {
+    await delayed;
+    await route.continue().catch(() => {});
+  });
+  try {
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2 - 20, { steps: 4 });
+    await page.mouse.up();
+    await expect(spacing).not.toHaveValue('0.55');
+    await expect.poll(async () => {
+      const lifted = await raisedPixels();
+      return lifted.count > 30 && lifted.y < laidOut.y - 1;
+    }).toBe(true);
+  } finally {
+    unblockReplay();
+    await page.unroute(replayRoute);
+  }
+  await page.getByRole('button', { name: 'Undo edit' }).click();
+  await expect(spacing).toHaveValue('0.55');
+
+  const liftTime = page.getByRole('spinbutton', { name: 'Lift time (s)', exact: true });
+  const holdTime = page.getByRole('spinbutton', { name: 'Hold time (s)', exact: true });
+  const durationTime = page.getByRole('spinbutton', { name: 'Duration (s)', exact: true });
+  const returnTime = page.getByRole('spinbutton', { name: 'Return time (s)', exact: true });
+  const getFrames = async field => Math.round(Number(await field.inputValue()) * 24);
+  const initialDuration = await getFrames(durationTime);
+  const returnFrames = await getFrames(returnTime);
+  await liftTime.fill('0.125');
+  await liftTime.press('Enter');
+  await expect.poll(() => getFrames(holdTime)).toBe(initialDuration - 3 - returnFrames);
+  await holdTime.fill('0.5');
+  await holdTime.press('Enter');
+  const expectedDuration = 3 + 12 + returnFrames;
+  await expect.poll(() => getFrames(durationTime)).toBe(expectedDuration);
+  const bar = page.getByRole('button', { name: 'Explode on Checklist, Review changes', exact: true });
+  const start = page.getByRole('spinbutton', { name: 'Start in clip (s)', exact: true });
+  const expectedStart = Math.round(Number(await start.inputValue()) * 24) + 1;
+  await bar.press('ArrowRight');
+  await saveProject(page);
+  const saved = await (await page.request.get(origin + '/api/project')).json();
+  const [explosion] = Object.values(saved.cuts)[0].shots[0].elementAnimations;
+  assert.equal(explosion.preset, 'explode');
+  assert.deepEqual(explosion.targets, ['checklist', 'review']);
+  assert.equal(explosion.depth, .55);
+  assert.equal(explosion.startFrame, expectedStart);
+  assert.equal(explosion.liftFrames, 3);
+  assert.equal(explosion.returnFrames, returnFrames);
+  assert.equal(explosion.durationFrames, expectedDuration);
+
+  await page.getByRole('button', { name: 'Lift', exact: true }).click();
+  await expect(page.getByRole('slider', { name: 'Z: lift height', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lift on Checklist, Review changes', exact: true })).toBeVisible();
+});
+
+test('element controls use the sampled frames of subframe clips', { timeout: 50000 }, async t => {
+  const { page, origin } = await openElementStudio(t);
+  const project = await (await page.request.get(origin + '/api/project')).json();
+  const [recorded] = project.capture.timeline;
+  const [element] = recorded.elements;
+  const elements = [{ ...element, firstFrame: 0, lastFrame: 0 }];
+  const animation = { id: 'one-frame-animation', target: element.id, preset: 'pulse', startFrame: 0, durationFrames: 1 };
+  project.capture.timeline = [
+    { ...recorded, id: 'first', start: 0, end: .020, actionAt: 0, elements },
+    { ...recorded, id: 'empty', start: .020, end: .035, actionAt: .020, elements },
+    { ...recorded, id: 'one-frame', start: .035, end: .045, actionAt: .035, elements },
+    { ...recorded, start: .045, actionAt: .045 },
+  ];
+  for (const cut of Object.values(project.cuts)) {
+    const [shot] = cut.shots;
+    cut.shots = [
+      { ...shot, beatId: 'first' },
+      { ...shot, beatId: 'empty' },
+      { ...shot, beatId: 'one-frame', elementAnimations: [animation] },
+      shot,
+    ];
+  }
+  await page.route('**/api/project', route => route.fulfill({ json: project }));
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  assert.deepEqual(pageErrors, []);
+  await page.getByRole('button', { name: 'Jump to clip 2', exact: true }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Captured element' }).click();
+  await page.getByRole('option', { name: 'Review changes', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add animation' })).toBeDisabled();
+
+  const bar = page.getByRole('button', { name: 'Pulse on Review changes', exact: true });
+  await bar.click();
+  await expect(page.locator('.transport-time span').first()).toHaveText('00:00.041');
+  await expect(page.getByRole('spinbutton', { name: 'Start in clip (s)' })).toHaveValue('0');
+  await expect(page.getByRole('spinbutton', { name: 'Duration (s)' })).toHaveValue('0.042');
+});
+
+test('a stdio agent previews and edits the open project and Studio undoes the batch', async t => {
+  const { page, origin } = await openElementStudio(t);
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
+  const client = new Client({ name: 'studio-integration-test', version: '1' });
+  await client.connect(new StdioClientTransport({
+    command: process.execPath, args: [path.join(root, 'scripts/element-mcp.mjs'), origin],
+  }));
+  t.after(() => client.close());
+  const call = (name, args) => client.callTool({ name, arguments: args });
+  const result = await call('inspect_clip', { clip: 'review', query: 'Review changes' });
+  const { clips, cut, revision } = JSON.parse(result.content[0].text);
+  assert.deepEqual(clips[0].elements.map(item => item.id), ['review']);
+  const edits = [{ cut, clip: 'review', upsert: [
+    { id: 'appear', target: 'review', preset: 'fade-in', startFrame: 0, durationFrames: 8 },
+    { id: 'emphasis', target: 'review', preset: 'pulse', startFrame: 12, durationFrames: 8 },
+  ] }];
+  const preview = await call('preview_frames', { cut, clip: 'review', frames: [0, 4], edits });
+  const samples = preview.content.filter(item => item.type === 'image');
+  assert.equal(samples.length, 2);
+  assert.notEqual(samples[0].data, samples[1].data);
+  await expect(page.getByRole('button', { name: 'Undo edit' })).toBeDisabled();
+  const args = { expectedRevision: revision, edits };
+  assert.deepEqual(JSON.parse((await call('apply_edits', args)).content[0].text).changedCuts, [cut]);
+  assert.deepEqual(JSON.parse((await call('apply_edits', args)).content[0].text).changedCuts, []);
+  const saved = async () => {
+    const project = await (await page.request.get(origin + '/api/project')).json();
+    return project.cuts[cut].shots[0].elementAnimations ?? [];
+  };
+  await expect.poll(saved).toEqual(edits[0].upsert);
+  await page.getByRole('button', { name: 'Undo edit' }).click();
+  await expect.poll(saved).toEqual([]);
+  await page.getByRole('button', { name: 'Redo edit' }).click();
+  await expect.poll(saved).toEqual(edits[0].upsert);
+});
+
+test('Film playback holds its clock and audio while replay frames buffer', { timeout: 50000 }, async t => {
+  const { page, origin } = await openElementStudio(t);
+  const asset = 'a'.repeat(64) + '.wav';
+  const wav = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+    '-f', 'wav', '-acodec', 'pcm_s16le', 'pipe:1']);
+  await page.route('**/api/project', async route => {
+    const response = await route.fetch();
+    const project = await response.json();
+    const cut = Object.values(project.cuts)[0];
+    cut.shots[0].elementAnimations = [{ id: 'appear', target: 'review', preset: 'fade-in', startFrame: 1, durationFrames: 2 }];
+    cut.audioClips = [
+      { id: 'voice', name: 'Voice.wav', asset, frames: 48, startFrame: 0, inFrame: 0, outFrame: 48, volume: 1, fadeIn: 0, fadeOut: 0 },
+    ];
+    await route.fulfill({ response, json: project });
+  });
+  await page.route('**/media/audio/' + asset, route => route.fulfill({ contentType: 'audio/wav', body: wav }));
+  let allowInitial, allowLater;
+  const initial = new Promise(resolve => { allowInitial = resolve; });
+  const later = new Promise(resolve => { allowLater = resolve; });
+  t.after(() => { allowInitial(); allowLater(); });
+  await page.route('**/api/replay-frame', async route => {
+    const { frame } = route.request().postDataJSON();
+    if (frame === 0) await initial;
+    if (frame === 5) await later;
+    await route.continue();
+  });
+  await page.addInitScript(() => {
+    window.filmFrames = [];
+    window.audioEvents = [];
+    const draw = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (...args) {
+      if (this.canvas.matches('#film-pane > canvas')) {
+        const playhead = document.querySelector('[aria-label="Playhead"]');
+        if (playhead) window.filmFrames.push(Math.round(Number(playhead.value) * 24));
+      }
+      return draw.apply(this, args);
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    const stop = AudioBufferSourceNode.prototype.stop;
+    AudioBufferSourceNode.prototype.start = function (when, offset, duration) {
+      window.audioEvents.push({ offset });
+      return start.call(this, when, offset, duration);
+    };
+    AudioBufferSourceNode.prototype.stop = function (...args) {
+      window.audioEvents.push({ stop: true });
+      return stop.apply(this, args);
+    };
+  });
+
+  await page.goto(origin);
+  await page.getByRole('button', { name: 'Film', exact: true }).click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const buffering = page.getByText('Buffering Film', { exact: false });
+  const playhead = page.getByRole('slider', { name: 'Playhead' });
+  await expect(buffering).toBeVisible();
+  await sleep(250);
+  await expect(playhead).toHaveValue('0');
+  assert.deepEqual(await page.evaluate(() => window.audioEvents), []);
+  allowInitial();
+
+  await expect.poll(() => page.evaluate(() => window.filmFrames.includes(4))).toBe(true);
+  await expect(buffering).toBeVisible();
+  const before = await playhead.inputValue();
+  const bufferedAudio = await page.evaluate(() => window.audioEvents);
+  assert.ok(bufferedAudio.some(event => event.offset !== undefined));
+  assert.equal(bufferedAudio.at(-1).stop, true);
+  await sleep(150);
+  await expect(playhead).toHaveValue(before);
+  assert.deepEqual(await page.evaluate(() => window.audioEvents), bufferedAudio);
+
+  allowLater();
+  await expect.poll(() => page.evaluate(() => window.filmFrames.includes(6))).toBe(true);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const frames = await page.evaluate(() => [...new Set(window.filmFrames)]);
+  assert.deepEqual(frames.slice(0, 7), [0, 1, 2, 3, 4, 5, 6], 'each Film frame commits in order even when rendering stalls');
+  const offsets = await page.evaluate(() => window.audioEvents.filter(event => !event.stop).map(event => event.offset));
+  assert.ok(offsets.some(offset => offset >= 4 / 24 && offset < 6 / 24), 'audio resumes near the buffered picture');
+});
+
+test('an embedded host must opt in to named element preview and editing', { timeout: 50000 }, async t => {
+  const { page, origin } = await openElementStudio(t);
+  await page.route('**/api/project', async route => {
+    const response = await route.fetch();
+    const project = await response.json();
+    Object.values(project.cuts)[0].shots[0].elementAnimations = [
+      { id: 'appear', target: 'review', preset: 'fade-in', startFrame: 0, durationFrames: 8 },
+    ];
+    await route.fulfill({ response, json: project });
+  });
+  let replayRequests = 0;
+  await page.route('**/api/replay-frame', route => {
+    replayRequests++;
+    return route.abort();
+  });
+  await page.addInitScript(() => { window.studioHost = { embedded: true }; });
+  await page.goto(origin);
+  await page.evaluate(async () => {
+    const { mountStudio } = await import('/main.jsx');
+    mountStudio(document.querySelector('#root'));
+  });
+  await page.getByRole('button', { name: 'Film', exact: true }).click();
+  await expect(page.getByText('Named element animations are unavailable in preview.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Fade in on Review changes', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(async () => Number(await page.getByRole('slider', { name: 'Playhead' }).inputValue())).toBeGreaterThan(.1);
+  assert.equal(replayRequests, 0);
+});
+
+test('projection surface can be authored with an imported video and no recorded take', async t => {
+  const { page, origin, directory } = await openStudio(t, null, { singlePresentation: true });
+  page.setDefaultTimeout(15000);
+  const video = path.join(directory, 'projection.mp4');
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=red:s=256x144:r=24:d=2',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', video]);
+  await page.goto(origin);
+  await expect(page.getByText('Surfaces', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Video', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add video' });
+  await dialog.locator('input[type=file]').setInputFiles(video);
+  await dialog.getByRole('radio', { name: 'New projection surface' }).check();
+  await dialog.getByRole('button', { name: 'Attach video' }).click();
+  const inspector = page.getByRole('complementary', { name: 'Projection surface inspector' });
+  await expect(inspector.getByRole('combobox', { name: 'Source type' })).toHaveText('Imported video');
+  await expect(page.getByText('Surfaces', { exact: true })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Timeline' }).getByText('Clips', { exact: true })).toBeVisible();
+  await expect(page.locator('.clip-group')).toHaveCount(0);
+  const surface = page.getByRole('button', { name: 'Select or move projection.mp4' });
+  await expect(surface).toBeVisible();
+  await expect.poll(() => page.locator('#film-pane canvas').evaluate(canvas => {
+    const [red, green] = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
+    return red - green;
+  })).toBeGreaterThan(80);
+  await expect.poll(() => page.locator('#stage-pane canvas').evaluate(canvas => {
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let redPixels = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] - pixels[i + 1] > 80) redPixels++;
+    }
+    return redPixels;
+  })).toBeGreaterThan(100);
+  const moveStart = await surface.boundingBox();
+  await page.mouse.move(moveStart.x + moveStart.width / 2, moveStart.y + moveStart.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(moveStart.x + moveStart.width / 2 + 25, moveStart.y + moveStart.height / 2 + 8, { steps: 4 });
+  await page.mouse.up();
+  await expect(inspector.getByLabel('Position X')).not.toHaveValue('0.5');
+  const depth = page.getByRole('button', { name: 'Move projection on Z' });
+  const depthStart = await depth.boundingBox();
+  await page.mouse.move(depthStart.x + depthStart.width / 2, depthStart.y + depthStart.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(depthStart.x + depthStart.width / 2, depthStart.y + depthStart.height / 2 - 16, { steps: 4 });
+  await page.mouse.up();
+  const depthValue = inspector.getByRole('spinbutton', { name: 'Depth', exact: true });
+  await expect(depthValue).not.toHaveValue('0');
+  const rotate = page.getByRole('button', { name: 'Rotate projection around Z' });
+  await rotate.focus();
+  await rotate.press('ArrowRight');
+  await expect(inspector.getByRole('spinbutton', { name: 'Rotation Z' })).toHaveValue('1');
+  const corner = page.getByRole('button', { name: 'Adjust projection corner 1' });
+  await corner.focus();
+  await corner.press('ArrowRight');
+  await inspector.getByRole('button', { name: 'Four-corner adjustment' }).click();
+  await expect(inspector.getByLabel('Corner 1 X')).toHaveValue('0.01');
+  await inspector.getByRole('button', { name: 'Add keyframe at playhead' }).click();
+  await expect(inspector.getByRole('button', { name: 'Remove keyframe at playhead' })).toBeVisible();
+  await inspector.getByRole('button', { name: 'Add focus key at playhead' }).click();
+  await expect(inspector.getByRole('button', { name: 'Remove focus key at playhead' })).toBeVisible();
+  await expect.poll(async () => {
+    const project = await (await page.request.get(origin + '/api/project')).json();
+    const cut = Object.values(project.cuts)[0];
+    return { surface: cut.projectionSurfaces?.[0], camera: cut.projectionCamera };
+  }, { timeout: 15000 }).toMatchObject({
+    surface: {
+      source: { type: 'video', video: { name: 'projection.mp4' } },
+      cornerPin: [[.01, 0], [1, 0], [1, 1], [0, 1]],
+      keyframes: [{ frame: 0, rotationZ: 1 }],
+      z: expect.any(Number),
+    },
+    camera: { focusKeys: [{ frame: 0 }] },
+  });
+
+  const setups = inspector.getByRole('button', { name: 'Surface setups', exact: true });
+  await setups.click();
+  const setupName = inspector.getByRole('textbox', { name: 'Surface setup name' });
+  await setupName.fill('Angled plate');
+  await setupName.press('Enter');
+  await expect(inspector.getByRole('combobox', { name: 'Apply surface setup' })).toHaveText('Angled plate');
+
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Projection surface', exact: true }).click();
+  await expect(dialog.getByRole('radio', { name: 'New projection surface' })).toBeChecked();
+  await dialog.locator('input[type=file]').setInputFiles(video);
+  await dialog.getByRole('button', { name: 'Attach video' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Surfaces 2', { exact: true })).toBeVisible();
+  await expect(inspector.getByRole('spinbutton', { name: 'Rotation Z' })).toHaveValue('0');
+  await inspector.getByRole('combobox', { name: 'Apply surface setup' }).click();
+  await page.getByRole('option', { name: 'Angled plate' }).click();
+  await expect(inspector.getByRole('spinbutton', { name: 'Rotation Z' })).toHaveValue('1');
+  await expect(inspector.getByRole('spinbutton', { name: 'Depth', exact: true })).not.toHaveValue('0');
+  await expect(inspector.getByRole('combobox', { name: 'Source type' })).toHaveText('Imported video');
 });

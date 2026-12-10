@@ -54,3 +54,25 @@
   padding: 2px 4px;
   font-size: 11px;
 }
+
+.stage-element {
+  cursor: pointer;
+  pointer-events: all;
+  fill: var(--color-canvas);
+  fill-opacity: 0.13;
+  stroke: var(--accent);
+  stroke-opacity: 0.65;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+.stage-element:hover, .stage-element:focus-visible, .stage-element[aria-pressed="true"] {
+  fill: var(--accent);
+  fill-opacity: 0.22;
+  stroke-opacity: 1;
+  stroke-width: 2px;
+  stroke-dasharray: none;
+}
+
+.element-depth-handle circle { pointer-events: visiblePainted; }
+.element-depth-handle:focus-visible { outline: none; }
+.element-depth-handle:focus-visible line:not(.hit-stroke) { stroke-width: 5px; }

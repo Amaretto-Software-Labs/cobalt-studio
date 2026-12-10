@@ -51,15 +51,15 @@ if args.library:
 files[Path("project/project.json")] = args.project / "project.json"
 if (args.project / "script-library.json").is_file():
     files[Path("project/script-library.json")] = args.project / "script-library.json"
-# Saved scripts may reference an audio asset removed from the current edit.
-scripts_with_audio = [project["storyboard"], project.get("scriptDraft", {})]
+# Include media still used by a saved script, even after its timeline clip was removed.
+scripts_with_media = [project["storyboard"], project.get("scriptDraft", {})]
 library_path = args.project / "script-library.json"
 if library_path.is_file():
-    scripts_with_audio.extend(entry["storyboard"] for entry in json.loads(library_path.read_text(encoding="utf-8")))
-audio_cuts = list(project["cuts"].values())
-for storyboard in scripts_with_audio:
-    audio_cuts.extend(storyboard.get("cuts", {}).values())
-for cut in audio_cuts:
+    scripts_with_media.extend(entry["storyboard"] for entry in json.loads(library_path.read_text(encoding="utf-8")))
+media_cuts = list(project["cuts"].values())
+for storyboard in scripts_with_media:
+    media_cuts.extend(storyboard.get("cuts", {}).values())
+for cut in media_cuts:
     for clip in cut.get("audioClips", []):
         asset = clip["asset"]
         if not isinstance(asset, str) or not re.fullmatch(r"[a-f0-9]{64}\.wav", asset):
@@ -68,8 +68,11 @@ for cut in audio_cuts:
             relative = Path("audio") / name
             files[Path("project") / relative] = args.project / relative
 
-for cut in project["cuts"].values():
-    videos = [shot["video"] for shot in cut["shots"] if "video" in shot]
+for cut in media_cuts:
+    videos = [shot["video"] for shot in cut.get("shots", []) if "video" in shot]
+    videos.extend(clip["video"] for clip in cut.get("pictureVideos", []))
+    videos.extend(surface["source"]["video"] for surface in cut.get("projectionSurfaces", [])
+                  if "video" in surface["source"])
     videos.extend(clip["video"] for lane in cut.get("videoLanes", []) for clip in lane)
     for video in videos:
         asset = video["asset"]
@@ -110,6 +113,8 @@ package["scripts"] = {
     "start": "node scripts/portable.mjs studio",
     "record": "node scripts/portable.mjs record",
     "headless": "node scripts/portable.mjs headless",
+    "elements": "node scripts/element-edits.mjs",
+    "mcp:elements": "node scripts/element-mcp.mjs",
     "test": 'node --test --test-concurrency=1 "scripts/*.test.mjs"',
 }
 

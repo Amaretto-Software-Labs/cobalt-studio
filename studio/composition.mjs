@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: MIT
+import { validateElementAnimations, validateElementAnimationTiming } from './element-animations.mjs';
+import { ELEMENT_LIFT_HEIGHT, elementShadow, elementShadowMask } from './element-depth.mjs';
 import { ASPECT_RATIOS, presentationSpecs, presentationTitle, validPresentationId, validateBackgroundColor, validatePublishSettings } from './presentations.mjs';
 import { validateAudioClips } from './audio-clips.mjs';
+import { restorePictureVideos } from './script-video.mjs';
 import { drawTextLayer, validateTextStyle, validateTitles, visibleTitles } from './text-layers.mjs';
 import { drawRegionEffects, filterBackground, validateEffects } from './effects.mjs';
 
-import { clipSeconds, drawVideos, validateVideoLanes, visibleVideos, VIDEO_FPS } from './video-clips.mjs';
+import { clipSeconds, drawVideos, validateVideo, validateVideoLanes, renderVideos, VIDEO_FPS } from './video-clips.mjs';
+
+import { activeProjections, validateProjectionSurfaces } from './projection-surfaces.mjs';
+import { drawProjectionSurfaces, projectionInputs } from './projection-renderer.mjs';
 
 import { finishRadiantFrame, radiantFrame, validateBackgroundShader } from './radiant.mjs';
 
@@ -34,6 +40,7 @@ const ease = t => t * t * (3 - 2 * t);
 const cameraKeys = ['panX', 'panY', 'zoom', 'focusX', 'focusY', 'tiltX', 'tiltY', 'depthOfField'];
 const backgroundCache = new Map();
 let perspectiveRenderer;
+const neutralProjectionCamera = { zoom: 1, focusX: 0.5, focusY: 0.5 };
 
 export function createCuts(capture, storyboard) {
   const timeline = capture?.timeline ?? [];
@@ -99,13 +106,22 @@ export function createCuts(capture, storyboard) {
     if (treatment?.backgroundShader) cut.backgroundShader = { ...treatment.backgroundShader };
     if (treatment?.titles !== undefined) cut.titles = structuredClone(treatment.titles);
     if (treatment?.captionStyle !== undefined) cut.captionStyle = { ...treatment.captionStyle };
+    if (treatment?.projectionSurfaces !== undefined) cut.projectionSurfaces = structuredClone(treatment.projectionSurfaces);
+    if (treatment?.projectionLight !== undefined) cut.projectionLight = structuredClone(treatment.projectionLight);
+    if (treatment?.projectionCamera !== undefined) cut.projectionCamera = structuredClone(treatment.projectionCamera);
     const overrides = treatment?.beatCaptionStyles ?? {};
     for (const [index, shot] of cut.shots.entries()) {
       const style = Object.hasOwn(overrides, shot.beatId) ? overrides[shot.beatId] : storyboard?.clips?.[index]?.captionStyle;
+      if (Object.hasOwn(treatment?.beatElementAnimations ?? {}, shot.beatId)) {
+        shot.elementAnimations = structuredClone(treatment.beatElementAnimations[shot.beatId]);
+      }
       if (style) shot.captionStyle = { ...style };
       if (Object.hasOwn(treatment?.beatCaptions ?? {}, shot.beatId)) shot.caption = treatment.beatCaptions[shot.beatId];
     }
+    if (treatment.videoLanes) cut.videoLanes = structuredClone(treatment.videoLanes);
+    if (treatment.pictureVideos) cut.shots = restorePictureVideos(cut.shots, treatment.pictureVideos);
   }
+  if (capture) for (const cut of Object.values(cuts)) validateNewCutElementTiming(cut, capture);
   return cuts;
 }
 
@@ -115,9 +131,15 @@ export function transitionDuration(shot, beat, opening) {
   return opening ? length : Math.min(length, 0.64, Math.max(0.16, length * 0.76));
 }
 
+function snapFrameBoundary(time) {
+  const frame = time * FPS;
+  const nearest = Math.round(frame);
+  return Math.abs(frame - nearest) <= 1e-8 ? nearest / FPS : time;
+}
+
 // Keep the recorded timeline immutable. Cut shots determine the presentation order and length.
 export function captureForCut(capture, cut) {
-  if (!capture && (cut?.shots.some(s => s.video) || cut?.videoLanes?.some(lane => lane.length) || cut?.titles?.length || cut?.audioClips?.length)) {
+  if (!capture && (cut?.shots.some(s => s.video) || cut?.videoLanes?.some(lane => lane.length) || cut?.titles?.length || cut?.audioClips?.length || cut?.projectionSurfaces?.length)) {
     capture = { width: WIDTH, height: HEIGHT, duration: 0, timeline: [] };
   }
   if (!capture || !cut) return capture;
@@ -127,19 +149,43 @@ export function captureForCut(capture, cut) {
   const source = new Map(capture.timeline.map((beat, i) => [beat.id, {
     beat, sourceStart: i === 0 ? 0 : beat.start, sourceEnd: capture.timeline[i + 1]?.start ?? capture.duration,
   }]));
+  let elapsed = pictureStart;
   let end = pictureStart;
+  function advance(duration) {
+    elapsed += duration;
+    // Frame-length edits can otherwise put the next clip just after its first sampled frame.
+    end = snapFrameBoundary(elapsed);
+  }
   const timeline = cut.shots.map(shot => {
+    const start = end;
     if (shot.video) {
-      const start = end;
-      end += clipSeconds(shot.video);
+      advance(clipSeconds(shot.video));
       return { id: shot.beatId, caption: shot.video.name, video: shot.video, start, end };
     }
     const { beat, sourceStart, sourceEnd } = source.get(shot.beatId);
-    const start = end;
-    end += shot.durationSeconds ?? sourceEnd - sourceStart;
+    advance(shot.durationSeconds ?? sourceEnd - sourceStart);
     return { ...beat, start, end, sourceStart, sourceEnd, actionAt: start + (beat.actionAt ?? beat.start) - sourceStart };
   });
   return { ...capture, timeline, duration: end };
+}
+
+export function elementClipFrames(capture, index) {
+  const beat = capture.timeline[index];
+  const end = capture.timeline[index + 1]?.start ?? capture.duration;
+  const toFrame = seconds => Math.ceil(seconds * FPS - 1e-8);
+  const first = toFrame(beat.start);
+  return { first, count: toFrame(end) - first, actionFrame: toFrame(beat.actionAt ?? beat.start) - first };
+}
+
+export function validateNewCutElementTiming(cut, capture, previousCut) {
+  if (!capture || !cut.shots.some(shot => shot.elementAnimations?.length)) return;
+  const presentation = captureForCut(capture, cut);
+  const previous = new Map(previousCut?.shots.map(shot => [shot.beatId, shot.elementAnimations]));
+  for (const [index, shot] of cut.shots.entries()) {
+    if (!shot.elementAnimations?.length) continue;
+    validateElementAnimationTiming(shot.elementAnimations, previous.get(shot.beatId), shot.beatId,
+      elementClipFrames(presentation, index).count);
+  }
 }
 
 export function sourceTimeAt(beat, time) {
@@ -164,10 +210,19 @@ export function validateCut(cut, capture) {
   validatePublishSettings(cut);
   validateBackgroundColor(cut.backgroundColor);
   validateBackgroundShader(cut.backgroundShader);
-  const beats = new Set((capture?.timeline ?? []).map(beat => beat.id));
+  const beats = new Map((capture?.timeline ?? []).map(beat => [beat.id, beat]));
   const seen = new Set();
   const imported = new Set();
   validateVideoLanes(cut);
+  validateProjectionSurfaces(cut.projectionSurfaces, cut.projectionLight, cut.projectionCamera);
+  const videoIds = new Set([...cut.shots.filter(shot => shot?.video).map(shot => shot.beatId),
+    ...(cut.videoLanes ?? []).flatMap(lane => lane.map(clip => clip.id))]);
+  for (const { source } of cut.projectionSurfaces ?? []) {
+    if (source.type === 'video' && source.video) validateVideo(source.video);
+    if (source.type === 'video' && source.clipId && !videoIds.has(source.clipId)) throw new Error('Projection video clip is missing.');
+    if (source.type === 'element' && (!capture?.uiReplaySha256 || !capture.timeline.some(beat =>
+      beat.elements?.some(element => element.id === source.target)))) throw new Error(`Projection element ${source.target} requires a matching editable UI recording.`);
+  }
   validateAudioClips(cut.audioClips);
   validateTitles(cut.titles);
   validateTextStyle(cut.captionStyle);
@@ -177,6 +232,7 @@ export function validateCut(cut, capture) {
       throw new Error('Shot captions must have at most 300 characters.');
     }
     if (shot?.video) {
+      if (shot.elementAnimations !== undefined) throw new Error('Named elements require a captured UI clip.');
       if (typeof shot.beatId !== 'string' || !shot.beatId || beats.has(shot.beatId) || imported.has(shot.beatId)) throw new Error('Invalid video clip ID.');
       imported.add(shot.beatId);
       continue;
@@ -184,6 +240,10 @@ export function validateCut(cut, capture) {
     if (!shot || !beats.has(shot.beatId) || seen.has(shot.beatId)) throw new Error('Each cut shot needs a unique captured clip.');
     seen.add(shot.beatId);
     validateEffects(shot.effects);
+    if (shot.elementAnimations?.length && !capture.uiReplaySha256) {
+      throw new Error('Named element animations require an editable UI recording.');
+    }
+    validateElementAnimations(shot.elementAnimations, beats.get(shot.beatId).elements ?? []);
     const length = shot.durationSeconds;
     if (length !== undefined && (!Number.isFinite(length) || length < 1 / FPS || length > capture.duration + 30)) {
       throw new Error('Invalid clip duration.');
@@ -456,8 +516,12 @@ export function filmProjection(capture, shot, cut) {
   const cy = size.height * (showcase ? 0.5 : 331 / HEIGHT);
   const distance = 1220 * Math.max(size.width, size.height) / WIDTH;
   const project = projector(shot, width, height, cx, cy, distance);
-  const sourceToFilm = (x, y) => project([2 * (x * capture.width - frame.x) / frame.width - 1,
-    2 * (y * capture.height - frame.y) / frame.height - 1]);
+  function sourceToFilm(x, y, depth = 0) {
+    const point = [2 * (x * capture.width - frame.x) / frame.width - 1,
+      2 * (y * capture.height - frame.y) / frame.height - 1];
+    if (!depth) return project(point);
+    return projector(shot, width, height, cx, cy, distance, -depth * ELEMENT_LIFT_HEIGHT * distance / 1220)(point);
+  }
   // Invert the projected source plane in homogeneous coordinates for Film pointer edits.
   const origin = project([-1, -1]), right = project([1, -1]), bottom = project([-1, 1]);
   function filmToSource(x, y) {
@@ -471,7 +535,44 @@ export function filmProjection(capture, shot, cut) {
   return { frame, size, width, height, cx, cy, distance, project, sourceToFilm, filmToSource };
 }
 
-function screen(ctx, source, capture, shot, cut, time, bounds, effects) {
+function drawProjected(ctx, source, corners, region, bounds, depthOfField, size) {
+  if (!perspectiveRenderer || perspectiveRenderer.isLost()) perspectiveRenderer = makeProjector();
+  if (!perspectiveRenderer) throw new Error('WebGL is required to render the perspective shots.');
+  const { surface } = perspectiveRenderer;
+  if (surface.width !== ctx.canvas.width || surface.height !== ctx.canvas.height) {
+    surface.width = ctx.canvas.width;
+    surface.height = ctx.canvas.height;
+  }
+  perspectiveRenderer.draw(source, corners, region, bounds, depthOfField, size);
+  ctx.drawImage(surface, 0, 0, size.width, size.height);
+}
+
+function drawElementPlane(ctx, { image, bounds }, capture, sourceToFilm, size, depth = 0, offsetX = 0, offsetY = 0) {
+  const { x, y, width, height } = bounds;
+  const left = (x + offsetX) / capture.width, right = left + width / capture.width;
+  const top = (y + offsetY) / capture.height, bottom = top + height / capture.height;
+  const projected = [[left, top], [right, top], [left, bottom], [right, bottom]].map(([u, v]) => sourceToFilm(u, v, depth));
+  drawProjected(ctx, image, projected, bounds, bounds, 0, size);
+}
+
+function drawDepthLayers(ctx, depthLayers, capture, sourceToFilm, size, screenCorners) {
+  ctx.save();
+  screenPath(ctx, screenCorners);
+  ctx.clip();
+  for (const { image, bounds, depth } of depthLayers) {
+    if (depth <= 0) continue;
+    const shadow = elementShadow(depth);
+    const mask = elementShadowMask(image, bounds, shadow.blur * capture.height);
+    ctx.globalAlpha = shadow.opacity;
+    drawElementPlane(ctx, mask, capture, sourceToFilm, size, 0, shadow.x * capture.height, shadow.y * capture.height);
+  }
+  ctx.restore();
+  for (const layer of [...depthLayers].sort((a, b) => a.depth - b.depth)) {
+    drawElementPlane(ctx, layer, capture, sourceToFilm, size, layer.depth);
+  }
+}
+
+function screen(ctx, source, capture, shot, cut, time, bounds, effects, depthLayers) {
   const showcase = cut.cameraStyle === 'angled';
   const { frame, size, width, height, cx, cy, distance, project, sourceToFilm } = filmProjection(capture, shot, cut);
   const x = Math.max(0, frame.x);
@@ -500,15 +601,7 @@ function screen(ctx, source, capture, shot, cut, time, bounds, effects) {
 
   if (tilted) {
     if (showcase) screenEdges(ctx, corners, frameCorners.map(projector(shot, width, height, cx, cy, distance, 17)));
-    if (!perspectiveRenderer || perspectiveRenderer.isLost()) perspectiveRenderer = makeProjector();
-    if (!perspectiveRenderer) throw new Error('WebGL is required to render the perspective shots.');
-    const { surface } = perspectiveRenderer;
-    if (surface.width !== ctx.canvas.width || surface.height !== ctx.canvas.height) {
-      surface.width = ctx.canvas.width;
-      surface.height = ctx.canvas.height;
-    }
-    perspectiveRenderer.draw(source, corners, region, bounds, shot.depthOfField, size);
-    ctx.drawImage(surface, 0, 0, size.width, size.height);
+    drawProjected(ctx, source, corners, region, bounds, shot.depthOfField, size);
   } else {
     const [topLeft, , , bottomRight] = corners;
     const sx = (source.videoWidth || source.width) / bounds.width;
@@ -531,6 +624,7 @@ function screen(ctx, source, capture, shot, cut, time, bounds, effects) {
   ctx.lineWidth = 1.5;
   ctx.stroke();
   if (shot.tickStrength > 0) cursorTick(ctx, capture, shot, region, point => project(framePoint(point)), time);
+  if (depthLayers.length) drawDepthLayers(ctx, depthLayers, capture, sourceToFilm, size, corners);
 }
 
 function cursorTick(ctx, capture, shot, region, project, time) {
@@ -557,7 +651,7 @@ function cursorTick(ctx, capture, shot, region, project, time) {
   ctx.restore();
 }
 
-export function renderFrame(ctx, source, capture, cut, time, bounds = { x: 0, y: 0, width: capture.width, height: capture.height }, backgroundImage, videoSources) {
+export function renderFrame(ctx, source, capture, cut, time, bounds = { x: 0, y: 0, width: capture.width, height: capture.height }, backgroundImage, videoSources, depthLayers = [], projectionReplay = {}) {
   const showcase = cut.cameraStyle === 'angled';
   const size = frameSize(cut);
   const { width, height } = size;
@@ -588,8 +682,17 @@ export function renderFrame(ctx, source, capture, cut, time, bounds = { x: 0, y:
     const progress = beat ? (time - beat.start) / (beat.end - beat.start) : 0;
     const effects = beat ? shot.effects.filter(e => progress >= e.from && progress < e.to) : [];
     filterBackground(ctx, effects, width, height);
-    if (source && shot) screen(ctx, source, capture, shot, cut, time, bounds, effects);
-    drawVideos(ctx, visibleVideos(capture, cut, time), videoSources, width, height);
+    const projections = activeProjections(cut, time);
+    if (source && shot && !projections.some(surface => surface.replaceOriginal && ['capture', 'crop'].includes(surface.source.type))) {
+      screen(ctx, source, capture, shot, cut, time, bounds, effects, depthLayers);
+    }
+    const videos = renderVideos(capture, cut, time);
+    const placedVideos = new Set(projections.filter(surface => surface.replaceOriginal && surface.source.type === 'video')
+      .map(surface => surface.source.clipId));
+    drawVideos(ctx, videos.filter(video => !video.projection && !placedVideos.has(video.id)), videoSources, width, height);
+    const entries = projectionInputs(cut, time, { source: projectionReplay.image ?? source,
+      bounds: projectionReplay.bounds ?? bounds, capture, videos, videoSources, projectionLayers: projectionReplay.layers, projectionPlates: projectionReplay.plates, shot: shot ?? neutralProjectionCamera, size });
+    if (entries.length) drawProjectionSurfaces(ctx, entries, size, cut.projectionLight);
     for (const title of visibleTitles(cut, time)) drawTextLayer(ctx, title, title.style, width, height);
     if (cut.subtitles && time < capture.duration) {
       const captionBeat = capture.timeline.findLast(item => item.start <= time) ?? (shot && capture.timeline[0]);

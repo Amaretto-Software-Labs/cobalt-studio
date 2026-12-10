@@ -28,12 +28,12 @@ In Studio, choose **Codex** or **Claude Code** from the **Agent** menu on the se
 
 ### What Studio does with your message
 
-Studio sends the CLI your storyboard (including your edits to the current cut), which cut is active (`tutorial` or `showcase`), earlier chat turns, the 88 Radiant shader presets and the storyboard guide. The CLI runs in a read-only sandbox with no tools. Studio checks the JSON it returns, then acts on it:
+Studio sends the CLI your storyboard (including your edits to the current cut), which cut is active (`tutorial` or `showcase`), earlier chat turns, the captured named elements in that presentation, the 88 Radiant shader presets and the storyboard guide. The CLI runs in a read-only sandbox with no tools. Studio checks the JSON it returns, then acts on it:
 
 | You ask for | Studio |
 | --- | --- |
 | An answer (*"Which clip clicks Ship to 100%?"*) | Replies in Chat and leaves the timeline as it is. |
-| **A change to the edit**: titles, captions, the subtitle toggle, shader fills, `backgroundShader` or the opening delay `pictureStartFrame` | Applies it to the current take and adds a step you can undo with `⌘Z`. |
+| **A change to the edit**: titles, captions, named element animations, the subtitle toggle, shader fills, `backgroundShader` or the opening delay `pictureStartFrame` | Applies it to the current take and adds a step you can undo with `⌘Z`. |
 | **A change to the walkthrough**: clicks, typing, viewport, the `start` route or the `ready` check | Saves the previous version under `takes/` and records a new take with Playwright. |
 
 The conversation is saved in the storyboard (`conversation`), and each finished turn is added to the project's script library. Click **Stop** to cancel a request.
@@ -58,9 +58,61 @@ Open the `cobalt-studio` repository in Codex, Claude Code or any agent that read
 When your agent has written a storyboard file, open it in Studio with **File → Edit script…**, paste its JSON and choose **Apply to timeline**, or record it from the terminal with `npm run record`.
 
 
+## Edit elements in an open Studio project with MCP
+
+Start local Studio on the project containing your recorded digital double. Register this stdio server with your agent. Replace the checkout path and port with the values for your running editor.
+
+```json
+{
+  "mcpServers": {
+    "studio": {
+      "command": "node",
+      "args": ["/absolute/path/to/cobalt-studio/scripts/element-mcp.mjs", "http://127.0.0.1:4195"]
+    }
+  }
+}
+```
+
+Ask the agent to “slide the second reply into view over 32 frames.” It can call `inspect_clip` to search by label, `preview_frames` to see the candidate at specific clip-local frames, and `apply_edits` with the revision from inspection. Approve edits in your agent client when prompted. Studio applies the batch to the open project. Undo restores the previous settings in each affected presentation.
+
+For a depth edit, ask the agent to “explode the two replies in reading order, hold for a second, then return.” It can send an ordered `targets` list, a normalized `depth`, and clip-local `liftFrames`, `returnFrames` and `durationFrames` with `apply_edits`. Use `preview_frames` at the lift, hold and return to check how the layers move. [Storyboard fields and timing](storyboards.md#animate-a-named-ui-element)
+
+This connection uses the local Studio server. Record the instrumented digital double in DOM mode to include named elements and browser replay data in the take.
+
+## Batch-edit named elements from the terminal
+
+Discover the targets captured in a specific presentation and clip. `--query` searches element IDs and labels.
+
+```sh
+npm run --silent elements -- discover projects/demo --cut main --clip read-second-reply --query 'reply 2'
+```
+
+Save the requested changes as `patch.json`. An animation with a new ID is added. Reusing an ID updates that animation in the same clip. To remove an animation, supply its ID in `remove`.
+
+```json
+[
+  {"cut":"main","clip":"read-second-reply","upsert":[
+    {"id":"second-reply-entrance","target":"assistant-reply-2","preset":"slide-up","startFrame":8,"durationFrames":32}
+  ]}
+]
+```
+
+Preview the edited composition at a clip-local frame. The project stays untouched during preview. Add `--film` in place of `--frame` to render the full presentation to a fresh folder. Stop the local project server before applying the batch. Set `REVISION` to the value returned by discovery or preview. If Studio reports a newer revision, discover and preview again before saving.
+
+```sh
+npm run --silent elements -- preview projects/demo patch.json artifacts/reply-preview --frame 16
+npm run --silent elements -- apply projects/demo patch.json --revision "$REVISION"
+```
+
 ## Run a storyboard from a task
 
 An agent can record a storyboard, save an editable project and export its film in one command. Follow the [headless recording guide](headless.md) for local capture or a signed-in preview in [Enclave](https://enclavehq.io).
+
+## Edit projection surfaces with MCP
+
+Use the same local MCP server described above. Call `inspect_surfaces` with the presentation ID to retrieve available video clips, surface definitions, focus keys, shared light and the current revision. Call `edit_surfaces` with that revision, the presentation ID and complete surface definitions in `upsert`. Keep IDs stable when replacing a surface. Edit an ordinary recording or start with an imported video alone. For a named element, use `inspect_clip` to discover the captured ID first.
+
+An agent can also edit `cuts.<id>.projectionSurfaces` directly in the storyboard. See the [projection guide](projection-surfaces.md) for placement, breakout, timing and focus.
 
 ---
 

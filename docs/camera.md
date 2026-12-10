@@ -69,3 +69,5 @@ Undo a camera drag with `⌘Z` or `Ctrl+Z`. One drag is one edit. Use **Reset fr
 ---
 
 [All Studio docs](README.md)
+
+See [Projection surfaces](projection-surfaces.md) to place captured UI or imported footage on independent screens.

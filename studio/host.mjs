@@ -6,7 +6,8 @@ export function hostFetch(input, init) {
 }
 
 export function hostCapability(name) {
-  return globalThis.studioHost?.capabilities?.[name] ?? true;
+  return globalThis.studioHost?.capabilities?.[name] ??
+    (name !== 'replayFrames' || !globalThis.studioHost?.embedded);
 }
 
 export function hostMediaUrl(path) {

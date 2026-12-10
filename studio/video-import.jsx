@@ -16,11 +16,12 @@ function PlacementOption({ value, place, change, children }) {
   </label>;
 }
 
-export function VideoImport({ cut, beatIndex, time, close, insert }) {
+export function VideoImport({ cut, beatIndex, time, close, insert, surface, initialPlacement = 'after', attach }) {
   const dialog = useRef(null), request = useRef(null);
-  const [file, setFile] = useState(null), [place, setPlace] = useState('after');
+  const [file, setFile] = useState(null), [place, setPlace] = useState(initialPlacement);
   const [loading, setLoading] = useState(false), [error, setError] = useState('');
   const lanes = cut.videoLanes ?? [];
+  const surfacePlacement = place === 'surface' || place === 'new-surface';
   const option = { place, change: value => { setPlace(value); setError(''); } };
   const playheadFrame = Math.round(time * VIDEO_FPS);
 
@@ -47,6 +48,11 @@ export function VideoImport({ cut, beatIndex, time, close, insert }) {
       if (!response.ok) throw new Error(result.error);
       const video = { asset: result.asset, frames: result.frames, name: file.name.slice(0, 200),
         inFrame: 0, outFrame: result.frames, fadeIn: 0, fadeOut: 0 };
+      if (surfacePlacement) {
+        attach(video, place === 'surface' ? surface : null);
+        dialog.current.close();
+        return;
+      }
       const clip = { id: crypto.randomUUID(), video };
       if (typeof place === 'number') {
         Object.assign(clip, { lane: place, startFrame: playheadFrame });
@@ -76,6 +82,10 @@ export function VideoImport({ cut, beatIndex, time, close, insert }) {
 
         <fieldset className="video-placement" disabled={loading}>
           <legend>Placement</legend>
+          <div className="video-placement-group" role="group" aria-label="Projection surface">
+            {surface && <PlacementOption value="surface" {...option}>Selected surface: {surface.name || 'Projection surface'}</PlacementOption>}
+            {(cut.projectionSurfaces?.length ?? 0) < 32 && <PlacementOption value="new-surface" {...option}>New projection surface</PlacementOption>}
+          </div>
           <div className="video-placement-group" role="group" aria-labelledby="video-clips-lane">
             <div className="video-placement-heading">
               <strong id="video-clips-lane">Clips</strong>
@@ -104,7 +114,7 @@ export function VideoImport({ cut, beatIndex, time, close, insert }) {
         <div className="dialog-actions">
           <button type="button" className="button" onClick={cancel}>Cancel</button>
           <button type="submit" className="button primary" disabled={!file || loading}>
-            {loading ? 'Importing…' : 'Insert video'}
+            {loading ? 'Importing…' : surfacePlacement ? 'Attach video' : 'Insert video'}
           </button>
         </div>
       </footer>

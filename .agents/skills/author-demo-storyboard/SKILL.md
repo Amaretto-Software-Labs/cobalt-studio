@@ -106,6 +106,37 @@ For a follow-up such as “make the opening title glow,” find the existing tit
 
 For a chat edit, preserve other cuts and existing title IDs. A text-layer edit applies to the current take. Keep action, locator, camera and recording fields intact unless the request calls for changes there.
 
+## Animate a named UI element
+
+Discover targets in the recorded DOM take before editing. Search the user's wording against labels and IDs, scoped to the selected presentation and clip. For “animate the second reply only,” choose its reply bubble and the clip where the reply appears. Preserve the first reply, other shots and presentations. Ask for clarification when the available labels still leave multiple plausible targets.
+
+```sh
+npm run --silent elements -- discover projects/demo --cut main --clip read-second-reply --query 'reply 2'
+```
+
+When connected to an open local Studio project through MCP, use `inspect_clip` for the scoped catalog, `preview_frames` for before/midpoint/settled samples, and `apply_edits` with the inspected revision to save the batch. Reuse animation IDs on retries. The agent client may ask the user to approve the write.
+
+In a storyboard, add `beatElementAnimations` to the chosen cut. It maps clip IDs to arrays of animations. Each animation has a stable `id`, a captured `target` ID, a flat `preset` (`fade-in`, `slide-up` or `pulse`), a zero-based `startFrame` and a positive `durationFrames`. Frames use the clip’s 24 fps clock. Fit the start and duration inside the clip. When discovery reports first and last observed frames, use them to find the target on screen. The sampled interval may contain gaps. A short animation may start after the action if the element appears during the clip. Review a frame inside its interval.
+
+For `lift` and `explode`, use `targets` in place of `target`. Lift raises one to six captured elements to the same depth. Explode needs two to six targets and places each successive target farther from the screen. Give distinct captured IDs in the requested order. Set `depth` from 0 to 1 for the height or spacing. Use nonnegative integer `liftFrames` and `returnFrames`. The remaining `durationFrames` are the hold. To hold for a second, leave 24 frames after subtracting both transitions. Use a period when the targets are visible together and preview the opening, hold and return. Use `{"id":"separate-replies","preset":"explode","targets":["assistant-reply-1","assistant-reply-2"],"depth":0.8,"startFrame":8,"durationFrames":40,"liftFrames":8,"returnFrames":8}` for a 24-frame hold.
+
+```json
+{
+  "beatElementAnimations": {
+    "read-second-reply": [
+      {"id":"second-reply-entrance","target":"assistant-reply-2","preset":"slide-up","startFrame":8,"durationFrames":32}
+    ]
+  }
+}
+```
+
+For a local project batch, write a patch with `cut`, `clip` and an `upsert` array of animations. Reuse an existing animation ID to revise it. Use `remove` with animation IDs to delete them. Preview the batch before applying it, then use the preview's `revision` when saving. The project server must be stopped for CLI apply. An edit reuses the recorded take.
+
+```sh
+npm run --silent elements -- preview projects/demo patch.json artifacts/reply-preview --frame 16
+npm run --silent elements -- apply projects/demo patch.json --revision "$REVISION"
+```
+
 ## Add audio
 
 In Studio, **Add → Audio** places an imported clip at the playhead. Select it to adjust its timeline position, source in and out, volume and fades. Overlapping audio clips mix in Film and the exported MP4. Keep imported audio assets with the project when sharing editable work.
@@ -126,6 +157,26 @@ npm run record -- walkthrough.json artifacts/walkthrough-take-1
 
 Inspect the take’s `manifest.json` for completed clips and their timings, and `result.png` for the final state. A failed recording reports the clip and saves `failure.png` when the page is available. Correct the locator, precondition or expected result and retry in a fresh directory.
 
-For script-only delivery, give the file path and say which checks ran. **Apply to timeline** applies text layers to the current take when the walkthrough matches. A changed walkthrough records a new take and starts fresh cuts.
+For script-only delivery, give the file path and say which checks ran. **Apply to timeline** applies text layers and named element animations to the current take when the walkthrough matches. A changed walkthrough records a new take and starts fresh cuts.
 
 An agent can capture the storyboard and export its cut with `npm run --silent headless -- walkthrough.json artifacts/film --cut showcase`. In a Cobalt task, add `--preview-id "$PREVIEW_ID"` to use an existing Enclave page. See the [capture skill](../capture-running-app/SKILL.md) for runtime requirements and outputs.
+
+## Author a projection scene
+
+Use `cuts.<id>.projectionSurfaces`. Give each surface a stable `id`, a display `name`, a presentation-relative `startFrame`, positive `durationFrames`, and a `source`. The presentation clock runs at 24 fps. Pick one source:
+
+- `{"type":"capture"}` uses the full recording. `{"type":"crop","crop":{"x":0.1,"y":0.2,"width":0.5,"height":0.4}}` selects a normalized region.
+- `{"type":"video","clipId":"existing-id"}` links to an imported picture or video lane clip. Inspect actual IDs and preserve the referenced `pictureVideos` and `videoLanes`. A standalone surface can use `source.video` containing the verified asset, name, frame count, trim and fades of an imported video. Keep its file and metadata under `videos/` beside a headless storyboard.
+- `{"type":"element","target":"captured-id"}` isolates a named replay element. Set `breakout:true` and `parentSurfaceId` to a captured-page or cropped-page surface to remove the element from that parent during the child's interval. Ordinary MP4s support crops. Choose the interval when the target exists.
+
+Flat, curved and hinged wall/floor geometry use `surface:"flat"|"curved"|"wall-floor"`. Positions `x,y` and sizes `width,height` are normalized to the output, `z` is measured in frame heights toward camera, and angles are degrees. Pivots are local to the panel. Four ordered `cornerPin` XY pairs start at top left and run clockwise. Defaults center a flat surface. `desktopFrame` draws window chrome. `replaceOriginal` hides the source picture while its projection is active. Each surface can `castShadow` and `receiveShadow`. The cut owns one `projectionLight` with `x,y,z,intensity`.
+
+A surface's numeric `keyframes` use **surface-local** frame numbers, in ascending order. For example, hinge the captured page open over one second:
+
+```json
+{"id":"review","name":"Review window","source":{"type":"capture"},"startFrame":48,"durationFrames":96,"desktopFrame":true,"replaceOriginal":true,"pivotX":0,"rotationY":-40,"keyframes":[{"frame":24,"rotationY":0}]}
+```
+
+Set `followCamera:true` on the subject that should stay centered. For a focus pull, set cut-level `projectionCamera` to `{"depthOfField":0.8,"focusKeys":[{"frame":48,"surfaceId":"near"},{"frame":72,"surfaceId":"far"}]}`. The focus frames use the **presentation** clock. Each target must be active at its focus key.
+
+Through local MCP, call `inspect_surfaces` then `edit_surfaces` with the returned revision and complete definitions for the surfaces you change. Check the first pose, an overlap, and the last pose in Film. Preserve independent titles, audio, and other surfaces. Imported media plays picture on a surface and sound on the Audio lane.

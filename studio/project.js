@@ -275,8 +275,30 @@ export function useProject() {
     if (!status.error) void exportCut(drafts[id]?.cut ?? project.cuts[id]);
   }, [status, drafts, project]);
 
+  function acceptElementEdit(change) {
+    const current = latestProject.current;
+    if (change.reload) {
+      setStatus({ action: '', error: true, message: 'This project changed while disconnected. Reload to see the latest edits.' });
+      return false;
+    }
+    if ((current?.capture?.id ?? null) !== change.captureId || current.chatRevision === change.chatRevision) return false;
+    const ids = Object.keys(change.after);
+    if (pending.current || (current.chatRevision ?? null) !== change.priorChatRevision || ids.some(id => drafts[id] ||
+        JSON.stringify(current.cuts[id]) !== JSON.stringify(change.before[id]))) {
+      setStatus({ action: '', error: true, message: 'An agent edited this presentation. Reload the project to see its changes.' });
+      return false;
+    }
+    const exports = { ...current.exports };
+    for (const id of ids) delete exports[id];
+    const updated = { ...current, cuts: { ...current.cuts, ...change.after }, exports, chatRevision: change.chatRevision };
+    scriptRevision.current = change.chatRevision;
+    latestProject.current = updated;
+    setProject(updated);
+    return true;
+  }
+
   return {
-    project, reloadCount, drafts, script, setScript, setChatWorking, scriptDirty: script !== savedScript, status, progress, updateCut, record, applyChat,
+    acceptElementEdit, project, reloadCount, drafts, script, setScript, setChatWorking, scriptDirty: script !== savedScript, status, progress, updateCut, record, applyChat,
     reload: () => run('project'),
     save, restoreScript, managePresentation, presentationBusy,
     exportCut,

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+import { activeProjections, projectionVideoId } from './projection-surfaces.mjs';
+
 export const VIDEO_FPS = 24;
 export const assetPattern = /^[a-f0-9]{64}\.mp4$/;
 export const clipFrames = video => video.outFrame - video.inFrame;
@@ -6,10 +8,11 @@ export const clipSeconds = video => clipFrames(video) / VIDEO_FPS;
 
 export function allVideos(cut) {
   return [...cut.shots.filter(s => s.video).map(s => s.video),
-    ...(cut.videoLanes ?? []).flatMap(lane => lane.map(c => c.video))];
+    ...(cut.videoLanes ?? []).flatMap(lane => lane.map(c => c.video)),
+    ...(cut.projectionSurfaces ?? []).flatMap(surface => surface.source?.video ? [surface.source.video] : [])];
 }
 
-function validateVideo(v) {
+export function validateVideo(v) {
   if (!v || typeof v.asset !== 'string' || !assetPattern.test(v.asset) || typeof v.name !== 'string' ||
       !v.name.trim() || v.name.length > 200 ||
       ![v.frames, v.inFrame, v.outFrame, v.fadeIn, v.fadeOut].every(Number.isSafeInteger) ||
@@ -41,7 +44,9 @@ export function filmDuration(capture, cut) {
   const audioEnd = (cut?.audioClips ?? []).reduce((last, clip) =>
     Math.max(last, (clip.startFrame + clipFrames(clip)) / VIDEO_FPS), end);
   return (cut?.titles ?? []).reduce((duration, title) =>
-    Math.max(duration, (title.startFrame + title.durationFrames) / VIDEO_FPS), audioEnd);
+    Math.max(duration, (title.startFrame + title.durationFrames) / VIDEO_FPS),
+  (cut?.projectionSurfaces ?? []).reduce((last, surface) =>
+    Math.max(last, (surface.startFrame + surface.durationFrames) / VIDEO_FPS), audioEnd));
 }
 
 export function visibleVideos(capture, cut, time) {
@@ -56,6 +61,20 @@ export function visibleVideos(capture, cut, time) {
   const beat = capture?.timeline.findLast(b => b.start <= time + 1e-8);
   if (beat?.video) add(beat.id, beat.video, beat.start);
   for (const lane of cut?.videoLanes ?? []) for (const clip of lane) add(clip.id, clip.video, clip.startFrame / VIDEO_FPS);
+  return layers;
+}
+
+export function renderVideos(capture, cut, time) {
+  const layers = visibleVideos(capture, cut, time);
+  for (const surface of activeProjections(cut, time)) {
+    const video = surface.source.video;
+    if (!video) continue;
+    const elapsed = Math.floor(time * VIDEO_FPS + 1e-7) - surface.startFrame;
+    if (elapsed >= clipFrames(video)) continue;
+    const alpha = Math.min(1, video.fadeIn ? elapsed / video.fadeIn : 1,
+      video.fadeOut ? (clipFrames(video) - elapsed) / video.fadeOut : 1);
+    layers.push({ id: projectionVideoId(surface.id), video, frame: video.inFrame + elapsed, alpha, projection: true });
+  }
   return layers;
 }
 
@@ -124,6 +143,13 @@ export function placeVideo(cut, before, after) {
     while (lanes.length && !lanes.at(-1).length) lanes.pop();
     if (lanes.length) next.videoLanes = lanes;
     else delete next.videoLanes;
+  }
+  if (before && !after && cut.projectionSurfaces?.some(surface => surface.source.clipId === before.id)) {
+    next.projectionSurfaces = cut.projectionSurfaces.filter(surface => surface.source.clipId !== before.id);
+    if (cut.projectionCamera) {
+      const remaining = new Set(next.projectionSurfaces.map(surface => surface.id));
+      next.projectionCamera = { ...cut.projectionCamera, focusKeys: cut.projectionCamera.focusKeys.filter(key => remaining.has(key.surfaceId)) };
+    }
   }
   return next;
 }

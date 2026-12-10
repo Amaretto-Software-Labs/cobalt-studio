@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MIT
-import { cameraFrame } from './composition.mjs';
+import { paintProjectionMeshes } from './projection-gpu.mjs';
+import { projectionWorldPoint } from './projection-renderer.mjs';
+import { defaultProjectionLight } from './projection-surfaces.mjs';
+import { cameraFrame, frameSize } from './composition.mjs';
+import { elementShadow, elementShadowMask } from './element-depth.mjs';
 import { initialAzimuth } from './stage-navigation.mjs';
 
 export const WIDTH = 1000;
@@ -33,6 +37,7 @@ export function projection(view) {
     const perspective = focalLength / dot(relative, forward);
     return [cx + dot(relative, right) * perspective, cy - dot(relative, up) * perspective];
   }
+  project.depth = point => dot(subtract(point, observer), forward);
   function pointOnPlane({ x, y }, z) {
     const direction = add(forward, add(scale(right, (x - cx) / focalLength), scale(up, (cy - y) / focalLength)));
     if (Math.abs(direction[2]) < 1e-6) return null;
@@ -93,7 +98,7 @@ function drawLabel(ctx, project, point, text, detail, offset, color, detailColor
   ctx.fillText(detail, tx, y + dy + 12);
 }
 
-function drawTriangle(ctx, source, src, dest) {
+function drawTriangle(ctx, source, src, dest, overlap) {
   const [[sx, sy], [su, sv], [sw, sz]] = src;
   const [[dx, dy], [du, dv], [dw, dz]] = dest;
   const ax = su - sx, ay = sv - sy;
@@ -109,9 +114,9 @@ function drawTriangle(ctx, source, src, dest) {
   const centerY = (dy + dv + dz) / 3;
   // Overlap adjacent clip edges by a fraction of a pixel to hide antialiasing seams.
   dest.forEach(([x, y], i) => {
-    const length = Math.hypot(x - centerX, y - centerY);
-    const clipX = x + (x - centerX) * 0.65 / length;
-    const clipY = y + (y - centerY) * 0.65 / length;
+    const length = Math.max(0.001, Math.hypot(x - centerX, y - centerY));
+    const clipX = x + (x - centerX) * overlap / length;
+    const clipY = y + (y - centerY) * overlap / length;
     if (i) ctx.lineTo(clipX, clipY); else ctx.moveTo(clipX, clipY);
   });
   ctx.closePath();
@@ -121,17 +126,20 @@ function drawTriangle(ctx, source, src, dest) {
   ctx.restore();
 }
 
-function drawScreenTexture(ctx, source, project, screenPoint) {
+function drawScreenTexture(ctx, source, project, screenPoint, columns = 8, rows = 4, overlap = 0.65, region) {
   if (!source || source.readyState < 2) return;
+  const width = source.videoWidth ?? source.width;
+  const height = source.videoHeight ?? source.height;
+  if (!width || !height) return;
+  const inset = region ?? { x: 0, y: 0, width, height };
   // Small patches preserve perspective while drawing a video to the overview canvas.
-  const columns = 8, rows = 4;
   for (let x = 0; x < columns; x++) {
     for (let y = 0; y < rows; y++) {
       const corners = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]].map(([u, v]) => [u / columns, v / rows]);
-      const input = corners.map(([u, v]) => [u * source.videoWidth, v * source.videoHeight]);
+      const input = corners.map(([u, v]) => [inset.x + u * inset.width, inset.y + v * inset.height]);
       const output = corners.map(([u, v]) => project(screenPoint(u, v)));
       for (const indices of [[0, 1, 2], [0, 2, 3]]) {
-        drawTriangle(ctx, source, indices.map(i => input[i]), indices.map(i => output[i]));
+        drawTriangle(ctx, source, indices.map(i => input[i]), indices.map(i => output[i]), overlap);
       }
     }
   }
@@ -165,7 +173,77 @@ export function cameraGeometry(capture, cut, shot) {
   return { camera, focal, frame, focusX, focusY, plane };
 }
 
-export function renderStage(ctx, source, capture, shot, time, project, geometry, theme) {
+function drawDepthShadows(ctx, capture, project, plane, layers, depths) {
+  ctx.save();
+  for (const { target, bounds, image } of layers) {
+    const shadow = elementShadow(depths.get(target) ?? 0);
+    if (!shadow.opacity) continue;
+    const mask = elementShadowMask(image, bounds, shadow.blur * capture.height);
+    const left = mask.bounds.x + shadow.x * capture.height;
+    const top = mask.bounds.y + shadow.y * capture.height;
+    ctx.globalAlpha = shadow.opacity;
+    drawScreenTexture(ctx, mask.image, project, (u, v) =>
+      plane.point((left + u * mask.bounds.width) / capture.width, (top + v * mask.bounds.height) / capture.height), 3, 3, 0);
+  }
+  ctx.restore();
+}
+
+function drawDepthLayers(ctx, capture, project, plane, layers, depths) {
+  const ordered = layers.filter(layer => depths.has(layer.target)).sort((a, b) => depths.get(a.target) - depths.get(b.target));
+  for (const { target, bounds, image } of ordered) {
+    drawScreenTexture(ctx, image, project, (u, v) => {
+      const [x, y, z] = plane.point((bounds.x + u * bounds.width) / capture.width, (bounds.y + v * bounds.height) / capture.height);
+      return [x, y, z + depths.get(target) * plane.length / 4];
+    }, 3, 3);
+  }
+}
+
+export function projectionStagePlane(cut, recording) {
+  const film = frameSize(cut);
+  const ratio = film.width / film.height;
+  const width = Math.min(recording.width, recording.length * ratio);
+  const length = width / ratio;
+  return { width, length, point: (u, v) => recording.point(.5 + (u - .5) * width / recording.width,
+    .5 + (v - .5) * length / recording.length) };
+}
+
+export function projectionStagePoint(surface, u, v, plane) {
+  const size = { width: plane.width, height: plane.length };
+  const [x, y, z] = projectionWorldPoint(surface, u, v, size);
+  const position = plane.point(x / size.width, y / size.height);
+  position[2] += z + .025;
+  return position;
+}
+
+export const projectionStageOutline = Array.from({ length: 32 }, (_, index) => {
+  const step = (index % 8) / 8;
+  return [[step, 0], [1, step], [1 - step, 1], [0, 1 - step]][Math.floor(index / 8)];
+});
+
+function drawProjectionTextures(ctx, project, plane, entries, light) {
+  const viewport = { width: ctx.canvas.width, height: ctx.canvas.height };
+  const transform = ctx.getTransform();
+  const aspect = plane.width / plane.length;
+  // Convert normalized scene coordinates to the orbit camera's homogeneous clip space.
+  // The linear basis also includes the viewport pan/zoom applied to the 2D stage.
+  function clip(x, y, z) {
+    const point = plane.point(x / aspect, y);
+    point[2] += z * plane.length + .025;
+    const [u, v] = project(point);
+    const depth = project.depth(point);
+    const px = transform.a * u + transform.c * v + transform.e;
+    const py = transform.b * u + transform.d * v + transform.f;
+    return [(2 * px / viewport.width - 1) * depth, (1 - 2 * py / viewport.height) * depth,
+      ((100 + .025) * depth - 5) / (100 - .025), depth];
+  }
+  const origin = clip(0,0,0);
+  const matrix = new Float32Array([clip(1,0,0),clip(0,1,0),clip(0,0,1)].flatMap(column =>
+    column.map((value, i) => value - origin[i])).concat(origin));
+  const size = { width: aspect * HEIGHT, height: HEIGHT };
+  paintProjectionMeshes(ctx, entries, size, light, projectionWorldPoint, { viewport, matrix });
+}
+
+export function renderStage(ctx, source, capture, shot, time, project, geometry, theme, layers = [], depths, projections = [], projectionLight = defaultProjectionLight, projectionPlane = geometry.plane) {
   const line = drawLine.bind(null, ctx, project);
   const label = drawLabel.bind(null, ctx, project);
   const skin = ctx.createRadialGradient(528, 211, 20, 473, 261, 619);
@@ -195,8 +273,12 @@ export function renderStage(ctx, source, capture, shot, time, project, geometry,
   line(screen, null, { close: true });
   ctx.clip();
   drawScreenTexture(ctx, source, project, plane.point);
+  if (layers.length) drawDepthShadows(ctx, capture, project, plane, layers, depths);
   ctx.restore();
   line(screen, theme.textMuted, { close: true, width: 1.4 });
+  if (layers.length) drawDepthLayers(ctx, capture, project, plane, layers, depths);
+
+  if (projections.length) drawProjectionTextures(ctx, project, projectionPlane, projections, projectionLight);
 
   if (capture) {
     line(frame.map(([x, y, z]) => [x, y, z + 0.009]), cameraColor, { close: true, width: 1.3, dash: [4, 4] });

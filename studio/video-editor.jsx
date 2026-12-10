@@ -3,10 +3,10 @@ import React, { useState } from 'react';
 import { SelectMenu } from './select-menu.jsx';
 import { Seconds } from './seconds-field.jsx';
 import { InspectorSection } from './inspector-section.jsx';
-import { Film, Trash2 } from 'lucide-react';
+import { Film, PanelsTopLeft, Trash2 } from 'lucide-react';
 import { clipFrames, fitsLane, trimVideo, VIDEO_FPS } from './video-clips.mjs';
 
-export function VideoInspector({ item, cut, beatIndex, time, edit, busy }) {
+export function VideoInspector({ item, cut, beatIndex, time, edit, projectOnSurface, busy }) {
   const { video } = item, length = clipFrames(video);
   const [error, setError] = useState('');
   function change(patch) {
@@ -22,6 +22,9 @@ export function VideoInspector({ item, cut, beatIndex, time, edit, busy }) {
   return <aside className="inspector"><div className="panel-title"><h2><Film size={15} />Video clip</h2></div>
     <fieldset className="inspector-fields" disabled={busy}><InspectorSection title="Placement">
       <strong>{video.name}</strong>
+      <button type="button" className="button" disabled={!projectOnSurface} onClick={projectOnSurface}>
+        <PanelsTopLeft size={14} />Project on surface
+      </button>
       <div className="clip-field">Lane
         <SelectMenu label="Lane" value={item.lane} disabled={busy} options={[
           { value: 0, label: 'Clips' },

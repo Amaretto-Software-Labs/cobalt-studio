@@ -16,6 +16,10 @@ globalThis.studioHost = {
 
 `fetch` handles the editor's `/api/*` requests and audio downloads. It must preserve the response shapes and conflict errors expected by the local host. `mediaUrl` resolves image, video and thumbnail paths synchronously. An authenticated host can preload private assets as object URLs and revoke them after unmounting. Capture video URLs in the project snapshot must likewise be browser-readable. The host owns authentication, persistence, authorization, project selection and asset lifetime. Set `localAgent` to false when the local CLI-backed chat service is unavailable. The default local host uses same-origin fetch, paths and chat.
 
+Set `capabilities.replayFrames` to true when the host can render the take's recorded UI through `POST /api/replay-frame`. The request contains `captureId`, the current `cut`, and the zero-based output `frame`. Return a PNG and an `X-Studio-Frame-Bounds` header with JSON `{x,y,width,height}` in source CSS pixels. Film uses the source video when the embedded host leaves this capability unset, and the element editor is unavailable.
+
+For frames with elevated elements, return JSON with `data`, `bounds` and `depthLayers`. The base PNG in `data` has the elevated elements removed. Each depth layer carries its `target`, normalized `depth`, source-pixel `bounds` and transparent PNG `data`. Encode all PNG data as base64.
+
 The optional `openProjects` callback adds **File → Projects**, including when project loading fails. The host can keep the editor mounted while its picker is open. Await `beforeSwitch()` before leaving the editor. It saves unsaved edits and returns false if the host should keep the current editor open.
 
 The optional `setAccountMount` callback receives the account controls container beside the theme picker and receives `null` on unmount. The optional `setBeforeLeave` callback receives the same save function as `beforeSwitch` and receives `null` on unmount. Await it before signing out or otherwise leaving the editor.

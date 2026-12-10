@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openFramePage } from './export-cut.mjs';
 import test from 'node:test';
 import { chromium } from '@playwright/test';
-import { captureForCut, createCuts, filmProjection, shotAt, sourceTimeAt, validateCut } from '../studio/composition.mjs';
+import { captureForCut, createCuts, elementClipFrames, filmProjection, FPS, shotAt, sourceTimeAt, validateCut } from '../studio/composition.mjs';
 
 const treatments = { cuts: { tutorial: { title: 'Tutorial' }, showcase: { title: 'Showcase', cameraStyle: 'angled', subtitles: false } } };
 
@@ -41,6 +41,31 @@ test('a title intro delays Picture and captions without shifting recorded source
   for (const invalid of [-1, 2.25, null]) {
     assert.throws(() => validateCut({ ...tutorial, pictureStartFrame: invalid }, capture), /Picture start/);
   }
+});
+
+test('cumulative frame-length edits select the incoming shot at its first sampled frame', () => {
+  const recorded = {
+    ...capture,
+    duration: 4,
+    uiReplaySha256: 'recorded',
+    timeline: ['first', 'second', 'animated', 'last'].map((id, index) =>
+      ({ id, caption: id, start: index, end: index + 1 })),
+  };
+  recorded.timeline[2].elements = [{ id: 'reply' }];
+  const { tutorial } = createCuts(recorded, treatments);
+  const durations = [1 / FPS, 7 / FPS, 1 / FPS, 1.01];
+  for (const [index, shot] of tutorial.shots.entries()) shot.durationSeconds = durations[index];
+  const animation = { id: 'appear', target: 'reply', preset: 'fade-in', startFrame: 0, durationFrames: 1 };
+  tutorial.shots[2].elementAnimations = [animation];
+  validateCut(tutorial, recorded);
+
+  const presentation = captureForCut(recorded, tutorial);
+  const { first, count } = elementClipFrames(presentation, 2);
+  assert.deepEqual({ first, count }, { first: 8, count: 1 });
+  assert.equal(shotAt(presentation, tutorial, (first - 1) / FPS).beatId, 'second');
+  assert.deepEqual(shotAt(presentation, tutorial, first / FPS).elementAnimations, [animation]);
+  assert.equal(shotAt(presentation, tutorial, (first + count) / FPS).beatId, 'last');
+  assert.equal(presentation.duration, 9 / FPS + 1.01);
 });
 
 test('reset perspective leaves the opening shot straight on', () => {

@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { filmDuration, visibleVideos } from '../studio/video-clips.mjs';
+import { filmDuration, renderVideos } from '../studio/video-clips.mjs';
 import { TEXT_FONT_FILE } from '../studio/text-layers.mjs';
 import { FPS, outputSize, validateCut, captureForCut, sourceTimeAt } from '../studio/composition.mjs';
 
@@ -52,8 +52,8 @@ export async function openFramePage(browser, size, background) {
   const site = 'http://127.0.0.1/author/';
   await page.route(site, route => route.fulfill({ contentType: 'text/html',
     body: '<!doctype html><meta charset="utf-8"><canvas></canvas>' }));
-  for (const name of ['composition.mjs', 'audio-clips.mjs', 'presentations.mjs', 'effects.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
-    'radiant.mjs', 'radiant-library.mjs', TEXT_FONT_FILE]) {
+  for (const name of ['composition.mjs', 'audio-clips.mjs', 'presentations.mjs', 'effects.mjs', 'element-animations.mjs', 'element-depth.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
+    'radiant.mjs', 'radiant-library.mjs', 'script-video.mjs', 'projection-surfaces.mjs', 'projection-renderer.mjs', 'projection-gpu.mjs', 'projection-shaders.mjs', TEXT_FONT_FILE]) {
     const body = await readFile(new URL('../studio/' + name, import.meta.url));
     await page.route(site + name, route => route.fulfill({
       contentType: name === TEXT_FONT_FILE ? 'font/woff2' : 'text/javascript', body,
@@ -79,21 +79,32 @@ export async function openFramePage(browser, size, background) {
     window.renderCutFrames = async (input, frame, capture, cut) => {
       await Promise.all(radiantPresets(cut).map(loadRadiantPreset));
       const frames = [];
-      async function decode(data) {
+      async function decode(data, options) {
         const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(data) :
           Uint8Array.from(atob(data), character => character.charCodeAt(0));
-        return createImageBitmap(new Blob([bytes]));
+        return createImageBitmap(new Blob([bytes]), options);
       }
-      for (const [index, { data, bounds, layers = [] }] of input.entries()) {
+      for (const [index, { data, bounds, layers = [], depthLayers = [], projectionLayers = [], projectionPlate, projectionPlates = [] }] of input.entries()) {
         const source = data ? await decode(data) : null;
         const videos = new Map();
+        const depthPictures = [];
+        const projection = { layers: [], plates: [], bounds: projectionPlate?.bounds };
         try {
           for (const layer of layers) videos.set(layer.id, await decode(layer.data));
-          renderFrame(ctx, source, capture, cut, (frame + index) / FPS, bounds, background, videos);
+          // WebGL samples straight alpha here. ImageBitmap controls premultiplication at decode time.
+          for (const { data, ...layer } of depthLayers) {
+            depthPictures.push({ ...layer, image: await decode(data, { premultiplyAlpha: 'none' }) });
+          }
+          if (projectionPlate) projection.image = projectionPlate.data === data ? source : await decode(projectionPlate.data);
+          for (const { data, ...layer } of projectionLayers) projection.layers.push({ ...layer, image: await decode(data) });
+          for (const { data, ...plate } of projectionPlates) projection.plates.push({ ...plate, image: await decode(data) });
+          renderFrame(ctx, source, capture, cut, (frame + index) / FPS, bounds, background, videos, depthPictures, projection);
           frames.push(canvas.toDataURL('image/jpeg', 0.96).split(',')[1]);
         } finally {
           source?.close();
           for (const video of videos.values()) video.close();
+          if (projection.image !== source) projection.image?.close();
+          for (const layer of [...depthPictures, ...projection.layers, ...projection.plates]) layer.image.close();
         }
       }
       return frames;
@@ -157,7 +168,7 @@ async function* withVideoLayers(picture, tailFrames, capture, cut, videosDir) {
     for (const batches of [picture, emptyFrames(tailFrames)]) {
       for await (const batch of batches) {
         for (const item of batch) {
-          const layers = visibleVideos(capture, cut, frame++ / FPS);
+          const layers = renderVideos(capture, cut, frame++ / FPS);
           for (const [id, reader] of readers) {
             if (!layers.some(layer => layer.id === id)) { await reader.return(); readers.delete(id); }
           }
@@ -202,6 +213,13 @@ function audioMixArgs(clips, audioDir, totalFrames, webm) {
   return [...inputs, '-filter_complex', chains.join(';'), '-map', '[mix]', '-c:a', webm ? 'libopus' : 'aac', '-b:a', '192k'];
 }
 
+function launchRenderer() {
+  return chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    args: ['--disable-gpu-rasterization', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+  });
+}
+
 export async function exportCut({ videoPath, capture, cut, outputPath, onProgress, background, videosDir, audioDir }) {
   const trimTop = capture?.trimTop ?? 0;
   if (capture && (!Array.isArray(capture.timeline) || !capture.timeline.length || !Number.isFinite(capture.duration) || capture.duration <= 0 ||
@@ -222,10 +240,7 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
   let decoder;
   let encoder;
   try {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROMIUM_PATH || undefined,
-      args: ['--disable-gpu-rasterization', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
-    });
+    browser = await launchRenderer();
     const page = await openFramePage(browser, outputSize(cut), background);
     // Manifests round video durations to microseconds. Avoid adding a frame when
     // decimal rounding places an exact source frame count just above an integer.
@@ -282,4 +297,30 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
     await Promise.allSettled([decoder?.done, encoder?.done, browser?.close()]);
     await rm(partial, { force: true });
   }
+}
+
+export async function sampleExportFrames({ videoPath, capture, cut, frames, background, videosDir }) {
+  const browser = await launchRenderer();
+  try {
+    const render = await openUiReplay(browser, videoPath, capture, cut);
+    const page = await openFramePage(browser, outputSize(cut), background);
+    const samples = [];
+    for (const frame of frames) {
+      const time = frame / FPS;
+      const input = await render(time);
+      input.layers = [];
+      for (const layer of renderVideos(capture, cut, time)) {
+        const reader = clipImages(path.join(videosDir, layer.video.asset), layer.frame);
+        try {
+          const { value, done } = await reader.next();
+          if (done) throw new Error('The imported video ended before its saved trim point.');
+          input.layers.push({ id: layer.id, data: value });
+        } finally { await reader.return(); }
+      }
+      const [data] = await page.evaluate(({ input, frame, capture, cut }) =>
+        window.renderCutFrames([input], frame, capture, cut), { input, frame, capture, cut });
+      samples.push(data);
+    }
+    return samples;
+  } finally { await browser.close(); }
 }

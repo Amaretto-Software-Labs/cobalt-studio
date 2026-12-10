@@ -3,7 +3,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { open } from 'node:fs/promises';
 import path from 'node:path';
-import { storeMedia, verifyMedia } from './media-store.mjs';
+import { scriptVideos } from './script-video.mjs';
+import { copyMedia, storeMedia, verifyMedia } from './media-store.mjs';
 import { allVideos, assetPattern, VIDEO_FPS } from './video-clips.mjs';
 
 const run = promisify(execFile);
@@ -30,4 +31,13 @@ export function uploadVideo(req, dir) {
 
 export function verifyVideos(dir, cut) {
   return verifyMedia(path.join(dir, 'videos'), allVideos(cut), assetPattern, 'video');
+}
+
+export function verifyScriptVideos(dir, cut) {
+  return verifyMedia(path.join(dir, 'videos'), scriptVideos(cut), assetPattern, 'video');
+}
+
+export function copyScriptVideos(storyboard, sourceDir, projectDir) {
+  const clips = Object.values(storyboard.cuts ?? {}).flatMap(scriptVideos);
+  return copyMedia(path.join(sourceDir, 'videos'), path.join(projectDir, 'videos'), clips, assetPattern, 'video');
 }

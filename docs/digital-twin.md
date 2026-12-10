@@ -10,6 +10,8 @@ A digital twin reproduces the screens and interactions your walkthrough needs. U
 2. Ask your agent to use the bundled [create-digital-twin skill](../.agents/skills/create-digital-twin/SKILL.md). Reuse your app’s components where possible, supply synthetic fixtures for data and model the loading, validation and success states that appear in the film. Serve scripts, fonts and other assets locally.
 3. Build the twin to a directory with `index.html` and its assets. Write a [storyboard](storyboards.md) using the accessible roles and labels in the twin.
 
+To animate a particular part of the twin after recording, mark its DOM node with a stable `data-studio-element` and a readable `data-studio-label`. For a conversation, use a unique ID for each reply. A DOM replay take records the named targets visible in each clip and allows you to animate them in Studio. See [Animate a named UI element](storyboards.md#animate-a-named-ui-element).
+
 ## Put the shipped skills to work
 
 | Skill | When to use it |

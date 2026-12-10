@@ -5,11 +5,14 @@ import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, stat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { clipThumbnail } from './clip-thumbnail.mjs';
+import { createLiveElementEdits } from './live-element-edits.mjs';
+import { createReplayPreview } from './replay-preview.mjs';
 import { createServer } from 'vite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import lockfile from 'proper-lockfile';
+import { discoverElements, elementPromptCatalog } from '../studio/element-catalog.mjs';
 import { proposeScript } from './script-agent.mjs';
 import { validate } from './storyboard.mjs';
 import { applyCutEditorial, sameRecording, withCutEditorial } from '../studio/script-editorial.mjs';
@@ -19,7 +22,7 @@ import { presentationSpecs } from '../studio/presentations.mjs';
 import { editHostedPresentations } from '../studio/host-presentations.mjs';
 import { reuseHostedTake } from '../studio/host-reuse-take.mjs';
 import { uploadAudio, verifyAudio } from '../studio/audio-store.mjs';
-import { uploadVideo, verifyVideos } from '../studio/video-store.mjs';
+import { uploadVideo, verifyVideos, verifyScriptVideos } from '../studio/video-store.mjs';
 import { uploadBackground, readBackground } from '../studio/background-store.mjs';
 import { openProject, projectFromTake, readJson, savedScripts, saveScript, verifySource, writeJson } from '../studio/project-store.mjs';
 
@@ -43,10 +46,12 @@ try {
   throw new Error('Another studio is using this project. Open its existing URL or close it before restarting.');
 }
 let project = await openProject(dir, process.env.STUDIO_DEFAULT_SCRIPT || path.join(root, 'examples/style-title.json'), values['import-take'], values['trim-top']);
+const liveElements = createLiveElementEdits(dir);
 let operation = null;
 let proposing = false;
 let chatUpdate;
 const exportsById = new Map();
+const replayPreview = createReplayPreview(dir);
 
 function json(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -66,7 +71,7 @@ async function requestJson(req, limit = 1024 * 1024) {
 
 async function record(storyboard) {
   validate(storyboard);
-  for (const cut of Object.values(storyboard.cuts ?? {})) await verifyAudio(dir, cut);
+  for (const cut of Object.values(storyboard.cuts ?? {})) await Promise.all([verifyAudio(dir, cut), verifyScriptVideos(dir, cut)]);
   const inputs = path.join(dir, 'scripts');
   await mkdir(inputs, { recursive: true });
   const request = await mkdtemp(path.join(inputs, 'script-'));
@@ -92,7 +97,7 @@ async function persistProject(updated) {
 }
 
 function hasTimelineMedia(cut) {
-  return Boolean(cut.audioClips?.length || cut.titles?.length || allVideos(cut).length);
+  return Boolean(cut.projectionSurfaces?.length || cut.audioClips?.length || cut.titles?.length || allVideos(cut).length);
 }
 
 async function archiveCutProject(previous) {
@@ -202,7 +207,7 @@ async function applyChat(body, res) {
     const before = {};
     for (const [id, cut] of Object.entries(after)) {
       validateCut(cut, project.capture);
-      await verifyAudio(dir, cut);
+      await Promise.all([verifyAudio(dir, cut), verifyVideos(dir, cut)]);
       before[id] = snapshot.cuts[id];
       delete snapshot.exports[id];
     }
@@ -237,7 +242,7 @@ async function reuseTake(body, res) {
     const result = reuseHostedTake(project, body);
     for (const cut of Object.values(result.editorialEdit.after)) {
       validateCut(cut, project.capture);
-      await verifyAudio(dir, cut);
+      await Promise.all([verifyAudio(dir, cut), verifyVideos(dir, cut)]);
     }
     await persistProject(result.project);
     return json(res, 200, result);
@@ -338,7 +343,16 @@ async function middleware(req, res, next) {
     })));
     return json(res, 200, { saved: await savedScripts(dir), samples });
   }
-  if (req.method !== 'POST' || !['/api/presentations', '/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
+  if (url.pathname === '/api/replay-frame' && req.method === 'POST') {
+    if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { error: 'Origin mismatch.' });
+    if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Send a JSON request.' });
+    const { captureId, cut, frame, fullStage } = await requestJson(req, 6 * 1024 * 1024);
+    if (!project.capture || captureId !== project.capture.id) {
+      return json(res, 409, { code: 'stale_project', error: 'The current take changed. Reload the project to continue.' });
+    }
+    return replayPreview(project.capture, cut, frame, fullStage === true, res);
+  }
+  if (req.method !== 'POST' || !['/api/elements/inspect-surfaces', '/api/elements/edit-surfaces', '/api/elements/apply', '/api/elements/inspect', '/api/elements/preview', '/api/presentations', '/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
     return json(res, 404, { error: 'Unknown authoring operation.' });
   }
   if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { error: 'Origin mismatch.' });
@@ -366,7 +380,15 @@ async function middleware(req, res, next) {
       }
       const baseStoryboard = withCutEditorial(storyboard, cuts, project.storyboard, project.capture);
       const cutEditorial = withCutEditorial(project.storyboard, cuts, project.storyboard, project.capture).cuts ?? {};
-      const proposal = await proposeScript({ ...request, storyboard: baseStoryboard }, controller.signal);
+      const elementCatalog = project.capture?.uiReplaySha256 && sameRecording(project.storyboard, storyboard) &&
+        (!request.cutId || Object.hasOwn(cuts, request.cutId))
+        ? elementPromptCatalog(discoverElements({ ...project, cuts }, { cut: request.cutId }), request.instruction)
+        : null;
+      const proposal = await proposeScript({ ...request, storyboard: baseStoryboard, elementCatalog }, controller.signal);
+      if (proposal.storyboard && sameRecording(project.storyboard, proposal.storyboard)) {
+        const { after } = revisePresentations(baseStoryboard, proposal.storyboard, cuts, project.capture);
+        for (const cut of Object.values(after)) validateCut(cut, project.capture);
+      }
       return json(res, 200, { ...proposal, baseStoryboard, cutEditorial });
     } finally { proposing = false; }
   }
@@ -374,6 +396,10 @@ async function middleware(req, res, next) {
   operation = { action: url.pathname.slice(5), progress: 0 };
   try {
     const body = await requestJson(req, ['/api/save', '/api/chat', '/api/presentations'].includes(url.pathname) ? 6 * 1024 * 1024 : undefined);
+    if (url.pathname.startsWith('/api/elements/')) {
+      const result = await liveElements.run(url.pathname.split('/').pop(), body, project, persistProject);
+      return json(res, 200, result);
+    }
     if (url.pathname === '/api/scripts') return json(res, 200, { saved: await saveScript(dir, body.storyboard) });
     if (body.captureId !== (project.capture?.id ?? null)) {
       return json(res, 409, { code: 'stale_project', error: 'The current take changed. Reload the project to continue.' });
@@ -426,6 +452,7 @@ const server = await createServer({
   configFile: false, root: ui, cacheDir: path.join(dir, '.vite'),
   server: { host: '127.0.0.1', port, strictPort: true, hmr: false },
   plugins: [{ name: 'studio-author-api', configureServer(vite) {
+    liveElements.attach(vite.httpServer, () => project);
     vite.middlewares.use((req, res, next) => void middleware(req, res, next).catch(error => {
       if (res.headersSent) res.destroy(); else json(res, error.code === 'ENOENT' ? 404 : 400, { error: error.message });
     }));

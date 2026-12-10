@@ -172,6 +172,23 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
     const edit = { type: 'title', before, after, index };
     recordEdit(edit, group);
   }
+  function editElementAnimation(beat, before, after, group) {
+    const shot = latestCut.current?.shots.find(item => item.beatId === beat.id);
+    if (!shot) return;
+    const animations = [...(shot.elementAnimations ?? [])];
+    if (before) {
+      const index = animations.findIndex(item => item.id === before.id);
+      if (index < 0) return;
+      animations.splice(index, 1, ...(after ? [after] : []));
+    } else {
+      animations.push(after);
+    }
+    const { elementAnimations, ...rest } = shot;
+    const updated = animations.length ? { ...rest, elementAnimations: animations } : rest;
+    record({ ...latestCut.current, shots: latestCut.current.shots.map(item => item === shot ? updated : item) },
+      { type: 'shot', beatId: beat.id }, group);
+  }
+
   function recordEditorialEdit({ before, after }) {
     if (histories.current.scope !== scope) return;
     for (const [id, updated] of Object.entries(after)) {
@@ -249,6 +266,6 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
   });
-  return { commit, editCut, editShot, editEffect, editVideo, editTitle, recordEditorialEdit,
+  return { commit, editCut, editShot, editEffect, editVideo, editTitle, editElementAnimation, recordEditorialEdit,
     undo: () => { step(false); }, redo: () => { step(true); }, canUndo, canRedo };
 }

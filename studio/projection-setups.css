@@ -1,0 +1,19 @@
+.projection-setup-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-block: 0.35rem;
+}
+.projection-setup-row .select-menu,
+.projection-setup-row input {
+  flex: 1;
+  min-width: 0;
+}
+.projection-setup-row input {
+  font: inherit;
+  background: var(--panel-raised);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.35rem 0.5rem;
+}
