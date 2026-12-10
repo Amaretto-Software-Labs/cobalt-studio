@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ElementDepthHandle } from './element-depth-handle.jsx';
+import { elementDepths } from './element-depth.mjs';
+import { isDepthAnimation } from './element-animations.mjs';
 import { ElementPicker } from './element-picker.jsx';
 import { StageToolbar } from './stage-toolbar.jsx';
 import { shotAt } from './composition.mjs';
@@ -19,6 +22,8 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
   const [dragMode, setDragMode] = useState('orbit');
   const canPick = !busy && Boolean(elements?.frames?.count && elements.targets.some(element => element.width > 0 && element.height > 0));
   const picking = dragMode === 'elements' && canPick;
+  const depthEdit = canPick && isDepthAnimation(elements.animation);
+  const depths = picking || depthEdit ? elementDepths(elements.animations, elements.playheadFrame - elements.frames.first) : null;
   const navigationMode = dragMode === 'elements' ? 'orbit' : dragMode;
   const [size, setSize] = useState({ width: WIDTH, height: HEIGHT });
   const pose = capture && cut ? shotAt(capture, cut, time) : null;
@@ -58,10 +63,13 @@ export function Stage({ visible, capture, cut, time, source, view, setView, shot
         title="Drag to navigate · Shift-drag or right-drag to pan · Scroll to zoom · Double-click to frame" {...events}>
         <canvas ref={canvas} width={size.width} height={size.height} role="img"
           aria-label="3D stage overview showing the film camera, view frustum, focus point and recording plane" />
-        <svg ref={overlay} className="stage-overlay" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden={picking ? undefined : true}>
-          {shot && !busy && !picking && <CameraGizmo handles={handles} grab={grab} />}
-          {picking && <ElementPicker elements={elements.targets} selected={elements.selectedId} select={elements.select}
-            project={project} plane={geometry.plane} />}
+        <svg ref={overlay} className="stage-overlay" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden={picking || depthEdit ? undefined : true}>
+          {shot && !busy && !picking && !depthEdit && <CameraGizmo handles={handles} grab={grab} />}
+          {(picking || depthEdit) && <ElementPicker elements={picking ? elements.targets : elements.targets.filter(target => elements.animation.targets.includes(target.id))}
+            selected={depthEdit ? elements.animation.targets : elements.selection} select={elements.select}
+            project={project} plane={geometry.plane} depths={depths} />}
+          {depthEdit && scale > 0 && <ElementDepthHandle elements={elements} depths={depths} project={project}
+            plane={geometry.plane} scale={scale} pause={pause} />}
         </svg>
       </div>
       <StageToolbar canPick={canPick}

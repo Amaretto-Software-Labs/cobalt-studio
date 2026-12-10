@@ -2260,7 +2260,7 @@ test('named presentations preserve pending edits and can be created, duplicated,
   assert.deepEqual(Object.values(project.cuts).map(cut => cut.title), ['Main', 'Alternative']);
 });
 
-async function openElementStudio(t) {
+async function openElementStudio(t, extraMarkup = '') {
   const directory = await mkdtemp(path.join(tmpdir(), 'studio-element-editor-'));
   const cleanup = [() => rm(directory, { recursive: true, force: true })];
   t.after(async () => {
@@ -2273,7 +2273,7 @@ async function openElementStudio(t) {
   await Promise.all([
     writeFile(path.join(stage, 'index.html'), `<!doctype html>
       <style>body{display:grid;place-items:center;min-height:100vh;margin:0} button{padding:20px 60px}</style>
-      <button data-studio-element="review" data-studio-label="Review changes">Review changes</button>`),
+      <button data-studio-element="review" data-studio-label="Review changes">Review changes</button>${extraMarkup}`),
     writeFile(storyboard, JSON.stringify({
       version: 1, title: 'Review changes', viewport: { width: 640, height: 360 }, start: '/',
       ready: { role: 'button', name: 'Review changes' },
@@ -2340,6 +2340,64 @@ test('pick a captured element and edit its clip animation with timeline history'
   await expect(animation).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo edit' }).click();
   await expect(animation).toBeVisible();
+});
+
+test('explode selected Stage layers and edit their depth, order and timing', { timeout: 50000 }, async t => {
+  const { page, origin } = await openElementStudio(t,
+    '<button data-studio-element="checklist" data-studio-label="Checklist">Checklist</button>');
+  await page.getByRole('button', { name: 'Pick element', exact: true }).click();
+  await page.getByRole('button', { name: 'Select Review changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Select Checklist', exact: true }).click({ modifiers: ['Shift'] });
+  await page.getByRole('button', { name: 'Explode', exact: true }).click();
+
+  const order = page.getByRole('list', { name: 'Layer order' });
+  await expect(order.getByRole('listitem')).toHaveText(['Review changes', 'Checklist']);
+  await order.getByRole('button', { name: 'Move Checklist up' }).click();
+  await expect(order.getByRole('listitem')).toHaveText(['Checklist', 'Review changes']);
+
+  const spacing = page.getByRole('slider', { name: 'Layer spacing', exact: true });
+  const handle = page.getByRole('slider', { name: 'Z: layer spacing', exact: true });
+  await expect(spacing).toHaveValue('0.5');
+  const outline = page.getByRole('button', { name: 'Select Review changes', exact: true });
+  const points = await outline.getAttribute('points');
+  await handle.press('ArrowUp');
+  await expect(spacing).toHaveValue('0.55');
+  await expect(outline).not.toHaveAttribute('points', points);
+  const end = await handle.locator('circle').boundingBox();
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2 - 20, { steps: 4 });
+  await page.mouse.up();
+  await expect(spacing).not.toHaveValue('0.55');
+  await page.getByRole('button', { name: 'Undo edit' }).click();
+  await expect(spacing).toHaveValue('0.55');
+
+  const liftTime = page.getByRole('spinbutton', { name: 'Lift time (s)', exact: true });
+  await liftTime.fill('0.125');
+  await liftTime.press('Enter');
+  await expect(liftTime).toHaveValue('0.125');
+  const holdTime = page.getByRole('spinbutton', { name: 'Hold time (s)', exact: true });
+  await holdTime.fill('0.5');
+  await holdTime.press('Enter');
+  await expect(page.getByRole('spinbutton', { name: 'Duration (s)', exact: true })).toHaveValue('0.875');
+  const bar = page.getByRole('button', { name: 'Explode on Checklist, Review changes', exact: true });
+  const start = page.getByRole('spinbutton', { name: 'Start in clip (s)', exact: true });
+  const expectedStart = Math.round(Number(await start.inputValue()) * 24) + 1;
+  await bar.press('ArrowRight');
+  await saveProject(page);
+  const saved = await (await page.request.get(origin + '/api/project')).json();
+  const [explosion] = Object.values(saved.cuts)[0].shots[0].elementAnimations;
+  assert.equal(explosion.preset, 'explode');
+  assert.deepEqual(explosion.targets, ['checklist', 'review']);
+  assert.equal(explosion.depth, .55);
+  assert.equal(explosion.startFrame, expectedStart);
+  assert.equal(explosion.liftFrames, 3);
+  assert.equal(explosion.returnFrames, 6);
+  assert.equal(explosion.durationFrames, 21);
+
+  await page.getByRole('button', { name: 'Lift', exact: true }).click();
+  await expect(page.getByRole('slider', { name: 'Z: lift height', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lift on Checklist, Review changes', exact: true })).toBeVisible();
 });
 
 test('element controls use the sampled frames of subframe clips', { timeout: 50000 }, async t => {

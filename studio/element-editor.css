@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-.element-add, .element-animation-fields > .button { justify-self: start; }
+.element-animation-fields > .button { justify-self: start; }
 
 .element-animation-fields {
   padding-top: 6px;
@@ -32,3 +32,9 @@
 
 .element-timing[aria-pressed="true"], .element-timing:hover { border-color: var(--accent); }
 .element-timing:active { cursor: grabbing; }
+
+.element-actions, .element-selection { display: flex; flex-wrap: wrap; gap: 5px; }
+.element-layer-order { margin: 0 0 8px; padding: 0; list-style: none; }
+.element-layer-order li { display: flex; align-items: center; gap: 3px; font-size: 12px; }
+.element-layer-order li span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.element-layer-order .quiet-button { flex: none; }

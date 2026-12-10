@@ -72,3 +72,7 @@
   stroke-width: 2px;
   stroke-dasharray: none;
 }
+
+.element-depth-handle circle { pointer-events: visiblePainted; }
+.element-depth-handle:focus-visible { outline: none; }
+.element-depth-handle:focus-visible line:not(.hit-stroke) { stroke-width: 5px; }

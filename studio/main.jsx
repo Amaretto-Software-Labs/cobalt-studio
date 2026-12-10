@@ -6,6 +6,7 @@ import { sameRecording, withCutEditorial } from './script-editorial.mjs';
 import { useConfirmation } from './confirmation-dialog.jsx';
 import { ScriptDialog } from './script-dialog.jsx';
 import { ScriptPanel } from './script-panel.jsx';
+import { elementAnimationTargets, isDepthAnimation, MAX_DEPTH_TARGETS } from './element-animations.mjs';
 import { captureForCut, elementClipFrames } from './composition.mjs';
 import { clipFrames, videoPlacement, VIDEO_FPS } from './video-clips.mjs';
 import { AudioImport, AudioInspector } from './audio-editor.jsx';
@@ -207,10 +208,16 @@ export function App() {
     openInspector();
   }
 
-  function selectElement(id) {
+  function selectElement(id, extend = false) {
     if (!shot || editingLocked) return;
     showElementInspector();
-    setElementSelection({ scope: elementScope, captureId: capture?.id, target: id });
+    const selected = elementSelectionTargets;
+    const selectOnly = selected.includes(id) && selected.length > 1 ? selected : [id];
+    const next = extend
+      ? (selected.includes(id) ? selected.filter(target => target !== id) : [...selected, id].slice(0, MAX_DEPTH_TARGETS))
+      : selectOnly;
+    setElementSelection({ scope: elementScope, captureId: capture?.id, target: next.includes(id) ? id : next.at(-1), targets: next,
+      animationId: extend ? null : selected.includes(id) ? selectedAnimation?.id : undefined });
     if (frames.count && playback.frame < frames.first) playback.seek(frames.first / VIDEO_FPS);
   }
 
@@ -220,22 +227,33 @@ export function App() {
     if (index < 0) return;
     const { first, count } = elementClipFrames(editedCapture, index);
     showElementInspector();
-    setElementSelection({ scope: cut.id + '/' + beat.id, captureId: capture?.id, target: animation.target, animationId: animation.id });
+    const targets = elementAnimationTargets(animation);
+    setElementSelection({ scope: cut.id + '/' + beat.id, captureId: capture?.id, target: targets[0], targets, animationId: animation.id });
     if (count) {
       const start = first + Math.min(count - 1, animation.startFrame);
       const end = first + Math.min(count, animation.startFrame + animation.durationFrames);
-      if (currentBeat !== beat || playback.frame < start || playback.frame >= end) {
-        playback.seek(Math.floor((start + end - 1) / 2) / VIDEO_FPS);
+      const depth = isDepthAnimation(animation);
+      if ((depth && activeElementSelection?.animationId !== animation.id) ||
+          currentBeat !== beat || playback.frame < start || playback.frame >= end) {
+        const holdEnd = end - (depth ? animation.returnFrames : 0);
+        const holdStart = start + (depth ? animation.liftFrames : 0);
+        const previewFrame = Math.max(start, Math.min(end - 1, holdStart + Math.max(0, Math.floor((holdEnd - holdStart - 1) / 2))));
+        playback.seek(previewFrame / VIDEO_FPS);
       }
     }
-    if (playback.view === 'stage') playback.setView('split');
+    if (playback.view === 'stage' || (playback.view === 'film' && isDepthAnimation(animation))) playback.setView('split');
   }
 
-  const selectedTargetAnimations = animations.filter(item => item.target === activeElementSelection?.target);
-  const selectedAnimation = selectedTargetAnimations.find(item => item.id === activeElementSelection?.animationId) ?? selectedTargetAnimations[0];
+  const selectedTargetAnimations = animations.filter(item => elementAnimationTargets(item).includes(activeElementSelection?.target));
+  const selectedAnimation = animations.find(item => item.id === activeElementSelection?.animationId) ??
+    (activeElementSelection?.targets.length === 1 && activeElementSelection.animationId !== null ? selectedTargetAnimations[0] : undefined);
+  const elementSelectionTargets = isDepthAnimation(selectedAnimation)
+    ? selectedAnimation.targets : activeElementSelection?.targets ?? [];
+  const selectedElement = elementSelectionTargets.includes(activeElementSelection?.target)
+    ? activeElementSelection.target : elementSelectionTargets[0];
   const elements = hostCapability('replayFrames') && capture?.uiReplaySha256 ? {
-    scope: elementScope, selectedId: activeElementSelection?.target, animationId: selectedAnimation?.id,
-    targets, animations, frames, playheadFrame: playback.frame,
+    scope: elementScope, selectedId: selectedElement, animationId: selectedAnimation?.id,
+    targets, animations, frames, beat: currentBeat, selection: elementSelectionTargets, animation: selectedAnimation, playheadFrame: playback.frame,
     select: selectElement, selectAnimation: selectElementAnimation, edit: history.editElementAnimation,
   } : undefined;
 

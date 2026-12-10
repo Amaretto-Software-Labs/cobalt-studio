@@ -172,7 +172,7 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
     const edit = { type: 'title', before, after, index };
     recordEdit(edit, group);
   }
-  function editElementAnimation(beat, before, after) {
+  function editElementAnimation(beat, before, after, group) {
     const shot = latestCut.current?.shots.find(item => item.beatId === beat.id);
     if (!shot) return;
     const animations = [...(shot.elementAnimations ?? [])];
@@ -186,7 +186,7 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
     const { elementAnimations, ...rest } = shot;
     const updated = animations.length ? { ...rest, elementAnimations: animations } : rest;
     record({ ...latestCut.current, shots: latestCut.current.shots.map(item => item === shot ? updated : item) },
-      { type: 'shot', beatId: beat.id });
+      { type: 'shot', beatId: beat.id }, group);
   }
 
   function recordEditorialEdit({ before, after }) {

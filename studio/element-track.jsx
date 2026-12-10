@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import React, { useRef, useState } from 'react';
+import { elementAnimationTargets, isDepthAnimation } from './element-animations.mjs';
 import { elementClipFrames } from './composition.mjs';
 import { VIDEO_FPS } from './video-clips.mjs';
 import { animationLabels } from './element-inspector.jsx';
@@ -10,7 +11,7 @@ function AnimationBar({ item, beat, frames, lane, scale, selected, select, edit,
   const [draftStart, setDraftStart] = useState(null);
   const start = draftStart ?? item.startFrame;
   const { first, count: clipFrames } = frames;
-  const label = beat.elements?.find(element => element.id === item.target)?.label || item.target;
+  const label = elementAnimationTargets(item).map(id => beat.elements?.find(element => element.id === id)?.label || id).join(', ');
   const animation = animationLabels[item.preset];
   if (start >= clipFrames) return null;
   const duration = Math.min(item.durationFrames, clipFrames - start);
@@ -20,7 +21,12 @@ function AnimationBar({ item, beat, frames, lane, scale, selected, select, edit,
   }
 
   function retime(startFrame) {
-    const next = { ...item, startFrame, durationFrames: Math.min(item.durationFrames, clipFrames - startFrame) };
+    const durationFrames = Math.min(item.durationFrames, clipFrames - startFrame);
+    const next = { ...item, startFrame, durationFrames };
+    if (isDepthAnimation(item)) {
+      next.liftFrames = Math.min(item.liftFrames, durationFrames);
+      next.returnFrames = Math.min(item.returnFrames, durationFrames - next.liftFrames);
+    }
     if (startFrame !== item.startFrame) edit(beat, item, next);
     select(beat, startFrame === item.startFrame ? item : next);
   }
