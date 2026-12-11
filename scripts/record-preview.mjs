@@ -86,8 +86,11 @@ export async function recordPreview(plan, take, previewId, connect = connectPrev
   try {
     const page = session.page;
     const signal = session.signal;
-    const start = previewStartUrl(page.url(), plan.start, previewId);
-    if (start !== page.url()) await page.goto(start, { waitUntil: 'domcontentloaded' });
+    // A hosted session has already opened the requested route and followed any sign-in redirects.
+    if (!session.startPageLoaded) {
+      const start = previewStartUrl(page.url(), plan.start, previewId);
+      if (start !== page.url()) await page.goto(start, { waitUntil: 'domcontentloaded' });
+    }
     await page.getByRole(plan.ready.role, { name: plan.ready.name, exact: true }).waitFor({ timeout: 90000 });
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const measured = [];
