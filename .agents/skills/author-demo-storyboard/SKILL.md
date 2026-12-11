@@ -11,7 +11,7 @@ Deliver a JSON file that Studio can open by pasting its contents into **File →
 
 **Studio Cloud (MCP).** Record runs in a hosted Enclave browser. Use the app’s public HTTPS preview or tunnel URL supplied by the user. If the user gives you only `localhost`, `127.0.0.1` or `[::1]`, ask them to expose the app and share the resulting URL before recording. Loopback in Enclave points to the recorder itself. You can still draft clips while waiting for the URL.
 
-Keep the app URL separate from the Studio MCP server URL. For an app at `https://preview.example.com/orders` with its target configured at the origin, set the storyboard’s `start` to `/orders`. Cloud reads the recording target from its configuration. Before starting a Record job, compare the `recordingHost` returned by `quote_job` with the intended app host and port. If the target is missing or different, ask for the Cloud recording target to be configured for that URL. Do not pass a per-job `targetUrl` or start a job against a different app.
+For a public app page at `https://preview.example.com/orders`, set the storyboard’s `recordingOrigin` to `"https://preview.example.com"` and `start` to `"/orders"`. With Studio MCP, open the project, edit those fields in `snapshot.storyboard`, and save with `revise_project` using the expected revision. Quote the returned revision with `quote_job` (kind `record`, settings `maxSeconds`). Verify that `recordingHost` matches the intended host and port. Show the quote and wait for confirmation before `start_job`. The app address belongs in the script. Keep the Studio MCP endpoint in the agent’s connector settings.
 
 **Local Studio.** When running the recorder on the same machine as the app, set `STUDIO_APP_URL` to its local origin. For example, `http://localhost:3000` works when the app listens there.
 
@@ -27,6 +27,7 @@ Give each clip one action. Follow an action that starts background work with an 
 | --- | --- |
 | `version` | Required integer `1`. |
 | `title` | Required nonblank project title. |
+| `recordingOrigin` | For Studio Cloud Record, the app’s public HTTPS origin, including any nondefault port. Put the page path and query in `start`. Omit for local capture or projects that only publish existing takes. |
 | `start` | Required route relative to the recording target, starting with a single slash. It can include query parameters. |
 | `viewport` | Required object with integer `width` and `height`. Both must be even, between 200 and 4096 inclusive. These dimensions determine browser layout during recording. |
 | `ready` | Required object with `role` and `name`. Recording starts after this named element is visible. |
