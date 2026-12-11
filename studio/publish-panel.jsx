@@ -16,6 +16,35 @@ export function EditorPanel({ selected, select, inspector, publish }) {
   ]} />;
 }
 
+function HostedDownload({ url, format, label }) {
+  const [state, setState] = React.useState('idle');
+  async function saveFilm() {
+    setState('loading');
+    try {
+      // A native download can bypass the service worker that authenticates media for this tab.
+      const response = await fetch(url);
+      const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+      if (response.status !== 200 || type !== 'video/' + format) throw new Error();
+      const film = await response.blob();
+      if (!film.size) throw new Error();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(film);
+      link.download = 'film.' + format;
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      link.click();
+      setState('idle');
+    } catch {
+      setState('failed');
+    }
+  }
+  return <>
+    <button type="button" className="button outline" disabled={state === 'loading'} onClick={saveFilm}>
+      <Download size={15} aria-hidden="true" />{state === 'loading' ? 'Downloading…' : 'Download ' + label}
+    </button>
+    {state === 'failed' && <span className="operation-error" role="alert">Couldn’t download the {label} file. Try again.</span>}
+  </>;
+}
+
 export function PublishPanel({ cut, change, capture, disabled, exporting, canExport, exportCut, download }) {
   const format = cut.format ?? 'mp4';
   const formatLabel = formats.find(option => option.value === format).label;
@@ -30,10 +59,12 @@ export function PublishPanel({ cut, change, capture, disabled, exporting, canExp
     <div className="publish-actions">
       <button type="button" className="button primary" aria-label={'Export ' + formatLabel} disabled={!canExport || !capture} onClick={exportCut}>
         <Film size={15} aria-hidden="true" />{exporting ? 'Exporting…' : 'Export ' + formatLabel}</button>
-      {download && <>
-        <a className="button outline" href={download} download><Download size={15} aria-hidden="true" />Download {formatLabel}</a>
-        <span className="publish-file mono" title={file}>{file}</span>
-      </>}
+      {download && (globalThis.studioHost?.embedded
+        ? <HostedDownload key={download} url={download} format={format} label={formatLabel} />
+        : <>
+          <a className="button outline" href={download} download><Download size={15} aria-hidden="true" />Download {formatLabel}</a>
+          <span className="publish-file mono" title={file}>{file}</span>
+        </>)}
     </div>
   </div>;
 }
