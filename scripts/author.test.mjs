@@ -498,6 +498,43 @@ async function downloadAndInspect(origin, output, directory, name) {
   return brightPixels;
 }
 
+test('embedded Publish downloads the film through the editor and rejects HTML', async t => {
+  const { origin, directory, page } = await openStudio(t, { duration, timeline });
+  const project = await fetch(origin + '/api/project').then(response => response.json());
+  const film = await readFile(path.join(directory, 'fixture', 'demo.mp4'));
+  const asset = '/private-media/project/asset';
+  project.exports.tutorial = asset;
+  await page.route('**/api/project', route => route.fulfill({ json: project }));
+  let requests = 0;
+  await page.route('**' + asset, route => {
+    requests++;
+    if (requests === 1 || route.request().resourceType() !== 'fetch')
+      return route.fulfill({ contentType: 'text/html', body: '<html>Studio</html>' });
+    return route.fulfill({ contentType: 'video/mp4', body: film });
+  });
+  const downloads = [];
+  page.on('download', file => downloads.push(file));
+  await page.addInitScript(() => { window.studioHost = { embedded: true }; });
+  await page.goto(origin);
+  await page.evaluate(async () => {
+    const { mountStudio } = await import('/main.jsx');
+    mountStudio(document.querySelector('#root'));
+  });
+  await openPublish(page);
+  const button = page.getByText('Download MP4', { exact: true });
+  await expect(button).toBeVisible();
+  assert.equal(requests, 0);
+  await button.click();
+  const error = page.locator('.publish-actions [role=alert]');
+  await expect(error).toBeVisible();
+  assert.equal(downloads.length, 0);
+  const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  assert.equal(file.suggestedFilename(), 'film.mp4');
+  assert.deepEqual(await readFile(await file.path()), film);
+  await expect(error).toHaveCount(0);
+  assert.equal(downloads.length, 1);
+});
+
 test('edit and reload per-beat cuts, then export two silent videos from the same capture', { timeout: 160000 }, async t => {
   const { origin, directory, page } = await openStudio(t, { duration, timeline });
   await assert.rejects(startAuthor(path.join(directory, 'project'), undefined, cleanup => t.after(cleanup)), /Another studio is using this project/);
