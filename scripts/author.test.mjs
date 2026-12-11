@@ -303,6 +303,37 @@ test('hosted agent connections adapt to the server and keep controls usable in a
   await expect(panel.getByRole('textbox', { name: 'Prompt' })).toHaveValue(/studio.example.com\/projects/);
 });
 
+test('host capabilities switch the sidebar to Clips and open recording setup', async t => {
+  const { page, origin } = await openStudio(t);
+  await page.addInitScript(() => {
+    const changes = new EventTarget();
+    window.studioHost = {
+      capabilities: { localAgent: false, recording: false, agentHandoff: true },
+      externalAgent: { mcpUrl: 'https://studio.example.com/mcp', projectUrl: 'https://studio.example.com/project' },
+      openRecordingSetup: () => { window.setupClicks = (window.setupClicks ?? 0) + 1; },
+      subscribeCapabilities(listener) {
+        changes.addEventListener('change', listener);
+        return () => changes.removeEventListener('change', listener);
+      },
+    };
+    window.connectAgent = () => {
+      window.studioHost.capabilities.agentHandoff = false;
+      changes.dispatchEvent(new Event('change'));
+    };
+  });
+  await page.goto(origin);
+  await expect(page.getByRole('tabpanel', { name: 'Chat' })).toBeVisible();
+  await page.evaluate(() => window.connectAgent());
+  await expect(page.getByRole('tab', { name: 'Chat' })).toHaveCount(0);
+  await expect(page.getByRole('tabpanel', { name: 'Clips' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Collapse Clips' })).toBeVisible();
+  await page.getByRole('button', { name: 'Film', exact: true }).click({ timeout: 15000 });
+  await expect(page.getByText('Ready to record', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'View setup instructions' }).click();
+  await page.getByRole('button', { name: 'Record demo' }).click();
+  assert.equal(await page.evaluate(() => window.setupClicks), 2);
+});
+
 test('expanded theme picker remembers separate palettes and follows the system', async t => {
   const { page, origin } = await openStudio(t);
   const trigger = page.getByRole('banner').getByRole('button', { name: 'Choose a theme' });

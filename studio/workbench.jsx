@@ -9,12 +9,14 @@ const initial = {
   inspector: { tab: 'Inspector', open: true, width: 282, height: 360 },
 };
 
-export function usePanelLayout() {
+export function usePanelLayout(chatAvailable) {
   const [panels, setPanels] = useState(initial);
   function change(id, patch) {
     setPanels(current => ({ ...current, [id]: { ...current[id], ...patch } }));
   }
-  return { panels, change };
+  const visiblePanels = !chatAvailable && panels.beats.tab === 'Chat'
+    ? { ...panels, beats: { ...panels.beats, tab: 'Clips' } } : panels;
+  return { panels: visiblePanels, change };
 }
 
 export function PanelToggle({ id, layout }) {
