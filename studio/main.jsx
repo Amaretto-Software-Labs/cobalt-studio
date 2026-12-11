@@ -23,7 +23,7 @@ import { Preview } from './preview.jsx';
 import { useElementUpdates } from './use-element-updates.js';
 import { useTimelineHistory } from './use-timeline-history.js';
 import { usePlayback } from './use-playback.js';
-import { hostCapability } from './host.mjs';
+import { hostCapability, useHostCapability } from './host.mjs';
 import { beatAt, parseStoryboard, useProject } from './project.js';
 import { BeatList, Timeline } from './timeline.jsx';
 import { usePanelLayout, Workbench } from './workbench.jsx';
@@ -82,7 +82,9 @@ function Header({ busy, record, edit, save, canSave, history, openProjects, acco
 export function App() {
   const [confirm, confirmation] = useConfirmation();
   const state = useProject();
-  const layout = usePanelLayout();
+  const host = globalThis.studioHost;
+  const externalAgent = useHostCapability('agentHandoff') && host?.externalAgent;
+  const layout = usePanelLayout(hostCapability('localAgent') || Boolean(externalAgent));
   const [selectedId, setSelectedId] = useState(null);
   const [cutSettings, setCutSettings] = useState(() => new URLSearchParams(location.search).get('panel') === 'shaders' ? 'shaders' : false);
   const [videoOpen, setVideoOpen] = useState(false);
@@ -137,7 +139,7 @@ export function App() {
   const dirty = Boolean(drafts[selected]);
   const hasDrafts = Object.keys(drafts).length > 0;
   const unsaved = hasDrafts || state.scriptDirty;
-  const host = globalThis.studioHost;
+  const recordingAvailable = useHostCapability('recording');
   const saveBeforeLeaving = useRef(null);
   const beforeLeave = useCallback(() => saveBeforeLeaving.current(), []);
   useLayoutEffect(() => {
@@ -496,6 +498,10 @@ export function App() {
       if (!await state.save()) return false;
       return state.record(storyboard, { reuseCapture: true, onEditorialEdit: history.recordEditorialEdit });
     }
+    if (!recordingAvailable) {
+      host?.openRecordingSetup?.();
+      return false;
+    }
     if (editedCapture && !await confirm({
       title: 'Record a new take?',
       message: hasDrafts
@@ -509,6 +515,7 @@ export function App() {
   }
 
   function recordDraft() {
+    if (!recordingAvailable) return host?.openRecordingSetup?.();
     try {
       void record(parseStoryboard(state.script));
     } catch {
@@ -557,7 +564,7 @@ export function App() {
           disabled={editingLocked} busy={busy} error={status.error && ['save', 'presentations'].includes(status.operation) ? status.message : ''} />}
           addAudio={() => { playback.pause(); setAudioOpen(true); }} selectedAudio={audio?.id} selectAudio={selectAudio}
           addSurface={addSurface} activeSurface={surface?.id} selectSurface={selectSurface} editSurface={editSurface} addTitle={addTitle} selectedTitle={title?.id} selectTitle={selectTitle} captionId={captionSelection?.beatId} selectCaption={selectCaption} addVideo={() => { playback.pause(); setVideoOpen(true); }} selectedVideo={title || captionSelection || audio || surface ? undefined : selectedClip?.id} selectVideo={selectClip} history={history} elements={elements} presentation={editedCapture} effectId={effect?.id} selectEffect={selectEffect} key={state.reloadCount + '/' + capture?.id} timeline={timeline} currentBeat={currentBeat} select={selectBeat} playback={playback} cut={cut} capture={capture} busy={editingLocked} />}
-        beats={<ScriptPanel layout={layout} count={timeline.length || project.storyboard.clips.length} script={state.script} cutId={selected} cutDrafts={drafts} disabled={editingLocked}
+        beats={<ScriptPanel externalAgent={externalAgent} layout={layout} count={timeline.length || project.storyboard.clips.length} script={state.script} cutId={selected} cutDrafts={drafts} disabled={editingLocked}
           saving={status.action === 'save'} onWorking={state.setChatWorking} apply={(script, edited, baseStoryboard, cutEditorial) => {
             if (edited) playback.pause();
             return state.applyChat(script, edited, baseStoryboard, history.recordEditorialEdit, cutEditorial);
@@ -586,7 +593,7 @@ export function App() {
           projectOnSurface={(cut.projectionSurfaces?.length ?? 0) < 32 ? () => projectVideo(selectedClip) : undefined}
           edit={history.editVideo} busy={editingLocked} /> : <Inspector elements={elements} updateSubtitleCut={updateSubtitleCut}
             updateSubtitleShot={(patch, group) => updateSubtitleShot(shot, patch, group)} effect={effect} effectTime={playback.time} selectEffect={item => selectEffect(currentBeat, item)} editEffect={editEffect} shot={shot} updateShot={updateShot} beat={currentBeat} cut={cut} capture={editedCapture} disabled={editingLocked} onFocus={playback.pauseAtDisplayedTime} />} />}>
-        <Preview surfaceEditor={{ selected: surface?.id, select: selectSurface, edit: editSurfacePose }} elements={elements} openCutSettings={openCutSettings} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} busy={editingLocked} />
+        <Preview recordingAvailable={recordingAvailable} openRecordingSetup={host?.openRecordingSetup} surfaceEditor={{ selected: surface?.id, select: selectSurface, edit: editSurfacePose }} elements={elements} openCutSettings={openCutSettings} title={title ? draftTitle ?? title : null} editTitle={history.editTitle} previewTitle={previewTitle} effect={draftEffect && draftEffect.id === effect?.id ? draftEffect : effect} previewEffect={previewEffect} editEffect={next => editEffect(effect, next)} playback={playback} capture={editedCapture} cut={cut} shot={shot} updateShot={updateShot} busy={editingLocked} />
       </Workbench>
       <StudioStatusBar title={titleInEditor} cut={cut.title}
         beat={beatIndex + 1} beats={timeline.length} dirty={unsaved} status={status}

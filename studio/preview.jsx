@@ -10,7 +10,7 @@ import { visibleTitles } from './text-layers.mjs';
 import { Stage } from './stage.jsx';
 import { defaultView } from './stage-navigation.mjs';
 
-export function Preview({ openCutSettings, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, busy, title, editTitle, previewTitle, elements, surfaceEditor }) {
+export function Preview({ recordingAvailable = true, openRecordingSetup, openCutSettings, effect, editEffect, previewEffect, playback, capture, cut, shot, updateShot, busy, title, editTitle, previewTitle, elements, surfaceEditor }) {
   const screen = useRef(null);
   const filmSize = outputSize(cut);
   const [panes, { width }] = useElementSize();
@@ -80,8 +80,9 @@ export function Preview({ openCutSettings, effect, editEffect, previewEffect, pl
             ) : (
               <div className="empty-frame">
                 <div className="empty-icon"><Clapperboard size={28} strokeWidth={1.5} /></div>
-                <p>Ready to record</p>
-                <span>Run the demo script to start editing.</span>
+                <p>{recordingAvailable ? 'Ready to record' : 'Recording target not set up'}</p>
+                {recordingAvailable ? <span>Run the demo script to start editing.</span>
+                  : openRecordingSetup && <button className="button" type="button" onClick={openRecordingSetup}>View setup instructions</button>}
               </div>
             )}
           </div>
