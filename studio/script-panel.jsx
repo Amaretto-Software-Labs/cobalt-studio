@@ -84,10 +84,9 @@ function AgentHandoff({ agent }) {
   </section>;
 }
 
-export function ScriptPanel({ layout, beats, count, ...chat }) {
+export function ScriptPanel({ layout, beats, count, externalAgent, ...chat }) {
   const chatEnabled = hostCapability('localAgent');
-  const externalAgent = globalThis.studioHost?.externalAgent;
-  const selected = !chatEnabled && !externalAgent && layout.panels.beats.tab === 'Chat' ? 'Clips' : layout.panels.beats.tab;
+  const selected = layout.panels.beats.tab;
   return <PanelTabs className="script-panel" label="Script workspace" selected={selected}
     select={tab => layout.change('beats', { tab })} tabs={[
       ...(chatEnabled ? [{ name: 'Chat', icon: MessagesSquare, panel: <ScriptChat {...chat} visible={selected === 'Chat' && layout.panels.beats.open} /> }]
