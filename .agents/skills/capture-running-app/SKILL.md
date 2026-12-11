@@ -5,6 +5,10 @@ description: Record a walkthrough of a running web app or an existing Enclave pr
 
 # Capture a running app
 
+For a **Studio Cloud** project, follow [Choose the recording target](../author-demo-storyboard/SKILL.md#choose-the-recording-target). Ask for a public preview or HTTPS tunnel URL if the app runs on the user’s localhost. The hosted recorder needs to reach the app from Enclave.
+
+## Record with local Studio
+
 1. Start the target with its own development or preview command. Use a disposable demo account and data appropriate for the video. The storyboard's clicks and form submissions act on this app. Local capture starts in a new browser context, so a login in the user's browser will not carry over.
 2. Get the target's loopback origin and the route where the walkthrough begins. Start Studio separately, for example with `STUDIO_APP_URL=http://127.0.0.1:3000 npm start -- --project projects/my-app`. Set the storyboard's `start` to the route, including any query string. The recorder allows requests to the target origin. If your app uses another API origin, serve it behind the app's local development proxy.
 3. Inspect the target's accessible roles and names. Write a v1 storyboard using the [storyboard skill](../author-demo-storyboard/SKILL.md). Assert the visible outcome after the last action. Restore the initial demo data before another take if the app persists writes.

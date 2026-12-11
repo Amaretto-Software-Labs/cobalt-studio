@@ -7,6 +7,14 @@ description: Write or revise Cobalt Studio storyboards, edit timeline titles and
 
 Deliver a JSON file that Studio can open by pasting its contents into **File → Edit script…**. One storyboard records the UI interactions shared by its presentations. A clip can set an opening zoom for its shot. Presentations remain editable in Studio, including tilt, transition duration, cursor pulse and export settings. The storyboard controls what happens on screen, what the captions say, how long each clip holds, and the titles and caption treatments in each cut.
 
+## Choose the recording target
+
+**Studio Cloud (MCP).** Record runs in a hosted Enclave browser. Use the app’s public HTTPS preview or tunnel URL supplied by the user. If the user gives you only `localhost`, `127.0.0.1` or `[::1]`, ask them to expose the app and share the resulting URL before recording. Loopback in Enclave points to the recorder itself. You can still draft clips while waiting for the URL.
+
+Keep the app URL separate from the Studio MCP server URL. For an app at `https://preview.example.com/orders` with its target configured at the origin, set the storyboard’s `start` to `/orders`. Cloud reads the recording target from its configuration. Before starting a Record job, compare the `recordingHost` returned by `quote_job` with the intended app host and port. If the target is missing or different, ask for the Cloud recording target to be configured for that URL. Do not pass a per-job `targetUrl` or start a job against a different app.
+
+**Local Studio.** When running the recorder on the same machine as the app, set `STUDIO_APP_URL` to its local origin. For example, `http://localhost:3000` works when the app listens there.
+
 ## Translate the workflow into clips
 
 Identify the starting page, the actions the viewer needs to follow and the visible outcome. Inspect the running app’s accessibility tree at the requested viewport. Local capture starts in a fresh browser context. Managed capture uses the selected Enclave preview, including its current session and viewport. Initialize the starting state on the capture target and select a unique role and accessible name for each action.
@@ -19,7 +27,7 @@ Give each clip one action. Follow an action that starts background work with an 
 | --- | --- |
 | `version` | Required integer `1`. |
 | `title` | Required nonblank project title. |
-| `start` | Required local route starting with a single slash. It can include query parameters. |
+| `start` | Required route relative to the recording target, starting with a single slash. It can include query parameters. |
 | `viewport` | Required object with integer `width` and `height`. Both must be even, between 200 and 4096 inclusive. These dimensions determine browser layout during recording. |
 | `ready` | Required object with `role` and `name`. Recording starts after this named element is visible. |
 | `clips` | Required array of 1–100 clips, executed in order. |
@@ -149,7 +157,7 @@ Run commands from the Studio folder. For example, with the storyboard saved as `
 node scripts/record.mjs --check walkthrough.json
 ```
 
-This checks structure and prints the clip list. A browser run verifies that the route, controls and expected outcomes actually exist. When recording or testing the journey, use a fresh output directory so existing takes and camera edits stay intact. From the Studio folder, run:
+This checks structure and prints the clip list. A browser run verifies that the route, controls and expected outcomes actually exist. When recording locally, use a fresh output directory so existing takes and camera edits stay intact. From the Studio folder, run:
 
 ```sh
 npm run record -- walkthrough.json artifacts/walkthrough-take-1
@@ -159,7 +167,7 @@ Inspect the take’s `manifest.json` for completed clips and their timings, and 
 
 For script-only delivery, give the file path and say which checks ran. **Apply to timeline** applies text layers and named element animations to the current take when the walkthrough matches. A changed walkthrough records a new take and starts fresh cuts.
 
-An agent can capture the storyboard and export its cut with `npm run --silent headless -- walkthrough.json artifacts/film --cut showcase`. In a Cobalt task, add `--preview-id "$PREVIEW_ID"` to use an existing Enclave page. See the [capture skill](../capture-running-app/SKILL.md) for runtime requirements and outputs.
+For a local headless run, capture the storyboard and export its cut with `npm run --silent headless -- walkthrough.json artifacts/film --cut showcase`. In a Cobalt task, add `--preview-id "$PREVIEW_ID"` to use an existing Enclave page. See the [capture skill](../capture-running-app/SKILL.md) for runtime requirements and outputs.
 
 ## Author a projection scene
 
