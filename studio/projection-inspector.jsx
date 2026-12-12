@@ -6,13 +6,13 @@ import { InspectorSection } from './inspector-section.jsx';
 import { ProjectionCamera } from './projection-camera.jsx';
 import { SelectMenu } from './select-menu.jsx';
 import { Seconds } from './seconds-field.jsx';
-import { defaultProjectionLight, projectionDefaults, projectionPose } from './projection-surfaces.mjs';
+import { defaultProjectionLight, MAX_SURFACE_KEYS, surfaceAxisLimits, projectionDefaults, projectionPose } from './projection-surfaces.mjs';
 
-export const surfaceAxes = [
-  ['x', 'Position X', -2, 3], ['y', 'Position Y', -2, 3], ['z', 'Depth', -2, 2],
-  ['width', 'Width', .01, 3], ['height', 'Height', .01, 3],
-  ['rotationX', 'Rotation X', -360, 360], ['rotationY', 'Rotation Y', -360, 360], ['rotationZ', 'Rotation Z', -360, 360],
-];
+const axisLabels = {
+  x: 'Position X', y: 'Position Y', z: 'Depth', width: 'Width', height: 'Height',
+  rotationX: 'Rotation X', rotationY: 'Rotation Y', rotationZ: 'Rotation Z',
+};
+const surfaceAxes = Object.entries(surfaceAxisLimits).map(([key, range]) => [key, axisLabels[key], ...range]);
 export const surfaceCorners = [[0, 0], [1, 0], [1, 1], [0, 1]];
 const cropFields = [['x', 'Crop left'], ['y', 'Crop top'], ['width', 'Crop width'], ['height', 'Crop height']];
 
@@ -148,7 +148,7 @@ export function ProjectionInspector({ surface, cut, capture, targetOptions, sour
         </div>
       </InspectorSection>
       <InspectorSection title="Keyframes">
-        <button type="button" className="button" onClick={toggleKeyframe} disabled={!active || (!keyframe && (surface.keyframes?.length ?? 0) >= 120)}>{keyframe ? 'Remove keyframe at playhead' : 'Add keyframe at playhead'}</button>
+        <button type="button" className="button" onClick={toggleKeyframe} disabled={!active || (!keyframe && (surface.keyframes?.length ?? 0) >= MAX_SURFACE_KEYS)}>{keyframe ? 'Remove keyframe at playhead' : 'Add keyframe at playhead'}</button>
         {!!surface.keyframes?.length && <div className="projection-keyframes">
           {surface.keyframes.map(item => <button type="button" className="button" key={item.frame}
             aria-pressed={keyframe === item} onClick={() => seek(surface.startFrame + item.frame)}>Frame {item.frame}</button>)}

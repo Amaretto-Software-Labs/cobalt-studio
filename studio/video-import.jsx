@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { MAX_SURFACES } from './projection-surfaces.mjs';
 import { hostFetch } from './host.mjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { FileVideo } from 'lucide-react';
@@ -84,7 +85,7 @@ export function VideoImport({ cut, beatIndex, time, close, insert, surface, init
           <legend>Placement</legend>
           <div className="video-placement-group" role="group" aria-label="Projection surface">
             {surface && <PlacementOption value="surface" {...option}>Selected surface: {surface.name || 'Projection surface'}</PlacementOption>}
-            {(cut.projectionSurfaces?.length ?? 0) < 32 && <PlacementOption value="new-surface" {...option}>New projection surface</PlacementOption>}
+            {(cut.projectionSurfaces?.length ?? 0) < MAX_SURFACES && <PlacementOption value="new-surface" {...option}>New projection surface</PlacementOption>}
           </div>
           <div className="video-placement-group" role="group" aria-labelledby="video-clips-lane">
             <div className="video-placement-heading">

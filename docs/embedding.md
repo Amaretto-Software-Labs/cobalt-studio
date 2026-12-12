@@ -31,3 +31,13 @@ The optional `setAccountMount` callback receives the account controls container 
 Build the browser bundle with `npx vite build --config vite.embedding.config.mjs`. Serve the contents of `dist/embedded/` from the same release as the renderer. The entry point is `studio.js`, its stylesheet is `studio.css`, and `sample.json` and `authoring-guide.md` describe a starting project for that release.
 
 A successful main build publishes a `studio-<commit>` GitHub release. The signed manifest pairs the editor archive, authoring skill and digest-pinned Chromium/FFmpeg engine image. Verify its build attestation before consuming it. The standalone app continues to launch with `npm start`.
+
+## Editor boundaries
+
+The host supplies project storage, media URLs and long-running jobs. The editor expects progress as a fraction from 0 to 1. Convert provider percentages once at the host boundary. Only the UI formats a percentage.
+
+- `use-presentation.js` owns the current cut, playback and draft previews. `timeline-selection.js` resolves one selection by kind and ID. Inspector components edit that selection through the history API.
+- Keep frame evaluation in `composition.mjs` and its film modules so Film and Publish use the same camera, timing and drawing code. A new browser module used in headless export also needs to be served by `scripts/export-cut.mjs`.
+- Local authoring routes use `author-media.mjs` and `author-export.mjs`. An accepted export keeps the project write lock through persistence. Reads of job progress stay available while the render runs.
+
+Run `npm test` with the pinned Playwright Chromium to check playback, editing and exported frames. Build the embedded editor with `npx vite build --config vite.embedding.config.mjs`.
