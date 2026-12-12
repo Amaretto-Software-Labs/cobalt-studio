@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
+import { downloadBlob } from './download.mjs';
 import React from 'react';
 import { LoaderCircle } from 'lucide-react';
 
 const taskLabels = { project: 'Loading project…', save: 'Saving project…', export: 'Rendering the video…' };
 
 function downloadDraft(draft) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' }));
-  const link = document.createElement('a'); link.href = url; link.download = 'studio-recovered-draft.json'; link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const file = new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' });
+  downloadBlob(file, 'studio-recovered-draft.json');
 }
 
 export function StudioStatusBar({ title, cut, beat, beats, dirty, status = {}, progress, reload }) {

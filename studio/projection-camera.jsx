@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { MAX_SURFACE_KEYS } from './projection-surfaces.mjs';
 import React from 'react';
 import { X } from 'lucide-react';
 import { InspectorSection } from './inspector-section.jsx';
@@ -22,7 +23,7 @@ export function ProjectionCamera({ surface, pose, frame, cut, change, changeCame
     {focusCamera && <button type="button" className="button" onClick={() => focusCamera(pose)}>Frame camera on surface</button>}
     <label className="clip-field">Projection depth of field<input type="range" min="0" max="1" step=".01"
       value={camera.depthOfField ?? 0} onChange={event => changeCamera({ ...camera, depthOfField: Number(event.target.value) })} /></label>
-    <button type="button" className="button" onClick={setFocus} disabled={!active || (!current && keys.length >= 120)}>
+    <button type="button" className="button" onClick={setFocus} disabled={!active || (!current && keys.length >= MAX_SURFACE_KEYS)}>
       {ownKey ? 'Remove focus key at playhead' : current ? 'Set focus to this surface' : 'Add focus key at playhead'}
     </button>
     {!!keys.length && <div className="projection-keyframes">

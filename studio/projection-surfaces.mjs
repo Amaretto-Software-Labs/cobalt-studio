@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+export const MAX_SURFACES = 32;
+export const MAX_SURFACE_KEYS = 120;
+
 export const projectionDefaults = {
   x: 0.5, y: 0.5, z: 0, width: 0.55, height: 0.55,
   rotationX: 0, rotationY: 0, rotationZ: 0, pivotX: 0.5, pivotY: 0.5,
@@ -7,10 +10,12 @@ export const projectionDefaults = {
 };
 
 export const defaultProjectionLight = { x: 0.25, y: 0.15, z: 1.5, intensity: 0.65 };
-const limits = {
+export const surfaceAxisLimits = {
   x: [-2, 3], y: [-2, 3], z: [-2, 2], width: [0.01, 3], height: [0.01, 3],
   rotationX: [-360, 360], rotationY: [-360, 360], rotationZ: [-360, 360],
-  pivotX: [0, 1], pivotY: [0, 1], curvature: [-1, 1],
+};
+const limits = {
+  ...surfaceAxisLimits, pivotX: [0, 1], pivotY: [0, 1], curvature: [-1, 1],
 };
 export const projectionPoseKeys = Object.keys(limits);
 const flags = ['desktopFrame', 'breakout', 'castShadow', 'receiveShadow', 'followCamera', 'replaceOriginal'];
@@ -55,7 +60,7 @@ function validCornerPin(corners) {
 function validateProjectionCamera(camera, surfaces) {
   if (camera === undefined) return;
   if (!camera || (camera.depthOfField !== undefined && !inRange(camera.depthOfField, 0, 1)) ||
-      !Array.isArray(camera.focusKeys) || camera.focusKeys.length > 120) throw new Error('Invalid projection camera.');
+      !Array.isArray(camera.focusKeys) || camera.focusKeys.length > MAX_SURFACE_KEYS) throw new Error('Invalid projection camera.');
   let last = -1;
   for (const key of camera.focusKeys) {
     const surface = surfaces?.find(surface => surface.id === key?.surfaceId);
@@ -74,7 +79,7 @@ export function validateProjectionSurfaces(surfaces, light, camera) {
     validateProjectionCamera(camera, []);
     return;
   }
-  if (!Array.isArray(surfaces) || surfaces.length > 32) throw new Error('A cut can have up to 32 projection surfaces.');
+  if (!Array.isArray(surfaces) || surfaces.length > MAX_SURFACES) throw new Error('A cut can have up to 32 projection surfaces.');
   const ids = new Set();
   for (const surface of surfaces) {
     if (!validName(surface?.id) || ids.has(surface.id) || !validName(surface.name) ||
@@ -90,7 +95,7 @@ export function validateProjectionSurfaces(surfaces, light, camera) {
       throw new Error('Projection corner pin needs four ordered corners forming a convex quadrilateral.');
     }
     if (surface.keyframes === undefined) continue;
-    if (!Array.isArray(surface.keyframes) || surface.keyframes.length > 120) throw new Error('A projection can have up to 120 keyframes.');
+    if (!Array.isArray(surface.keyframes) || surface.keyframes.length > MAX_SURFACE_KEYS) throw new Error('A projection can have up to 120 keyframes.');
     let last = -1;
     for (const point of surface.keyframes) {
       if (!Number.isSafeInteger(point?.frame) || point.frame <= last || point.frame >= surface.durationFrames) {

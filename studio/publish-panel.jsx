@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { downloadBlob } from './download.mjs';
 import React from 'react';
 import { Download, Film, SlidersHorizontal, Upload } from 'lucide-react';
 import { PanelTabs } from './panel-tabs.jsx';
@@ -27,11 +28,7 @@ function HostedDownload({ url, format, label }) {
       if (response.status !== 200 || type !== 'video/' + format) throw new Error();
       const film = await response.blob();
       if (!film.size) throw new Error();
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(film);
-      link.download = 'film.' + format;
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-      link.click();
+      downloadBlob(film, 'film.' + format);
       setState('idle');
     } catch {
       setState('failed');

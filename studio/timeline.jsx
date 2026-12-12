@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { MAX_SURFACES } from './projection-surfaces.mjs';
 import { ClipThumbnail } from './clip-thumbnail.jsx';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { ActionMenu } from './action-menu.jsx';
@@ -124,7 +125,7 @@ export function Timeline({ presentations, timeline, currentBeat, select, playbac
           {duration > 0 && <span className="mono timeline-meta">{timecode(duration)}</span>}
           <ActionMenu label="Add" icon={Plus} align="end" disabled={busy} items={[
             { label: 'Video', icon: Video, onSelect: addVideo },
-            { label: 'Projection surface', icon: PanelsTopLeft, onSelect: addSurface, disabled: (cut.projectionSurfaces?.length ?? 0) >= 32 },
+            { label: 'Projection surface', icon: PanelsTopLeft, onSelect: addSurface, disabled: (cut.projectionSurfaces?.length ?? 0) >= MAX_SURFACES },
             { label: 'Title', icon: Type, onSelect: addTitle },
             { label: 'Audio', icon: Music, onSelect: addAudio },
           ]} />

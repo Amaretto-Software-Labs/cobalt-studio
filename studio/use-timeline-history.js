@@ -45,7 +45,7 @@ function append(history, entry) {
   return { entries: [...entries.slice(0, position), entry], position: position + 1 };
 }
 
-export function useTimelineHistory({ cut, updateCut, capture, playback, busy, scope, selectEffectId, selectVideoId, selectTitleId }) {
+export function useTimelineHistory({ cut, updateCut, capture, playback, busy, scope, select }) {
   const histories = useRef({ scope, cuts: {} });
   const [, refresh] = useState(0);
   const latestCut = useRef(cut);
@@ -76,21 +76,19 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
     playback.pause();
     if (edit.type === 'video') {
       const item = forward ? edit.after : edit.before;
-      selectVideoId(item?.id);
+      select(item ? 'video' : 'shot', item?.id);
       const targetTime = item?.lane ? item.startFrame / VIDEO_FPS : beat?.start ?? playback.time;
       playback.seek(targetTime, filmDuration(presentation, next));
-      selectTitleId(null);
     } else if (edit.type === 'title') {
       const title = forward ? edit.after : edit.before;
-      selectTitleId(title?.id);
+      select(title ? 'title' : 'shot', title?.id);
       if (title && (playback.time < title.startFrame / VIDEO_FPS ||
           playback.time >= (title.startFrame + title.durationFrames) / VIDEO_FPS)) {
         playback.seek(title.startFrame / VIDEO_FPS, filmDuration(presentation, next));
       }
     } else if (edit.type === 'effect') {
-      selectTitleId(null);
       const effect = forward ? edit.after : edit.before;
-      selectEffectId(effect?.id);
+      select(effect ? 'effect' : 'shot', effect?.id);
       if (effect && beat) {
         const length = beat.end - beat.start;
         if (playback.time < beat.start + effect.from * length || playback.time >= beat.start + effect.to * length) {

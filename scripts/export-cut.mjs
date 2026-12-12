@@ -52,7 +52,9 @@ export async function openFramePage(browser, size, background) {
   const site = 'http://127.0.0.1/author/';
   await page.route(site, route => route.fulfill({ contentType: 'text/html',
     body: '<!doctype html><meta charset="utf-8"><canvas></canvas>' }));
-  for (const name of ['composition.mjs', 'audio-clips.mjs', 'presentations.mjs', 'effects.mjs', 'element-animations.mjs', 'element-depth.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
+  for (const name of ['composition.mjs', 'film-settings.mjs', 'film-camera.mjs', 'film-background.mjs', 'film-screen.mjs',
+    'screen-gpu.mjs', 'cut-timing.mjs', 'create-cuts.mjs', 'validate-cut.mjs',
+    'audio-clips.mjs', 'presentations.mjs', 'effects.mjs', 'element-animations.mjs', 'element-depth.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
     'radiant.mjs', 'radiant-library.mjs', 'script-video.mjs', 'projection-surfaces.mjs', 'projection-renderer.mjs', 'projection-gpu.mjs', 'projection-shaders.mjs', TEXT_FONT_FILE]) {
     const body = await readFile(new URL('../studio/' + name, import.meta.url));
     await page.route(site + name, route => route.fulfill({
