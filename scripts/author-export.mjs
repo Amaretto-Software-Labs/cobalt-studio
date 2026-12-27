@@ -15,6 +15,17 @@ export function hasTimelineMedia(cut) {
 
 export function createExports(dir, persistProject) {
   const jobs = new Map();
+  const active = new Map();
+
+  function cancel(id, res) {
+    const job = jobs.get(id);
+    if (!job) return json(res, 404, { error: 'Export job not found.' });
+    if (job.localExport && job.progress < 1) {
+      job.localExport.stopping = true;
+      active.get(id)?.abort();
+    }
+    return json(res, 200, { state: job.state });
+  }
 
   function status(id, res) {
     const job = jobs.get(id);
@@ -38,30 +49,42 @@ export function createExports(dir, persistProject) {
     if (typeof id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) || jobs.has(id)) {
       return json(res, 400, { error: 'A new export job ID is required.' });
     }
-    Object.assign(job, { id, state: 'rendering' });
+    const controller = new AbortController();
+    active.set(id, controller);
+    Object.assign(job, { id, state: 'rendering', localExport: { id } });
     if (jobs.size >= 8) jobs.delete(jobs.keys().next().value);
     jobs.set(id, job);
     // Acknowledge now, but keep the project write lock until the film has been persisted.
     json(res, 202, { id });
-    await finishExport(job, updated, cut, videoPath);
+    await finishExport(job, updated, cut, videoPath, controller.signal);
   }
 
-  async function finishExport(job, updated, cut, videoPath) {
+  async function finishExport(job, updated, cut, videoPath, signal) {
     try {
       const { exportCut } = await import('./export-cut.mjs');
       const relative = `exports/${updated.capture?.id ?? 'sequence'}/${cut.id}-${job.id}.${cut.format ?? 'mp4'}`;
       const background = cut.backgroundImage ? await readBackground(dir, cut.backgroundImage) : null;
-      await exportCut({ videoPath, background, videosDir: path.join(dir, 'videos'), audioDir: path.join(dir, 'audio'), capture: updated.capture, cut, outputPath: path.join(dir, relative),
-        onProgress: progress => { job.progress = progress; } });
+      await exportCut({
+        videoPath, background, videosDir: path.join(dir, 'videos'), audioDir: path.join(dir, 'audio'),
+        capture: updated.capture, cut, outputPath: path.join(dir, relative), signal,
+        onSceneStart: scene => { job.localExport.scene = scene; },
+        onProgress: progress => {
+          job.progress = progress;
+          delete job.localExport.scene;
+        },
+      });
       updated.exports[cut.id] = '/media/' + relative;
       await persistProject(updated);
       job.state = 'complete';
       job.project = updated;
     } catch (error) {
-      job.state = 'failed';
-      job.error = error.message;
+      job.state = signal.aborted ? 'cancelled' : 'failed';
+      if (!signal.aborted) job.error = error.message;
+    } finally {
+      active.delete(job.id);
+      delete job.localExport;
     }
   }
 
-  return { start, status };
+  return { start, status, cancel };
 }

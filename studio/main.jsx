@@ -150,7 +150,7 @@ export function App() {
           beats={<BeatList capture={capture} timeline={timeline} currentBeat={currentBeat} select={selectBeat} storyboard={project.storyboard} />} />}
         inspector={<EditorPanel selected={layout.panels.inspector.tab} select={selectEditorTab}
           publish={<PublishPanel cut={cut} dirty={dirty} change={history.editCut} capture={editedCapture} disabled={editingLocked}
-            exporting={status.action === 'export'} canExport={!editingLocked}
+            exporting={status.action === 'export'} localExport={state.localExport} canExport={!editingLocked}
             download={dirty ? undefined : project.exports[selected]}
             exportCut={() => { playback.pause(); void state.exportCut(cut); }} />}
           inspector={<SelectionInspector selection={active} cut={cut} capture={capture} editedCapture={editedCapture}

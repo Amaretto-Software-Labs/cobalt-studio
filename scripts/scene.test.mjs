@@ -171,10 +171,12 @@ test('the 24 fps final encode retains the scene ramp, top edge, levels and frame
   const video={...media,name:'Ramp',inFrame:0,outFrame:3,fadeIn:0,fadeOut:0};
   const cut={id:'test',title:'Test',shots:[],subtitles:false,videoLanes:[[{id:'ramp',startFrame:0,video}]]};
   const outputPath=path.join(dir,'film.mp4');
-  const indices=[];
+  const indices=[], starts=[];
   await exportCut({capture:null,cut,videosDir:path.join(dir,'videos'),outputPath,
+    onSceneStart:status=>starts.push({ ...status, completed: indices.length }),
     onSceneFrame:packet=>indices.push(packet.index)});
   assert.deepEqual(indices,[0,1,2]);
+  assert.deepEqual(starts,[1,2,3].map(current=>({ name:'Ramp',current,total:3,completed:current-1 })));
   const {stdout}=await runChecked('ffmpeg',['-v','error','-i',outputPath,'-vf','crop=1280:12:0:0',
     '-pix_fmt','rgb24','-f','rawvideo','-'],{encoding:'buffer'});
   assert.equal(stdout.length,3*1280*12*3);

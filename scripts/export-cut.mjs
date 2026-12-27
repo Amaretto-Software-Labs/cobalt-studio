@@ -204,6 +204,10 @@ async function* withVideoLayers(picture, tailFrames, capture, cut, videosDir, op
           item.layers = [];
           for (const layer of layers) {
             if (!readers.has(layer.id)) readers.set(layer.id, layerImages(videosDir, layer, cut, options));
+            if (layer.video.scene) {
+              const { name, inFrame, outFrame } = layer.video;
+              options.onSceneStart?.({ name, current: layer.frame - inFrame + 1, total: outFrame - inFrame });
+            }
             const { value, done } = await readers.get(layer.id).next();
             if (done) throw new Error('The imported video ended before its saved trim point.');
             item.layers.push({ id: layer.id, data: value });
@@ -227,7 +231,7 @@ export function launchRenderer() {
   });
 }
 
-export async function exportCut({ videoPath, capture, cut, outputPath, onProgress, background, videosDir, audioDir, onSceneFrame, signal }) {
+export async function exportCut({ videoPath, capture, cut, outputPath, onProgress, background, videosDir, audioDir, onSceneFrame, onSceneStart, signal }) {
   const trimTop = capture?.trimTop ?? 0;
   if (capture && (!Array.isArray(capture.timeline) || !capture.timeline.length || !Number.isFinite(capture.duration) || capture.duration <= 0 ||
       !Number.isInteger(capture.width) || capture.width <= 0 || !Number.isInteger(capture.height) || capture.height <= 0 ||
@@ -247,6 +251,7 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
   let decoder;
   let encoder;
   try {
+    signal?.throwIfAborted();
     browser = await launchRenderer();
     const page = await openFramePage(browser, outputSize(cut), background);
     // Manifests round video durations to microseconds. Avoid adding a frame when
@@ -275,7 +280,7 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
     let frame = 0;
     const picture = capture.uiReplaySha256 ? replayFrames(browser, videoPath, capture, cut, pictureFrames)
       : decoder ? readJpegBatches(decoder.process.stdout, 12) : editedVideoFrames(videoPath, capture.timeline, pictureFrames);
-    const inputs = withVideoLayers(picture, totalFrames - pictureFrames, capture, cut, videosDir, { onSceneFrame, signal });
+    const inputs = withVideoLayers(picture, totalFrames - pictureFrames, capture, cut, videosDir, { onSceneFrame, onSceneStart, signal });
     for await (const input of inputs) {
       const encodedFrames = await page.evaluate(
         ({ input, frame, capture, cut }) => window.renderCutFrames(input, frame, capture, cut),
@@ -290,6 +295,7 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
     if (frame !== totalFrames) throw new Error(`Expected ${totalFrames} frames, decoded ${frame}.`);
     stdin.end();
     await encoder.done;
+    signal?.throwIfAborted();
     await rename(partial, output);
     return output;
   } finally {

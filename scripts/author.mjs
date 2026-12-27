@@ -357,7 +357,8 @@ async function middleware(req, res, next) {
     }
     return replayPreview(project.capture, cut, frame, fullStage === true, res);
   }
-  if (req.method !== 'POST' || ![...filmReads, '/api/elements/edit-film', '/api/elements/inspect-surfaces', '/api/elements/edit-surfaces', '/api/elements/apply', '/api/elements/inspect', '/api/elements/preview', '/api/presentations', '/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
+  const cancelExport = url.pathname.match(/^\/api\/exports\/([a-f0-9-]{36})\/cancel$/);
+  if (req.method !== 'POST' || (!cancelExport && ![...filmReads, '/api/elements/edit-film', '/api/elements/inspect-surfaces', '/api/elements/edit-surfaces', '/api/elements/apply', '/api/elements/inspect', '/api/elements/preview', '/api/presentations', '/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname))) {
     return json(res, 404, { error: 'Unknown authoring operation.' });
   }
   if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { error: 'Origin mismatch.' });
@@ -365,6 +366,11 @@ async function middleware(req, res, next) {
   if (url.pathname === '/api/videos') return json(res, 200, await uploadVideo(req, dir));
   if (url.pathname === '/api/backgrounds') return json(res, 200, { id: await uploadBackground(req, dir) });
   if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Send a JSON request.' });
+  // Cancellation must bypass the write lock held until the export finishes.
+  if (cancelExport) {
+    await requestJson(req, 1024);
+    return exportJobs.cancel(cancelExport[1], res);
+  }
   if (filmReads.includes(url.pathname)) return elementRequest(req, res, url, await requestJson(req, 6 * 1024 * 1024));
   if (url.pathname === '/api/script-agent') return proposeRevision(req, res);
   return changeProject(req, res, url);

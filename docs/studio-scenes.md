@@ -22,6 +22,8 @@ The provider selects Metal or WebAssembly. Set `STUDIO_SCENE_DEVICE=wasm` to sel
 
 Local Publish requests full-quality pixels at the film size. A change to a title, an audio track or the clip's position can reuse cached 3D frames. A renderer build change requires reopening the shot and applying it again. The saved video remains playable while the provider is unavailable.
 
+During a local export, **Publish** shows the current 3D frame within the trimmed shot. The percentage in the status bar covers the entire film. **Cancel export** stops the current render, removes the partial output and keeps the previous completed download. Completed scene frames stay cached for the next export.
+
 ## Give someone a portable copy
 
 Use a fresh destination for each archive.

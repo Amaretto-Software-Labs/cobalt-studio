@@ -6,6 +6,7 @@
 .publish-settings, .publish-actions { display: grid; gap: 10px; }
 .publish-settings > div { display: grid; gap: 4px; font-size: 11px; }
 .publish-actions .button { justify-content: center; }
+.export-scene { font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .publish-file { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
 
 .aspect-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }

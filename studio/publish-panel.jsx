@@ -3,6 +3,7 @@ import { downloadBlob } from './download.mjs';
 import React from 'react';
 import { Download, Film, SlidersHorizontal, Upload } from 'lucide-react';
 import { useHostCapability } from './host.mjs';
+import { requestProject } from './project.js';
 import { sceneText as t } from './scene-text.mjs';
 import { sceneClips, ScenePublish } from './scene-publish.jsx';
 import { PanelTabs } from './panel-tabs.jsx';
@@ -45,7 +46,26 @@ function HostedDownload({ url, format, label }) {
   </>;
 }
 
-export function PublishPanel({ cut, change, capture, dirty, disabled, exporting, canExport, exportCut, download }) {
+function LocalExport({ job }) {
+  const [state, setState] = React.useState('ready');
+  const stopping = state === 'stopping' || job.stopping;
+  async function cancel() {
+    setState('stopping');
+    try { await requestProject('exports/' + job.id + '/cancel', {}); }
+    catch { setState('failed'); }
+  }
+  return <>
+    {job.scene && <div role="status" className="export-scene">
+      {t.frameProgress(job.scene.name || t.scene, job.scene.current, job.scene.total)}
+    </div>}
+    <button type="button" className="button outline" onClick={cancel} disabled={stopping}>
+      {stopping ? t.stoppingExport : t.cancelExport}
+    </button>
+    {state === 'failed' && !job.stopping && <span role="alert" className="operation-error">{t.stopError}</span>}
+  </>;
+}
+
+export function PublishPanel({ cut, change, capture, dirty, disabled, exporting, localExport, canExport, exportCut, download }) {
   const profile = useHostCapability('sceneRender');
   const hosted = profile && sceneClips(cut).length > 0;
   const [verified, verify] = React.useState(null);
@@ -63,6 +83,7 @@ export function PublishPanel({ cut, change, capture, dirty, disabled, exporting,
     <div className="publish-actions">
       <button type="button" className="button primary" aria-label={'Export ' + formatLabel} disabled={!canExport || !capture || (hosted && (dirty || verified !== JSON.stringify(cut)))} onClick={exportCut}>
         <Film size={15} aria-hidden="true" />{exporting ? 'Exporting…' : 'Export ' + formatLabel}</button>
+      {exporting && localExport && <LocalExport key={localExport.id} job={localExport} />}
       {download && (globalThis.studioHost?.embedded
         ? <HostedDownload key={download} url={download} format={format} label={formatLabel} />
         : <>
