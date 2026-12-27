@@ -5,17 +5,16 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { chromium } from '@playwright/test';
 import { createCuts, filmProjection, outputSize, shotAt } from '../studio/composition.mjs';
 import { defaultProjectionSurface } from '../studio/projection-surfaces.mjs';
 import { projectionInputs, projectionPoint } from '../studio/projection-renderer.mjs';
 import { beginElementCapture, beginUiRecording, openUiReplay, readUiElements, saveUiRecording } from './ui-replay.mjs';
-import { exportCut, openFramePage } from './export-cut.mjs';
+import { exportCut, openFramePage, launchRenderer } from './export-cut.mjs';
 
 test('16× MP4 resolves subpixel UI detail and replays its timed change', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-detail-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  const browser = await launchRenderer();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await page.setContent('<style>body{background:black}b{position:absolute;left:800px;top:380px;width:90px;height:90px;background:repeating-linear-gradient(90deg,black 0 .25px,white .25px .5px)}</style><b></b>');
@@ -49,7 +48,7 @@ test('16× MP4 resolves subpixel UI detail and replays its timed change', async 
 test('reordered replay export samples each beat at its original recording time', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-reorder-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  const browser = await launchRenderer();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   await page.setContent('<body style="background:red"></body>');
@@ -77,7 +76,7 @@ test('reordered replay export samples each beat at its original recording time',
 test('named UI elements reveal their native background and seek reproducibly in replay and MP4', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-element-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  const browser = await launchRenderer();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   await page.setContent(`<style>
@@ -134,7 +133,7 @@ test('named UI elements reveal their native background and seek reproducibly in 
 test('angled replay lifts distinct transparent element planes and exports the same geometry', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-element-depth-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  const browser = await launchRenderer();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 640, height: 360 }, colorScheme: 'dark' });
   await page.setContent(`<style>
@@ -269,7 +268,7 @@ test('angled replay lifts distinct transparent element planes and exports the sa
 test('UI transition and focus pixels agree when a recorded frame is sought directly or stepped through', async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-replay-parity-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  const browser = await launchRenderer();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   await page.setContent(`<style>

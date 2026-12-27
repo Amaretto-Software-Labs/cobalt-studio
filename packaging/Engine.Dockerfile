@@ -10,7 +10,7 @@ COPY studio ./studio
 COPY examples ./examples
 COPY LICENSE ./
 COPY licenses ./licenses
-COPY docs/portable.md ./docs/portable.md
+COPY docs/portable.md docs/studio-scenes.md ./docs/
 COPY .agents/skills ./.agents/skills
 USER node
 CMD ["node", "scripts/headless.mjs", "--help"]

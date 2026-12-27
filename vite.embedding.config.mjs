@@ -6,6 +6,7 @@ import { validate } from './scripts/storyboard.mjs';
 import { resolve } from 'node:path';
 
 export default defineConfig({
+  base: './',
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   plugins: [{
     name: 'studio-sample',

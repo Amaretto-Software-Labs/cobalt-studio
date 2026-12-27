@@ -6,6 +6,7 @@
 .publish-settings, .publish-actions { display: grid; gap: 10px; }
 .publish-settings > div { display: grid; gap: 4px; font-size: 11px; }
 .publish-actions .button { justify-content: center; }
+.export-scene { font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .publish-file { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
 
 .aspect-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
@@ -21,3 +22,10 @@
 @container (max-width: 215px) {
   .editor-panel .script-tabs button { padding-inline: 3px; gap: 3px; }
 }
+.scene-publish, .scene-publish > div, .scene-budget label { display: grid; gap: 7px; min-width: 0; }
+.scene-publish { border-block: 1px solid var(--border); padding-block: 14px; gap: 12px; font-size: 12px; }
+.scene-publish p { margin: 0; line-height: 1.45; color: var(--muted); }
+.scene-publish strong, .scene-publish span { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.scene-publish span { color: var(--muted); font-size: 11px; }
+.scene-publish progress { width: 100%; accent-color: var(--accent); }
+.scene-budget input, .scene-budget select { height: 30px; border: 1px solid var(--border-strong); border-radius: 6px; font: inherit; background: var(--bg); color: var(--text); padding-inline: 8px; width: 100%; }

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+import { inspectMix } from './mix.mjs';
+import { sceneRequest } from './scene-http.mjs';
 import { blocksWalkthroughRoute } from './local-walkthrough.mjs';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp } from 'node:fs/promises';
@@ -265,14 +267,31 @@ async function proposeRevision(req, res) {
   } finally { proposing = false; }
 }
 
+const filmReads = ['/api/elements/inspect-film', '/api/elements/review-film', '/api/elements/verify-film', '/api/elements/draft-film'];
+let activeReviews = 0;
+async function elementRequest(req, res, url, body) {
+  const review = filmReads.slice(1).includes(url.pathname);
+  if (review && activeReviews >= 2) return json(res, 429, { error: 'Two film reviews are already running.' });
+  if (review) activeReviews++;
+  const controller = new AbortController();
+  const close = () => controller.abort();
+  res.once('close', close);
+  try {
+    const result = await liveElements.run(url.pathname.split('/').pop(), body, project, persistProject, controller.signal);
+    if (!res.destroyed) return json(res, 200, result);
+  } finally {
+    if (review) activeReviews--;
+    res.off('close', close);
+  }
+}
+
 async function changeProject(req, res, url) {
   if (operation) return json(res, 409, { error: 'Another authoring operation is in progress.' });
   operation = { action: url.pathname.slice(5), progress: 0 };
   try {
     const body = await requestJson(req, ['/api/save', '/api/chat', '/api/presentations'].includes(url.pathname) ? 6 * 1024 * 1024 : undefined);
     if (url.pathname.startsWith('/api/elements/')) {
-      const result = await liveElements.run(url.pathname.split('/').pop(), body, project, persistProject);
-      return json(res, 200, result);
+      return await elementRequest(req, res, url, body);
     }
     if (url.pathname === '/api/scripts') return json(res, 200, { saved: await saveScript(dir, body.storyboard) });
     if (body.captureId !== (project.capture?.id ?? null)) {
@@ -321,6 +340,14 @@ async function middleware(req, res, next) {
     })));
     return json(res, 200, { saved: await savedScripts(dir), samples });
   }
+  if (url.pathname.startsWith('/api/scenes/')) return sceneRequest(req, res, dir, url.pathname.slice('/api/scenes/'.length));
+  if (url.pathname === '/api/audio/report' && req.method === 'POST') {
+    if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res,403,{error:'Origin mismatch.'});
+    if (!req.headers['content-type']?.startsWith('application/json')) return json(res,415,{error:'Send a JSON request.'});
+    const controller = new AbortController();
+    res.once('close', () => { if (!res.writableEnded) controller.abort(); });
+    return json(res,200,await inspectMix(dir,await requestJson(req),controller.signal));
+  }
   if (url.pathname === '/api/replay-frame' && req.method === 'POST') {
     if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { error: 'Origin mismatch.' });
     if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Send a JSON request.' });
@@ -330,7 +357,8 @@ async function middleware(req, res, next) {
     }
     return replayPreview(project.capture, cut, frame, fullStage === true, res);
   }
-  if (req.method !== 'POST' || !['/api/elements/inspect-surfaces', '/api/elements/edit-surfaces', '/api/elements/apply', '/api/elements/inspect', '/api/elements/preview', '/api/presentations', '/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname)) {
+  const cancelExport = url.pathname.match(/^\/api\/exports\/([a-f0-9-]{36})\/cancel$/);
+  if (req.method !== 'POST' || (!cancelExport && ![...filmReads, '/api/elements/edit-film', '/api/elements/inspect-surfaces', '/api/elements/edit-surfaces', '/api/elements/apply', '/api/elements/inspect', '/api/elements/preview', '/api/presentations', '/api/audio', '/api/videos', '/api/backgrounds', '/api/script-agent', '/api/chat', '/api/scripts', '/api/record', '/api/save', '/api/export'].includes(url.pathname))) {
     return json(res, 404, { error: 'Unknown authoring operation.' });
   }
   if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { error: 'Origin mismatch.' });
@@ -338,6 +366,12 @@ async function middleware(req, res, next) {
   if (url.pathname === '/api/videos') return json(res, 200, await uploadVideo(req, dir));
   if (url.pathname === '/api/backgrounds') return json(res, 200, { id: await uploadBackground(req, dir) });
   if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Send a JSON request.' });
+  // Cancellation must bypass the write lock held until the export finishes.
+  if (cancelExport) {
+    await requestJson(req, 1024);
+    return exportJobs.cancel(cancelExport[1], res);
+  }
+  if (filmReads.includes(url.pathname)) return elementRequest(req, res, url, await requestJson(req, 6 * 1024 * 1024));
   if (url.pathname === '/api/script-agent') return proposeRevision(req, res);
   return changeProject(req, res, url);
 }
@@ -348,6 +382,8 @@ const server = await createServer({
   plugins: [{ name: 'studio-author-api', configureServer(vite) {
     liveElements.attach(vite.httpServer, () => project);
     vite.middlewares.use((req, res, next) => void middleware(req, res, next).catch(error => {
+      if (res.destroyed) return;
+      if (error.code === 'stale_project') return json(res, 409, { code: error.code, error: error.message });
       if (res.headersSent) res.destroy(); else json(res, error.code === 'ENOENT' ? 404 : 400, { error: error.message });
     }));
   } }],

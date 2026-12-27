@@ -32,6 +32,19 @@ Build the browser bundle with `npx vite build --config vite.embedding.config.mjs
 
 A successful main build publishes a `studio-<commit>` GitHub release. The signed manifest pairs the editor archive, authoring skill and digest-pinned Chromium/FFmpeg engine image. Verify its build attestation before consuming it. The standalone app continues to launch with `npm start`.
 
+## Film tools
+
+The host opts in to the following capabilities independently. A missing capability keeps its controls out of an embedded editor. Preserve the editable bindings when saving projects, even if the host only plays their video.
+
+| Capability | Host responsibility |
+| --- | --- |
+| `frameReview: "playback"` | Make authenticated video URLs readable by canvas. The editor checks saved media and editable layers locally. Set `true` for the local server review routes. |
+| `soundDesign: "browser"` | Accept a short stereo 48 kHz PCM WAV on `POST /api/audio/effect`, return its import metadata and expose normalized WAVs to the browser. The browser measures the mix. Set `true` for the local audio import and report routes. |
+| `scenes: true` | Handle model upload, inspection, preview and preparation. The [local routes](../scripts/scene-http.mjs) define the payloads. Validate all inputs and choose the provider on the host. |
+| `sceneRender` | Supply a device profile with a maximum duration and support `POST /api/scenes/status` and `POST /api/scenes/render` for the [Publish panel](../studio/scene-publish.jsx). Confirm the quote before starting metered work. Propagate aborts, report progress and check ownership and revision before attaching a result. |
+
+[3D editing, playback review and mixing](studio-scenes.md) describes the user controls. Keep the 3D preview separate from any metered render. A portable copy can use video only.
+
 ## Editor boundaries
 
 The host supplies project storage, media URLs and long-running jobs. The editor expects progress as a fraction from 0 to 1. Convert provider percentages once at the host boundary. Only the UI formats a percentage.

@@ -3,10 +3,14 @@ import React, { useState } from 'react';
 import { SelectMenu } from './select-menu.jsx';
 import { Seconds } from './seconds-field.jsx';
 import { InspectorSection } from './inspector-section.jsx';
-import { Film, PanelsTopLeft, Trash2 } from 'lucide-react';
-import { clipFrames, fitsLane, trimVideo, VIDEO_FPS } from './video-clips.mjs';
+import { sceneText as t } from './scene-text.mjs';
+import { useHostCapability } from './host.mjs';
+import { Box, Film, PanelsTopLeft, Trash2 } from 'lucide-react';
+import { clipFrames, fitsLane, slipVideo, trimVideo, VIDEO_FPS } from './video-clips.mjs';
 
-export function VideoInspector({ item, cut, beatIndex, time, edit, projectOnSurface, busy }) {
+export function VideoInspector({ item, cut, beatIndex, time, edit, openScene, projectOnSurface, busy }) {
+  const scenes = useHostCapability('scenes');
+  const hosted = useHostCapability('sceneRender');
   const { video } = item, length = clipFrames(video);
   const [error, setError] = useState('');
   function change(patch) {
@@ -22,6 +26,10 @@ export function VideoInspector({ item, cut, beatIndex, time, edit, projectOnSurf
   return <aside className="inspector"><div className="panel-title"><h2><Film size={15} />Video clip</h2></div>
     <fieldset className="inspector-fields" disabled={busy}><InspectorSection title="Placement">
       <strong>{video.name}</strong>
+      {(scenes || video.scene) && <button type="button" className="button" onClick={openScene}>
+        <Box size={14} />{!scenes ? t.view : video.scene ? t.edit : t.replace}
+      </button>}
+      {video.scene && <span className="media-import-note">{hosted ? t.hosted : scenes ? t.draft : t.offline}</span>}
       <button type="button" className="button" disabled={!projectOnSurface} onClick={projectOnSurface}>
         <PanelsTopLeft size={14} />Project on surface
       </button>
@@ -37,6 +45,13 @@ export function VideoInspector({ item, cut, beatIndex, time, edit, projectOnSurf
       {item.lane > 0 && <Seconds label="Timeline start (s)" frames={item.startFrame} min={0} max={Number.MAX_SAFE_INTEGER}
         change={startFrame => change({ startFrame })} />}
     </InspectorSection><InspectorSection title="Trim">
+      {length < video.frames && <label className="clip-field">{t.slip}
+        <input aria-label={t.slip} type="number" step={1} min={0} max={video.frames - length} value={video.inFrame}
+          onChange={event => {
+            const n = event.target.valueAsNumber;
+            if (Number.isSafeInteger(n) && n >= 0 && n <= video.frames - length) change({ video: slipVideo(video, n) });
+          }} />
+      </label>}
       <Seconds label="Source in (s)" frames={video.inFrame} min={0} max={video.outFrame - 1}
         change={frame => change({ video: trimVideo(video, frame, video.outFrame) })} />
       <Seconds label="Source out (s)" frames={video.outFrame} min={video.inFrame + 1} max={video.frames}

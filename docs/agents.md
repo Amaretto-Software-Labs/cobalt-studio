@@ -79,6 +79,10 @@ For a depth edit, ask the agent to “explode the two replies in reading order, 
 
 This connection uses the local Studio server. Record the instrumented digital double in DOM mode to include named elements and browser replay data in the take.
 
+## Review a film and apply a batch
+
+The element MCP server also exposes `inspect_film`, `preview_film`, `verify_film` and `apply_film_edits`. Inspect the current revision, then compare the same frames before and after a proposed edit. Keep the same `expectedRevision` through verification and apply. Studio puts the batch in one undo step. A concurrent change requires a fresh inspection. See [the film workflow](studio-scenes.md#check-the-edit) for limits and [the operation schemas](../scripts/film-schema.mjs) for scene, motion, audio and review controls.
+
 ## Batch-edit named elements from the terminal
 
 Discover the targets captured in a specific presentation and clip. `--query` searches element IDs and labels.

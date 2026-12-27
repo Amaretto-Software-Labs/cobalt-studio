@@ -59,6 +59,9 @@ function applyTreatment(cut, treatment, storyboard) {
     if (treatment[key] !== undefined) cut[key] = treatment[key];
   }
   if (treatment?.subtitles !== undefined) cut.subtitles = treatment.subtitles;
+  if (treatment?.dismissals !== undefined) cut.dismissals = structuredClone(treatment.dismissals);
+  if (treatment?.mix !== undefined) cut.mix = structuredClone(treatment.mix);
+  if (treatment?.clock !== undefined) cut.clock = structuredClone(treatment.clock);
   if (treatment?.audioClips) cut.audioClips = structuredClone(treatment.audioClips);
   if (treatment?.pictureStartFrame !== undefined) cut.pictureStartFrame = treatment.pictureStartFrame;
   if (treatment?.backgroundColor) cut.backgroundColor = treatment.backgroundColor;

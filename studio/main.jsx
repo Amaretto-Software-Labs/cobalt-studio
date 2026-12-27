@@ -14,10 +14,14 @@ import { projectActions } from './project-actions.js';
 import { useConfirmation } from './confirmation-dialog.jsx';
 import { ScriptDialog } from './script-dialog.jsx';
 import { ScriptPanel } from './script-panel.jsx';
-import { VIDEO_FPS } from './video-clips.mjs';
+import { VIDEO_FPS, visibleVideos } from './video-clips.mjs';
+import { SoundDialog } from './sound-editor.jsx';
 import { AudioImport } from './audio-editor.jsx';
 import './projection-editor.css';
+import { SceneDialog } from './scene-dialog.jsx';
 import { VideoImport } from './video-import.jsx';
+import { snapTime } from './film-clock.mjs';
+import { sampleBenchmark, motionText } from './motion-text.mjs';
 import { placeTitle } from './text-track.jsx';
 import { defaultTextStyle } from './text-layers.mjs';
 import { Preview } from './preview.jsx';
@@ -47,6 +51,8 @@ export function App() {
   const host = globalThis.studioHost;
   const externalAgent = useHostCapability('agentHandoff') && host?.externalAgent;
   const layout = usePanelLayout(hostCapability('localAgent') || Boolean(externalAgent));
+  const allowSounds = useHostCapability('soundDesign');
+  const allowScenes = useHostCapability('scenes');
   const [videoOpen, setVideoOpen] = useState(false);
   const [audioOpen, setAudioOpen] = useState(false);
   const [scriptOpen, setScriptOpen] = useState(false);
@@ -63,7 +69,7 @@ export function App() {
     function keyboard(event) {
       const editable = event.target instanceof HTMLElement &&
         event.target.closest('button, input, textarea, select, a, [contenteditable]');
-      if (event.code === 'Space' && !editable && !scriptOpen && !videoOpen && !audioOpen && !event.repeat && editedCapture) {
+      if (event.code === 'Space' && !document.querySelector('dialog[open]') && !editable && !scriptOpen && !videoOpen && !audioOpen && !event.repeat && editedCapture) {
         event.preventDefault();
         void playback.playPause();
       }
@@ -107,10 +113,11 @@ export function App() {
     layout.change('inspector', { open: true, tab });
     if (tab === 'Publish') playback.setView('film');
   }
-  function addTitle() {
-    const item = placeTitle(cut.titles ?? [], { id: crypto.randomUUID(), text: 'Title',
-      startFrame: Math.round(playback.time * VIDEO_FPS), durationFrames: VIDEO_FPS * 3, lane: 0,
-      x: .5, y: .5, align: 'center', style: defaultTextStyle() });
+  function addTitle(graphic = false) {
+    const item = placeTitle(cut.titles ?? [], { id: crypto.randomUUID(), text: graphic ? motionText.headline : 'Title',
+      startFrame: snapTime(cut.clock, Math.round(playback.time * VIDEO_FPS)), durationFrames: VIDEO_FPS * (graphic ? 4 : 3), lane: 0,
+      x: .5, y: .5, align: 'center', style: defaultTextStyle(),
+      ...(graphic ? { graphic: sampleBenchmark(), style: { ...defaultTextStyle(), color: '#abdfff' } } : {}) });
     history.editTitle(undefined, item);
     openInspector();
     if (playback.view === 'stage') playback.setView('split');
@@ -123,12 +130,14 @@ export function App() {
         edit={() => { playback.pause(); setScriptOpen(true); }} record={recordDraft} save={() => state.save()} />
       {confirmation}
       <Workbench layout={layout} busy={busy}
-        timeline={<Timeline presentations={<Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}
+        timeline={<Timeline project={project} presentations={<Presentations cuts={project.cuts} selected={selected} select={selectPresentation} manage={managePresentation}
           disabled={editingLocked} busy={busy} error={status.error && ['save', 'presentations'].includes(status.operation) ? status.message : ''} />}
+          addSound={allowSounds ? () => { playback.pause(); setAudioOpen('effect'); } : null}
           addAudio={() => { playback.pause(); setAudioOpen(true); }} selectedAudio={audio?.id} selectAudio={selectAudio}
           addSurface={addSurface} activeSurface={surface?.id} selectSurface={selectSurface} editSurface={editSurface}
           addTitle={addTitle} selectedTitle={title?.id} selectTitle={selectTitle} captionId={captionSelection?.beatId}
           selectCaption={selectCaption} addVideo={() => { playback.pause(); setVideoOpen(true); }}
+          addScene={allowScenes ? () => { playback.pause(); setVideoOpen({ scene: true }); } : null}
           selectedVideo={title || captionSelection || audio || surface ? undefined : selectedClip?.id} selectVideo={selectClip}
           history={history} elements={elements} presentation={editedCapture} effectId={effect?.id} selectEffect={selectEffect}
           key={state.reloadCount + '/' + capture?.id} timeline={timeline} currentBeat={currentBeat}
@@ -140,8 +149,8 @@ export function App() {
           }}
           beats={<BeatList capture={capture} timeline={timeline} currentBeat={currentBeat} select={selectBeat} storyboard={project.storyboard} />} />}
         inspector={<EditorPanel selected={layout.panels.inspector.tab} select={selectEditorTab}
-          publish={<PublishPanel cut={cut} change={history.editCut} capture={editedCapture} disabled={editingLocked}
-            exporting={status.action === 'export'} canExport={!editingLocked}
+          publish={<PublishPanel cut={cut} dirty={dirty} change={history.editCut} capture={editedCapture} disabled={editingLocked}
+            exporting={status.action === 'export'} localExport={state.localExport} canExport={!editingLocked}
             download={dirty ? undefined : project.exports[selected]}
             exportCut={() => { playback.pause(); void state.exportCut(cut); }} />}
           inspector={<SelectionInspector selection={active} cut={cut} capture={capture} editedCapture={editedCapture}
@@ -157,7 +166,14 @@ export function App() {
       <StudioStatusBar title={titleInEditor} cut={cut.title}
         beat={beatIndex + 1} beats={timeline.length} dirty={unsaved} status={status}
         progress={state.progress} reload={reloadProject} />
-      {videoOpen && <VideoImport key={selected + '/' + capture?.id} cut={cut} beatIndex={beatIndex} time={playback.time}
+      {videoOpen?.scene && <SceneDialog key={selected + '/' + capture?.id} cut={cut} item={videoOpen.item}
+        sourceFrame={visibleVideos(editedCapture, cut, playback.time).find(layer => layer.id === videoOpen.item?.id)?.frame}
+        time={playback.time} close={() => setVideoOpen(false)} insert={(before, after) => {
+          history.editVideo(before, after);
+          openInspector();
+          if (playback.view === 'stage') playback.setView('split');
+        }} />}
+      {videoOpen && !videoOpen.scene && <VideoImport key={selected + '/' + capture?.id} cut={cut} beatIndex={beatIndex} time={playback.time}
         surface={surface} initialPlacement={typeof videoOpen === 'string' ? videoOpen : undefined}
         attach={attachVideoToSurface}
         close={() => setVideoOpen(false)} insert={(before, after) => {
@@ -165,7 +181,11 @@ export function App() {
           openInspector();
           if (playback.view === 'stage') playback.setView('split');
         }} />}
-      {audioOpen && <AudioImport key={selected + '/' + capture?.id} time={playback.time}
+      {audioOpen === 'effect' && <SoundDialog cut={cut} time={playback.time} close={() => setAudioOpen(false)} insert={item => {
+        history.editCut({ ...cut, audioClips:[...(cut.audioClips ?? []),item] });
+        selectAudio(item);
+      }} />}
+      {audioOpen === true && <AudioImport key={selected + '/' + capture?.id} time={playback.time}
         close={() => setAudioOpen(false)} insert={item => {
           history.editCut({ ...cut, audioClips: [...(cut.audioClips ?? []), item] });
           selectAudio(item);

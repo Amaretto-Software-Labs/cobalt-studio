@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { validateScene } from './scene-clip.mjs';
 import { activeProjections, projectionVideoId } from './projection-surfaces.mjs';
 
 export const VIDEO_FPS = 24;
@@ -18,6 +19,7 @@ export function validateVideo(v) {
       ![v.frames, v.inFrame, v.outFrame, v.fadeIn, v.fadeOut].every(Number.isSafeInteger) ||
       v.inFrame < 0 || v.outFrame > v.frames || v.outFrame <= v.inFrame || v.fadeIn < 0 ||
       v.fadeOut < 0 || v.fadeIn + v.fadeOut > clipFrames(v)) throw new Error('Invalid video trim or fade duration.');
+  if (v.scene !== undefined) validateScene(v.scene, v.frames);
 }
 
 export function validateVideoLanes(cut) {
@@ -42,7 +44,7 @@ export function filmDuration(capture, cut) {
   const end = (cut?.videoLanes ?? []).reduce((duration, lane) => lane.reduce((last, clip) =>
     Math.max(last, (clip.startFrame + clipFrames(clip.video)) / VIDEO_FPS), duration), capture?.duration ?? 0);
   const audioEnd = (cut?.audioClips ?? []).reduce((last, clip) =>
-    Math.max(last, (clip.startFrame + clipFrames(clip)) / VIDEO_FPS), end);
+    Math.max(last, (clip.startFrame + clipFrames(clip) + (clip.sampleOffset ? 1 : 0)) / VIDEO_FPS), end);
   return (cut?.titles ?? []).reduce((duration, title) =>
     Math.max(duration, (title.startFrame + title.durationFrames) / VIDEO_FPS),
   (cut?.projectionSurfaces ?? []).reduce((last, surface) =>
@@ -84,6 +86,14 @@ export function trimVideo(video, start, end) {
   const length = outFrame - inFrame;
   const fadeIn = Math.min(length, video.fadeIn);
   return { ...video, inFrame, outFrame, fadeIn, fadeOut: Math.min(length - fadeIn, video.fadeOut) };
+}
+
+// Slip in source time without moving either edit point or either fade.
+export function slipVideo(video, frame) {
+  const length = clipFrames(video);
+  if (!Number.isSafeInteger(frame) || frame < 0 || frame + length > video.frames)
+    throw new Error('The slip exceeds the source range.');
+  return { ...video, inFrame: frame, outFrame: frame + length };
 }
 
 export function fitsLane(lane, clip) {
@@ -138,7 +148,10 @@ export function placeVideo(cut, before, after) {
     const lanes = (cut.videoLanes ?? []).map(lane => lane.filter(c => c.id !== before?.id));
     if (after?.lane > 0) {
       while (lanes.length < after.lane) lanes.push([]);
-      lanes[after.lane - 1].push({ id: after.id, startFrame: after.startFrame, video: after.video, ...(caption || captionStyle ? text : {}) });
+      const lane = lanes[after.lane - 1];
+      const index = before?.lane === after.lane ? cut.videoLanes[before.lane - 1].findIndex(c => c.id === before.id) : -1;
+      lane.splice(index < 0 ? lane.length : index, 0,
+        { id: after.id, startFrame: after.startFrame, video: after.video, ...(caption || captionStyle ? text : {}) });
     }
     while (lanes.length && !lanes.at(-1).length) lanes.pop();
     if (lanes.length) next.videoLanes = lanes;

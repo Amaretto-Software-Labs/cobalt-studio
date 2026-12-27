@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 import { hostCapability, hostMediaUrl } from './host.mjs';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { adjacentStart } from './film-navigation.mjs';
 import { filmDuration, renderVideos } from './video-clips.mjs';
 import { releaseVideos, syncVideos } from './preview-videos.js';
+import { mixClips } from './audio-mix.mjs';
 import { createPreviewAudio } from './preview-audio.js';
 import { loadRadiantPreset, radiantPresets, releaseRadiant } from './radiant.mjs';
 import { loadTextFont } from './text-layers.mjs';
@@ -33,7 +35,7 @@ export function usePlayback(capture, cut) {
   const [mediaError, setMediaError] = useState('');
   const [audio] = useState(() => createPreviewAudio(setMediaError));
   const [muted, setMuted] = useState(false);
-  const audioClips = cut?.audioClips ?? noAudio;
+  const audioClips = useMemo(() => mixClips(cut?.audioClips ?? noAudio,cut?.mix),[cut?.audioClips,cut?.mix]);
   const previousAudio = useRef('');
   const readTime = () => (performance.now() - clock.current) / 1000;
   useEffect(() => () => audio.dispose(), [audio]);
@@ -285,6 +287,10 @@ export function usePlayback(capture, cut) {
 
   function step(direction) {
     const timeline = capture?.timeline ?? [];
+    if (!timeline.length && cut) {
+      seek(adjacentStart(cut, frame, direction) / FPS);
+      return;
+    }
     const beat = beatAt(timeline, displayedTime);
     const next = timeline[timeline.indexOf(beat) + direction] ?? beat;
     if (next) seek(next.start);

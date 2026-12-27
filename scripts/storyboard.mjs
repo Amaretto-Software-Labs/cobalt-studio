@@ -1,3 +1,6 @@
+import { validateDismissals } from '../studio/review-rules.mjs';
+import { validateMix } from '../studio/audio-mix.mjs';
+import { validateAnchors } from '../studio/film-clock.mjs';
 import { validateProjectionSurfaces } from '../studio/projection-surfaces.mjs';
 import { validateScriptVideos } from '../studio/script-video.mjs';
 import { validateElementAnimations } from '../studio/element-animations.mjs';
@@ -57,7 +60,7 @@ function validateCutEditorial(cuts, beatIds) {
     throw new Error('Provide at least one named presentation with a valid ID.');
   for (const cut of Object.values(cuts)) {
     if (!cut || typeof cut !== 'object' || Array.isArray(cut) ||
-        Object.keys(cut).some(key => !['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'videoLanes', 'pictureVideos', 'projectionSurfaces', 'projectionLight', 'projectionCamera', 'audioClips', 'backgroundColor', 'backgroundShader', 'titles', 'captionStyle', 'beatCaptionStyles', 'pictureStartFrame', 'subtitles', 'beatCaptions', 'beatElementAnimations'].includes(key)))
+        Object.keys(cut).some(key => !['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'videoLanes', 'pictureVideos', 'projectionSurfaces', 'projectionLight', 'projectionCamera', 'clock', 'mix', 'dismissals', 'audioClips', 'backgroundColor', 'backgroundShader', 'titles', 'captionStyle', 'beatCaptionStyles', 'pictureStartFrame', 'subtitles', 'beatCaptions', 'beatElementAnimations'].includes(key)))
       throw new Error('Invalid storyboard cut settings.');
     if (cut.title !== undefined && !validPresentationTitle(cut.title)) throw new Error('Invalid presentation name.');
     if (cut.cameraStyle !== undefined && !['flat', 'angled'].includes(cut.cameraStyle)) throw new Error('Invalid presentation camera style.');
@@ -72,6 +75,9 @@ function validateCutEditorial(cuts, beatIds) {
     if (cut.pictureStartFrame !== undefined && (!Number.isSafeInteger(cut.pictureStartFrame) || cut.pictureStartFrame < 0))
       throw new Error('Cut pictureStartFrame must be a nonnegative frame number.');
     if (cut.titles !== undefined) validateTitles(cut.titles);
+    validateAnchors(cut);
+    validateMix(cut.mix);
+    validateDismissals(cut.dismissals);
     if (cut.captionStyle !== undefined) validateTextStyle(cut.captionStyle);
     if (cut.beatCaptions !== undefined) {
       if (!cut.beatCaptions || typeof cut.beatCaptions !== 'object' || Array.isArray(cut.beatCaptions))

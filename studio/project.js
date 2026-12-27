@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { sceneText } from './scene-text.mjs';
 import { hostFetch } from './host.mjs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { clearProjectDraft, recoverProjectDraft, storeProjectDraft } from './project-recovery.js';
@@ -23,7 +24,8 @@ export async function requestProject(path, payload, signal) {
   return result;
 }
 
-async function renderExport(payload, setProgress) {
+async function renderExport(payload, setProgress, setLocalExport) {
+  let previousDetail;
   const jobId = crypto.randomUUID();
   try {
     await requestProject('export', { ...payload, jobId });
@@ -42,7 +44,13 @@ async function renderExport(payload, setProgress) {
       if (++failures >= 10) throw new Error('Lost contact with Demo Studio. Reopen the project when the server is available to check the export.');
     }
     if (job?.state === 'complete') return job.project;
-    if (job) setProgress(job.progress);
+    if (job?.state === 'cancelled') return null;
+    if (job) {
+      setProgress(job.progress);
+      const detail = JSON.stringify(job.localExport);
+      if (previousDetail !== detail) setLocalExport(job.localExport);
+      previousDetail = detail;
+    }
     await new Promise(resolve => setTimeout(resolve, 500));
   }
 }
@@ -90,6 +98,7 @@ export function useProject() {
   const departureDraft = useRef(null);
   const [chatWorking, setChatWorking] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [localExport, setLocalExport] = useState(null);
 
   async function run(action, payload, success, automatic = false, onEditorialEdit) {
     if (pending.current) return false;
@@ -102,7 +111,11 @@ export function useProject() {
     setStatus({ action, message, error: false, automatic });
     try {
       setProgress(0);
-      const result = action === 'export' ? await renderExport(payload, setProgress) : await requestProject(action, payload);
+      const result = action === 'export' ? await renderExport(payload, setProgress, setLocalExport) : await requestProject(action, payload);
+      if (action === 'export' && result === null) {
+        setStatus({ action: '', message: sceneText.cancelledExport, error: false });
+        return false;
+      }
       const updated = result.project ?? result;
       let recovered;
       if (action === 'save') {
@@ -171,6 +184,7 @@ export function useProject() {
       setStatus({ action: '', message: error.message, error: true, operation: action, conflict: error.code === 'stale_project' });
       return false;
     } finally {
+      if (action === 'export') setLocalExport(null);
       saving.current = null;
       pending.current = false;
     }
@@ -298,7 +312,7 @@ export function useProject() {
   }
 
   return {
-    acceptElementEdit, project, reloadCount, drafts, script, setScript, setChatWorking, scriptDirty: script !== savedScript, status, progress, updateCut, record, applyChat,
+    acceptElementEdit, project, reloadCount, drafts, script, setScript, setChatWorking, scriptDirty: script !== savedScript, status, progress, localExport: progress < 1 ? localExport : null, updateCut, record, applyChat,
     reload: () => run('project'),
     save, restoreScript, managePresentation, presentationBusy,
     exportCut,

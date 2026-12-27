@@ -19,6 +19,7 @@ The same guide as https://studio.cobaltcode.ai/docs/. Short clips beside the ste
 
 - [Named presentations](dual-cuts.md)
 - [Camera and 3D stage](camera.md)
+- [3D scenes, motion graphics, sound and film review](studio-scenes.md)
 - [Projection surfaces](projection-surfaces.md)
 - [Timeline, video and effects](timeline.md)
 - [Titles, captions and shaders](titles.md)

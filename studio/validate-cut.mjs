@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+import { validateDismissals } from './review-rules.mjs';
+import { validateMix } from './audio-mix.mjs';
+import { validateAnchors } from './film-clock.mjs';
 import { validateElementAnimations } from './element-animations.mjs';
 import { validPresentationId, validateBackgroundColor, validatePublishSettings } from './presentations.mjs';
 import { validateAudioClips } from './audio-clips.mjs';
@@ -90,6 +93,9 @@ export function validateCut(cut, capture) {
   validateSources(cut, capture);
   validateAudioClips(cut.audioClips);
   validateTitles(cut.titles);
+  validateAnchors(cut);
+  validateMix(cut.mix);
+  validateDismissals(cut.dismissals);
   validateTextStyle(cut.captionStyle);
   validateShots(cut, capture);
   const presentation = captureForCut(capture, cut);

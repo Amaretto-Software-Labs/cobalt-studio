@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: MIT
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { runChecked as run } from '../scripts/child-command.mjs';
 import { open } from 'node:fs/promises';
 import path from 'node:path';
+import { verifyScenes } from './scene-store.mjs';
 import { scriptVideos } from './script-video.mjs';
 import { copyMedia, storeMedia, verifyMedia } from './media-store.mjs';
 import { allVideos, assetPattern, VIDEO_FPS } from './video-clips.mjs';
-
-const run = promisify(execFile);
 
 export function uploadVideo(req, dir) {
   return storeMedia(req, path.join(dir, 'videos'), '.mp4', async (input, normalized) => {
@@ -29,15 +27,21 @@ export function uploadVideo(req, dir) {
   });
 }
 
+async function verify(dir, videos) {
+  await verifyMedia(path.join(dir, 'videos'), videos, assetPattern, 'video');
+  await verifyScenes(dir, videos);
+}
+
 export function verifyVideos(dir, cut) {
-  return verifyMedia(path.join(dir, 'videos'), allVideos(cut), assetPattern, 'video');
+  return verify(dir, allVideos(cut));
 }
 
 export function verifyScriptVideos(dir, cut) {
-  return verifyMedia(path.join(dir, 'videos'), scriptVideos(cut), assetPattern, 'video');
+  return verify(dir, scriptVideos(cut));
 }
 
-export function copyScriptVideos(storyboard, sourceDir, projectDir) {
+export async function copyScriptVideos(storyboard, sourceDir, projectDir) {
   const clips = Object.values(storyboard.cuts ?? {}).flatMap(scriptVideos);
+  await verifyScenes(sourceDir, clips, projectDir);
   return copyMedia(path.join(sourceDir, 'videos'), path.join(projectDir, 'videos'), clips, assetPattern, 'video');
 }

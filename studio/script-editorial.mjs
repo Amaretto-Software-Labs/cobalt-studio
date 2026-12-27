@@ -20,7 +20,7 @@ function equal(left, right) {
   return canonicalJson(left) === canonicalJson(right);
 }
 
-const cutFields = ['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'projectionSurfaces', 'projectionLight', 'projectionCamera', 'videoLanes', 'audioClips', 'backgroundColor', 'backgroundShader', 'titles', 'captionStyle', 'pictureStartFrame', 'subtitles'];
+const cutFields = ['format', 'aspectRatio', 'outputHeight', 'title', 'cameraStyle', 'projectionSurfaces', 'projectionLight', 'projectionCamera', 'videoLanes', 'clock', 'mix', 'dismissals', 'audioClips', 'backgroundColor', 'backgroundShader', 'titles', 'captionStyle', 'pictureStartFrame', 'subtitles'];
 
 function recordingScript({ cuts, conversation, clips, ...script }) {
   return { ...script, clips: clips.map(beat => {

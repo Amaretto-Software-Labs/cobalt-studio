@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
+import { soundWave } from './sound.mjs';
+import { runChecked as run } from '../scripts/child-command.mjs';
 import path from 'node:path';
 import { copyMedia, storeMedia, verifyMedia } from './media-store.mjs';
 import { VIDEO_FPS } from './video-clips.mjs';
 import { audioAssetPattern } from './audio-clips.mjs';
-
-const run = promisify(execFile);
 
 // Explicit demuxers keep playlists and external media references out of audio imports.
 export function uploadAudio(request, dir) {
@@ -24,7 +23,16 @@ export function uploadAudio(request, dir) {
   });
 }
 
-export function verifyAudio(dir, cut) {
+export async function verifyAudio(dir, cut) {
+  const checked = new Set();
+  for (const clip of cut.audioClips ?? []) {
+    if (!clip.sound) continue;
+    const key = JSON.stringify([clip.asset,clip.sound]);
+    if (checked.has(key)) continue;
+    const hash = createHash('sha256').update(soundWave(clip.sound)).digest('hex') + '.wav';
+    if (hash !== clip.asset) throw new Error('The saved sound no longer matches its settings.');
+    checked.add(key);
+  }
   return verifyMedia(path.join(dir, 'audio'), cut.audioClips ?? [], audioAssetPattern, 'audio');
 }
 
