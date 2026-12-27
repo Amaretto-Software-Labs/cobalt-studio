@@ -38,7 +38,8 @@ export function audioMixArgs(clips, audioDir, totalFrames, webm, mix, mode = 'fi
     chains.push(`[${index + first}:a]${filters.join(',')}${label}`);
     labels.push(label);
   }
-  const meter = mode === 'meter' ? ',ebur128=peak=true:framelog=verbose' : '';
+  // FFmpeg 6 can lose the stereo layout after aeval and amix. The meter needs it for channel weighting.
+  const meter = mode === 'meter' ? ',aformat=channel_layouts=stereo,ebur128=peak=true:framelog=verbose' : '';
   chains.push(`${labels.join('')}amix=inputs=${clips.length}:normalize=0,apad,atrim=end_sample=${samples(totalFrames)}${meter}[mix]`);
   const result = [...inputs, '-filter_complex', chains.join(';'), '-map', '[mix]'];
   if (mode === 'film') result.push('-c:a', webm ? 'libopus' : 'aac', '-b:a', '192k');
@@ -56,8 +57,14 @@ export async function inspectMix(dir, { audioClips, mix, frames }, signal) {
   let log = '';
   child.stderr.on('data', chunk => { log = (log+chunk).slice(-4096); });
   await job.done;
+  return parseLoudnessSummary(log);
+}
+
+export function parseLoudnessSummary(log) {
+  // FFmpeg 5 also prints an empty summary when it initializes the filter graph.
+  const summary = log.slice(log.lastIndexOf('Summary:'));
   const value = re => {
-    const match = log.match(re);
+    const match = summary.match(re);
     if (!match) throw new Error('FFmpeg did not return a loudness summary.');
     return match[1] === '-inf' ? null : Number(match[1]);
   };

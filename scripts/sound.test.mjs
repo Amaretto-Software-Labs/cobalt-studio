@@ -12,7 +12,7 @@ import { defaultMix, levelAt, duckEnvelopes } from '../studio/audio-mix.mjs';
 import { defaultClock, linkAnchor } from '../studio/film-clock.mjs';
 import { uploadAudio, verifyAudio } from '../studio/audio-store.mjs';
 import { runChecked } from './child-command.mjs';
-import { audioMixArgs, inspectMix } from './mix.mjs';
+import { audioMixArgs, inspectMix, parseLoudnessSummary } from './mix.mjs';
 
 test('seeded effect bytes are stable, stereo, bounded and versioned by their input', () => {
   for (const kind of ['click','impact','sweep']) {
@@ -87,6 +87,14 @@ test('preview and FFmpeg use the same ducking envelope and the meter detects cli
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(inspectMix(dir,{audioClips,mix,frames:12},controller.signal),/cancelled/);
+});
+
+test('the loudness meter reads only the final FFmpeg summary', () => {
+  const empty = 'Summary:\n  Integrated loudness:\n    I: -70.0 LUFS\n  True peak:\n    Peak: -inf dBFS\n';
+  const measured = 'Summary:\n  Integrated loudness:\n    I: -15.9 LUFS\n  True peak:\n    Peak: 0.1 dBFS\n';
+  assert.deepEqual(parseLoudnessSummary(empty + measured), { peak:0.1, lufs:-15.9, clipping:true });
+  assert.deepEqual(parseLoudnessSummary(measured + empty), { peak:null, lufs:-70, clipping:false });
+  assert.throws(() => parseLoudnessSummary(empty + 'Summary:\n  Integrated loudness:\n    I: -16 LUFS'), /summary/);
 });
 
 test('browser meter preserves gate and peak across block edges, silence and partial input',()=>{
