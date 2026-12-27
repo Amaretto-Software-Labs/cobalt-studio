@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: MIT */
+.script-dialog.media-import.scene-dialog[data-ready=true] { width: min(890px, calc(100vw - 24px)); }
+.scene-dialog p, .scene-dialog figure, .scene-dialog fieldset { margin: 0; }
+.scene-dialog fieldset { padding: 0; border: 0; }
+.scene-dialog .dialog-actions > span { margin-right: auto; align-self: center; }
+.scene-dialog .dialog-actions { flex-wrap: wrap; }
+.scene-dialog .media-import-body { gap: 12px; }
+.scene-dialog .media-file-picker { padding: 9px 12px; }
+.scene-body { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(225px, 1fr); gap: 20px; }
+.scene-stack, .scene-left, .scene-stack > label:not(.scene-slider), .scene-row label { display: grid; align-content: start; gap: 10px; min-width: 0; }
+.scene-stack > label:not(.scene-slider), .scene-row label { gap: 5px; font-size: 12px; font-weight: 550; }
+.scene-stack .scene-row > label { flex: 1; }
+.scene-dialog select, .scene-dialog input:not([type=range]) {
+  border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); border-radius: 6px;
+  min-width: 0; width: 100%; padding: 6px 8px; height: 32px; font: inherit;
+}
+.scene-row, .scene-seek, .scene-seek label, .scene-views { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.scene-dialog .quiet-button { width: auto; height: auto; min-height: 24px; padding: 3px 6px; white-space: nowrap; font-size: 12px; }
+.scene-dialog .scene-row input[type=text] { flex: 1; }
+.scene-row .view-name { overflow: hidden; max-width: 60%; text-overflow: ellipsis; white-space: nowrap; }
+.scene-views { background: var(--bg); border-radius: 7px; overflow: hidden; gap: 2px; min-height: 120px; }
+.scene-dialog figure { flex: 1; min-width: 0; position: relative; }
+.scene-dialog canvas, .scene-dialog video { width: 100%; max-height: 32dvh; display: block; object-fit: contain; }
+.scene-dialog figcaption {
+  position: absolute; bottom: 8px; left: 8px; padding: 4px 7px; border-radius: 4px;
+  background: color-mix(in srgb,var(--bg) 90%,transparent); font-size: 11px; overflow-wrap: anywhere;
+}
+.clock-dialog .scene-slider, .scene-dialog .scene-slider { display: grid; grid-template-columns: 74px 1fr 54px; align-items: center; gap: 8px; }
+.clock-dialog input[type=range], .scene-dialog input[type=range] { width: 100%; margin: 0; min-width: 0; accent-color: var(--accent); }
+.scene-seek { padding-top: 9px; }
+.scene-seek label { flex: 1; white-space: nowrap; }
+.scene-dialog output { color: var(--text); text-align: right; }
+.scene-slider, .scene-seek, .scene-dialog p, .scene-dialog .mono, .scene-dialog [role=status] { font-size: 12px; }
+.scene-dialog p:not(.media-import-error), .scene-dialog [role=status], .scene-dialog header span { color: var(--muted); }
+@media (max-width: 690px) {
+  .scene-body { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .scene-dialog .dialog-actions > span { width: 100%; }
+}
+.scene-options { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.scene-options:empty { display: none; }
+.scene-device { font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.scene-dialog .scene-device input[type=checkbox] { width: auto; height: auto; accent-color: var(--accent); }
+.scene-dialog .scene-keys .scene-slider { grid-template-columns: 61px minmax(0, 1fr) 40px; }
+@media (min-width: 691px) {
+  .scene-body { align-items: start; }
+  .scene-left { position: sticky; top: 0; }
+}
+@media (max-height: 820px), (max-width: 690px) {
+  .scene-dialog .scene-left { position: static; }
+  .scene-dialog .scene-picture { position: sticky; top: 0; z-index: 1; background: var(--panel, var(--bg)); padding-bottom: 5px; }
+}
+.scene-keys { border-block-start: 1px solid var(--border); padding-top: 9px; }
+.scene-keys summary { cursor: pointer; font-size: 12px; font-weight: 550; }
+.scene-keys summary span { float: right; color: var(--muted); font-weight: 450; }
+.scene-keys > .scene-stack { padding: 8px 0; }
+.scene-keys .motion-keys:empty { display: none; }
+.scene-keys > div > .scene-row { font-size: 12px; color: var(--muted); }

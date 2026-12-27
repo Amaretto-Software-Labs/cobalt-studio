@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+import { ReviewDialog } from './review-dialog.jsx';
+import { ClockEdit, CueMarkers } from './clock-editor.jsx';
 import { MAX_SURFACES } from './projection-surfaces.mjs';
 import { ClipThumbnail } from './clip-thumbnail.jsx';
 import React, { useLayoutEffect, useRef, useState } from 'react';
@@ -9,7 +11,11 @@ import { TitleTracks, titleLanes } from './text-track.jsx';
 import { ElementTrack } from './element-track.jsx';
 import { EffectTrack } from './effect-track.jsx';
 import { AudioTracks, audioLanes } from './audio-track.jsx';
-import { Captions, Clapperboard, Film, Minus, Music, Plus, Scan, PanelsTopLeft, Sparkles, Type, Video } from 'lucide-react';
+import { motionText } from './motion-text.mjs';
+import { soundText } from './sound-text.mjs';
+import { AudioLines, ChartNoAxesColumn } from 'lucide-react';
+import { sceneText } from './scene-text.mjs';
+import { Box, Captions, Clapperboard, Film, Minus, Music, Plus, Scan, PanelsTopLeft, Sparkles, Type, Video } from 'lucide-react';
 import { ProjectionTracks, projectionLanes } from './projection-track.jsx';
 import { timecode } from './project.js';
 import './timeline-zoom.css';
@@ -63,7 +69,7 @@ export function BeatList({ capture, timeline, currentBeat, select, storyboard })
   );
 }
 
-export function Timeline({ presentations, timeline, currentBeat, select, playback, cut, history, effectId, selectEffect, capture, busy, addVideo, selectedVideo, selectVideo, addTitle, selectedTitle, selectTitle, captionId, selectCaption, addAudio, selectedAudio, selectAudio, elements, presentation, addSurface, activeSurface, selectSurface, editSurface }) {
+export function Timeline({ project, presentations, timeline, currentBeat, select, playback, cut, history, effectId, selectEffect, capture, busy, addVideo, addScene, selectedVideo, selectVideo, addTitle, selectedTitle, selectTitle, captionId, selectCaption, addSound, addAudio, selectedAudio, selectAudio, elements, presentation, addSurface, activeSurface, selectSurface, editSurface }) {
   const { duration, time, seek } = playback;
   const scale = duration + Math.min(duration * 0.1, 2) || 1;
   const [zoom, setZoom] = useState(1);
@@ -123,11 +129,16 @@ export function Timeline({ presentations, timeline, currentBeat, select, playbac
         </div>
         <div className="timeline-actions">
           {duration > 0 && <span className="mono timeline-meta">{timecode(duration)}</span>}
+          <ReviewDialog {...{ project, cut, playback, history, busy }} />
+          <ClockEdit {...{ cut, playback, history, busy }} />
           <ActionMenu label="Add" icon={Plus} align="end" disabled={busy} items={[
             { label: 'Video', icon: Video, onSelect: addVideo },
+            ...(addScene ? [{ label: sceneText.scene, icon: Box, onSelect: addScene }] : []),
             { label: 'Projection surface', icon: PanelsTopLeft, onSelect: addSurface, disabled: (cut.projectionSurfaces?.length ?? 0) >= MAX_SURFACES },
-            { label: 'Title', icon: Type, onSelect: addTitle },
+            { label: 'Title', icon: Type, onSelect: () => addTitle() },
+            { label: motionText.graphic, icon: ChartNoAxesColumn, onSelect: () => addTitle(true) },
             { label: 'Audio', icon: Music, onSelect: addAudio },
+            ...(addSound ? [{ label: soundText.fx, icon: AudioLines, onSelect: addSound }] : []),
           ]} />
         </div>
       </div>
@@ -138,6 +149,7 @@ export function Timeline({ presentations, timeline, currentBeat, select, playbac
             {ticks.map(tick => <span key={tick} style={{ left: tick / scale * 100 + '%' }}>{timecode(tick, !Number.isInteger(tick))}</span>)}
           </div>
           <input type="range" aria-label="Playhead" style={{ width: duration ? duration / scale * 100 + '%' : '100%' }} min="0" max={duration || 1} step=".01" value={time} onChange={event => seek(Number(event.target.value))} disabled={!duration} />
+          <CueMarkers clock={cut.clock} scale={scale} seek={seek} />
         </div>
         <VideoLanes cut={cut} scale={scale} position={position} selected={selectedVideo} select={selectVideo}
           edit={history.editVideo} busy={busy} />

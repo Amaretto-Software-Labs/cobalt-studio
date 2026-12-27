@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: MIT
+// One channel of normalized 48 kHz PCM. Keep 31 samples of filter history,
+// four K-weighting states and the peak. Loudness follows ITU-R BS.1770-5,
+// Annex 1. Peak interpolation uses a fourfold Kaiser-windowed sinc filter.
+// https://www.itu.int/rec/R-REC-BS.1770-5-202311-I/en
+// https://ffmpeg.org/ffmpeg-resampler.html
+use std::geometry;
+
+buffer pcm:f32[4831];
+buffer meter:f32[5];
+buffer taps:f32[64];
+
+// I0(9 * sqrt(1 - (x/16)^2)) evaluated by its power series.
+fn window(x:f32) -> f32 effects canvas alloc none {
+    let z = 20.25 * (1.0 - x*x/256.0);
+    var term = 1.0;
+    var total = 1.0;
+    for i in 1..21 {
+        term = term*z/real(i*i);
+        total = total + term;
+    }
+    return total;
+}
+
+export fn reset() -> bool effects canvas alloc none {
+    for k in 0..31 { pcm[k] = 0.0; }
+    for k in 0..5 { meter[k] = 0.0; }
+    let norm = 1.0 / (3.141592653589793*window(0.0));
+    for n in 0..32 {
+        let q = real(n) - 15.25;
+        let h = real(n) - 15.5;
+        var sign = 1.0;
+        if n%2 == 1 { sign = -1.0; }
+        taps[n] = sign*0.707106781186548*window(q)*norm/q;
+        taps[n+32] = sign*window(h)*norm/h;
+    }
+    return true;
+}
+
+export fn analyze(count:u32) -> f32 effects canvas alloc none {
+    if count > 4800 { return -1.0; }
+    var a = meter[0];
+    var b = meter[1];
+    var c = meter[2];
+    var d = meter[3];
+    var peak = meter[4];
+    var energy = 0.0;
+    for i in 0..count {
+        let x = pcm[i+31];
+        let y = x*1.53512485958697 + a;
+        a = x*(-2.69169618940638) + y*1.69065929318241 + b;
+        b = x*1.19839281085285 - y*0.73248077421585;
+        let z = y + c;
+        c = d - 2.0*y + 1.99004745483398*z;
+        d = y - 0.99007225036621*z;
+        energy = energy + z*z;
+
+        // Phase zero is the PCM sample. The last phase mirrors the first.
+        var q = 0.0;
+        var h = 0.0;
+        var r = 0.0;
+        for k in 0..32 {
+            let v = pcm[i+k];
+            q = q + v*taps[k];
+            h = h + v*taps[k+32];
+            r = r + v*taps[31-k];
+        }
+        let high = max_f(max_f(abs(x),abs(q)),max_f(abs(h),abs(r)));
+        peak = max_f(peak,high);
+    }
+    for k in 0..31 { pcm[k] = pcm[k+count]; }
+    meter[0] = a;
+    meter[1] = b;
+    meter[2] = c;
+    meter[3] = d;
+    meter[4] = peak;
+    return energy;
+}

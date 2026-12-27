@@ -8,8 +8,9 @@ export function hostFetch(input, init) {
 }
 
 export function hostCapability(name) {
+  if (name === 'sceneRender') return globalThis.studioHost?.capabilities?.sceneRender ?? false;
   return globalThis.studioHost?.capabilities?.[name] ??
-    (name !== 'replayFrames' || !globalThis.studioHost?.embedded);
+    (!['replayFrames', 'scenes', 'frameReview', 'soundDesign'].includes(name) || !globalThis.studioHost?.embedded);
 }
 
 export function hostMediaUrl(path) {

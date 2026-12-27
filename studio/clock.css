@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: MIT */
+.clock-dialog { text-align: left; }
+.clock-inputs, .clock-cue, .clock-new { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.clock-inputs label, .clock-link { display: grid; flex: 1; min-width: 90px; gap: 6px; }
+.clock-cue strong, .clock-new input[type=text] { flex: 1; min-width: 70px; overflow-wrap: anywhere; }
+.clock-dialog input:not([type=checkbox]):not([type=range]), .clock-dialog select, .clock-link select {
+  height: 32px; border: 1px solid var(--border-strong); border-radius: 6px; color: var(--text); background: var(--bg);
+  padding: 5px 8px; width: 100%; font: inherit; min-width: 0;
+}
+.clock-dialog .mono, .clock-dialog p { color: var(--muted); font-size: 12px; }
+.clock-dialog input[type=checkbox] { accent-color: var(--accent); }
+.clock-markers { position: absolute; inset: 0; pointer-events: none; }
+.clock-markers button {
+  position: absolute; bottom: 1px; border: none; padding: 0; width: 10px; height: 10px; transform: translateX(-50%) rotate(45deg);
+  background: var(--accent); cursor: pointer; pointer-events: auto; z-index: 3;
+}

@@ -2,6 +2,9 @@
 import { downloadBlob } from './download.mjs';
 import React from 'react';
 import { Download, Film, SlidersHorizontal, Upload } from 'lucide-react';
+import { useHostCapability } from './host.mjs';
+import { sceneText as t } from './scene-text.mjs';
+import { sceneClips, ScenePublish } from './scene-publish.jsx';
 import { PanelTabs } from './panel-tabs.jsx';
 import { PublishPickers } from './publish-pickers.jsx';
 import { PUBLISH_FORMATS } from './presentations.mjs';
@@ -42,19 +45,23 @@ function HostedDownload({ url, format, label }) {
   </>;
 }
 
-export function PublishPanel({ cut, change, capture, disabled, exporting, canExport, exportCut, download }) {
+export function PublishPanel({ cut, change, capture, dirty, disabled, exporting, canExport, exportCut, download }) {
+  const profile = useHostCapability('sceneRender');
+  const hosted = profile && sceneClips(cut).length > 0;
+  const [verified, verify] = React.useState(null);
   const format = cut.format ?? 'mp4';
   const formatLabel = formats.find(option => option.value === format).label;
   const file = download?.split('/').at(-1);
   return <div className="publish-panel" aria-label="Publish settings">
-    <div className="publish-heading"><h2>{cut.title}</h2><p>Export a local video file.</p></div>
+    <div className="publish-heading"><h2>{cut.title}</h2><p>{globalThis.studioHost?.embedded ? t.hostedExport : 'Export a local video file.'}</p></div>
     <div className="publish-settings">
       <PublishPickers cut={cut} change={change} disabled={disabled} />
       <div><span>File format</span><SelectMenu label="Export format" value={format} options={formats} disabled={disabled}
         onChange={value => change({ ...cut, format: value })} /></div>
     </div>
+    {hosted && <ScenePublish key={cut.id} {...{cut,change,disabled,dirty,profile,verify}} />}
     <div className="publish-actions">
-      <button type="button" className="button primary" aria-label={'Export ' + formatLabel} disabled={!canExport || !capture} onClick={exportCut}>
+      <button type="button" className="button primary" aria-label={'Export ' + formatLabel} disabled={!canExport || !capture || (hosted && (dirty || verified !== JSON.stringify(cut)))} onClick={exportCut}>
         <Film size={15} aria-hidden="true" />{exporting ? 'Exporting…' : 'Export ' + formatLabel}</button>
       {download && (globalThis.studioHost?.embedded
         ? <HostedDownload key={download} url={download} format={format} label={formatLabel} />

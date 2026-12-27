@@ -74,7 +74,7 @@ export function Preview({ recordingAvailable = true, openRecordingSetup, openCut
             {effect?.rect && capture && view !== 'stage' && !playing && !busy && <EffectOverlay key={effect.id}
               effect={effect} capture={capture} cut={cut} time={time} change={editEffect} preview={previewEffect} pause={playback.pause} />}
             {shownTitle && playback.textFontReady && view !== 'stage' && !playing && !busy && <TitleOverlay key={title.id}
-              title={title} size={frameSize(cut)} edit={editTitle} preview={previewTitle} pause={playback.pause} />}
+              title={title} frame={playback.frame - title.startFrame} size={frameSize(cut)} edit={editTitle} preview={previewTitle} pause={playback.pause} />}
             {capture ? (
               <canvas ref={canvas} width={filmSize.width} height={filmSize.height} role="img" aria-label={cut.title + ' preview'} />
             ) : (

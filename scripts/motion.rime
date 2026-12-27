@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+// Studio samples these functions at an absolute frame or PCM index. No mutable clock.
+use std::geometry;
+
+// Eight bars of ten words. A frame emits bounded rectangles and label anchors.
+// Glyph measurement, text and colors stay in Studio.
+buffer bars:f32[80];
+
+fn unit(x:f32) -> f32 effects canvas alloc none {
+    return clamp_f(x, 0.0, 1.0);
+}
+
+fn smooth(t:f32) -> f32 effects canvas alloc none {
+    return t*t*(3.0 - 2.0*t);
+}
+
+// Scalar cubic Bezier. Pair two calls for a 2D motion path.
+export fn path(a:f32, b:f32, c:f32, d:f32, progress:f32) -> f32 effects canvas alloc none {
+    let t = unit(progress);
+    let left = lerp(a,b,t);
+    let center = lerp(b,c,t);
+    let right = lerp(c,d,t);
+    return lerp(lerp(left,center,t),lerp(center,right,t),t);
+}
+
+// 0 linear, 1 smooth, 2 damped spring, 3 hold.
+export fn key(from:f32, to:f32, t:f32, curve:u32) -> f32 effects canvas alloc none {
+    if t <= 0.0 { return from; }
+    if t >= 1.0 { return to; }
+    if curve == 3 { return from; }
+    if curve == 2 {
+        let v = 1.0-t;
+        let damped = 1.0 - v*v*v*v*sin_deg(t*630.0+90.0);
+        return lerp(from,to,damped);
+    }
+    if curve == 1 { return lerp(from,to,smooth(t)); }
+    return lerp(from,to,t);
+}
+
+export fn stagger(frame:f32, index:u32, gap:f32, duration:f32) -> f32 effects canvas alloc none {
+    if duration <= 0.0 { return 1.0; }
+    return smooth(unit((frame-real(index)*gap)/duration));
+}
+
+export fn mask(edge:f32, feather:f32, x:f32) -> f32 effects canvas alloc none {
+    if feather <= 0.0 {
+        if x <= edge { return 1.0; }
+        return 0.0;
+    }
+    return smooth(unit((edge-x)/feather+0.5));
+}
+
+// A millisecond value determines both the moving edge and the instant the number appears.
+export fn race(frame:f32, offset:f32, milliseconds:f32, slow:f32) -> f32 effects canvas alloc none {
+    if milliseconds <= 0.0 || slow <= 0.0 { return 0.0; }
+    return unit((frame-offset)*1000.0/(24.0*milliseconds*slow));
+}
+
+export fn bar_top(index:u32, rows:u32, height:f32) -> f32 effects canvas alloc none {
+    if rows == 0 { return 0.0; }
+    return height*(0.296+real(index)*0.574/real(rows));
+}
+
+export fn bar(index:u32, rows:u32, width:f32, height:f32, frame:f32, delay:f32,
+              ms:f32, slow:f32, winner:bool) -> bool effects canvas alloc none {
+    if rows > 8 || index >= rows || width <= 0.0 || height <= 0.0 { return false; }
+    if ms <= 0.0 || slow <= 0.0 { return false; }
+    let n = index*10;
+    let row = height*0.574/real(rows);
+    let top = bar_top(index,rows,height);
+    var x = width*0.158;
+    var y = top;
+    var h = min_f(row*0.74,height*0.159);
+    var label_y = y+h*0.5;
+    var label_size = row*0.42;
+    if width < height {
+        x = width*0.052;
+        y = top+row*0.28;
+        h = min_f(row*0.53,height*0.159);
+        label_y = top+row*0.1;
+        label_size = row*0.24;
+    }
+    let track = width*0.947-x;
+    let p = race(frame,delay,ms,slow);
+    let since = frame-delay-ms*slow*0.024;
+    var glint = 0.0;
+    if winner && p >= 1.0 {
+        glint = 1.0-stagger(since,0,0.0,12.0);
+    }
+    bars[n] = x;
+    bars[n+1] = y;
+    bars[n+2] = p*track;
+    bars[n+3] = h;
+    bars[n+4] = track;
+    bars[n+5] = label_y;
+    bars[n+6] = label_size;
+    bars[n+7] = top;
+    bars[n+8] = p;
+    bars[n+9] = glint;
+    return true;
+}
+
+fn noise(seed:u32, position:u32) -> f32 effects canvas alloc none {
+    let x = wrapping_add(seed, wrapping_mul(position, 2654435761));
+    let y = wrapping_mul(bit_xor(x, x / 65536), 2246822519);
+    return real(bit_xor(y, y / 8192) % 65536)/32768.0-1.0;
+}
+
+fn cycle(turns:f32) -> f32 effects canvas alloc none {
+    return sin_deg((turns-real(word(turns))) * 360.0);
+}
+
+// One-shot UI sounds, mono at 48 kHz. All envelopes have zero endpoints.
+export fn fx(kind:u32, seed:u32, index:u32, count:u32) -> f32 effects canvas alloc none {
+    if count < 2 || index >= count { return 0.0; }
+    let time = real(index)/48000.0;
+    let u = real(index)/real(count-1);
+    let tail = 1.0-u;
+    let hiss = noise(seed,index);
+    let attack = unit(real(index)/12.0);
+    if kind == 0 {
+        return attack*tail*tail*tail*tail*(hiss*0.68+0.32*cycle(time*(1870.0-412.0*u)));
+    }
+    if kind == 1 {
+        return attack*tail*tail*tail*(0.78*cycle(time*(142.0-64.0*u))+0.22*hiss*tail);
+    }
+    let pulse = u*tail*4.0;
+    return pulse*pulse*(hiss*0.59+cycle(time*(172.0+640.0*u))*0.24);
+}

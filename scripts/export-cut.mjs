@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
 import { openUiReplay } from './ui-replay.mjs';
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { audioMixArgs } from './mix.mjs';
+import { launch } from './child-command.mjs';
+import { renderedSize, readRgbaFrames } from './rendered-video.mjs';
+import { approvedFrames } from './scene-media.mjs';
+import { sceneFit } from '../studio/scene-clip.mjs';
 import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +16,7 @@ import { FPS, outputSize, validateCut, captureForCut, sourceTimeAt } from '../st
 const mp4Input = ['-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0'];
 
 function startFfmpeg(args, stdio) {
-  const process = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio });
+  const process = launch('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { stdio });
   let diagnostics = '';
   process.stderr.on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-4096); });
   const done = new Promise((resolve, reject) => {
@@ -52,9 +56,9 @@ export async function openFramePage(browser, size, background) {
   const site = 'http://127.0.0.1/author/';
   await page.route(site, route => route.fulfill({ contentType: 'text/html',
     body: '<!doctype html><meta charset="utf-8"><canvas></canvas>' }));
-  for (const name of ['composition.mjs', 'film-settings.mjs', 'film-camera.mjs', 'film-background.mjs', 'film-screen.mjs',
+  for (const name of ['composition.mjs', 'film-settings.mjs', 'film-clock.mjs', 'frame-analysis.mjs', 'review-rules.mjs', 'element-poses.mjs', 'film-camera.mjs', 'film-background.mjs', 'film-screen.mjs',
     'screen-gpu.mjs', 'cut-timing.mjs', 'create-cuts.mjs', 'validate-cut.mjs',
-    'audio-clips.mjs', 'presentations.mjs', 'effects.mjs', 'element-animations.mjs', 'element-depth.mjs', 'video-clips.mjs', 'text-layers.mjs', 'text-shader.mjs',
+    'audio-clips.mjs', 'audio-mix.mjs', 'sound.mjs', 'presentations.mjs', 'effects.mjs', 'element-animations.mjs', 'element-depth.mjs', 'video-clips.mjs', 'scene-clip.mjs', 'scene-motion.mjs', 'text-layers.mjs', 'motion.mjs', 'motion-kernel.mjs', 'benchmark.mjs', 'text-shader.mjs',
     'radiant.mjs', 'radiant-library.mjs', 'script-video.mjs', 'projection-surfaces.mjs', 'projection-renderer.mjs', 'projection-gpu.mjs', 'projection-shaders.mjs', TEXT_FONT_FILE]) {
     const body = await readFile(new URL('../studio/' + name, import.meta.url));
     await page.route(site + name, route => route.fulfill({
@@ -82,8 +86,11 @@ export async function openFramePage(browser, size, background) {
       await Promise.all(radiantPresets(cut).map(loadRadiantPreset));
       const frames = [];
       async function decode(data, options) {
+        const raw = typeof data === 'object' ? data : null;
+        if (raw) data = raw.rgba;
         const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(data) :
           Uint8Array.from(atob(data), character => character.charCodeAt(0));
+        if (raw) return createImageBitmap(new ImageData(new Uint8ClampedArray(bytes.buffer), raw.width, raw.height));
         return createImageBitmap(new Blob([bytes]), options);
       }
       for (const [index, { data, bounds, layers = [], depthLayers = [], projectionLayers = [], projectionPlate, projectionPlates = [] }] of input.entries()) {
@@ -152,10 +159,15 @@ function* emptyFrames(count) {
 }
 
 async function* clipImages(file, firstFrame) {
+  const size = await renderedSize(file);
+  const output = size
+    ? ['-vf', 'scale=' + size.width + ':' + size.height, '-pix_fmt', 'rgba', '-f', 'rawvideo']
+    : ['-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2'];
   const decoder = startFfmpeg(['-threads', '2', '-ss', String(firstFrame / FPS), ...mp4Input, '-i', file, '-map', '0:v:0',
-    '-an', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2', '-threads', '2', 'pipe:1'], ['ignore', 'pipe', 'pipe']);
+    '-an', ...output, '-threads', '2', 'pipe:1'], ['ignore', 'pipe', 'pipe']);
   try {
-    for await (const batch of readJpegBatches(decoder.process.stdout, 1)) yield batch[0].data;
+    if (size) yield* readRgbaFrames(decoder.process.stdout, size);
+    else for await (const batch of readJpegBatches(decoder.process.stdout, 1)) yield batch[0].data;
     await decoder.done;
   } finally {
     if (decoder.process.exitCode === null) decoder.process.kill();
@@ -163,26 +175,44 @@ async function* clipImages(file, firstFrame) {
   }
 }
 
-async function* withVideoLayers(picture, tailFrames, capture, cut, videosDir) {
+async function* layerImages(videosDir, layer, cut, { sample = false, onSceneFrame, signal } = {}) {
+  const { video, frame, id } = layer;
+  if (!video.scene) {
+    yield* clipImages(path.join(videosDir, video.asset), frame);
+    return;
+  }
+  const size = sceneFit(outputSize(cut));
+  const count = sample ? 1 : video.outFrame - frame;
+  const report = metadata => onSceneFrame?.({ id, ...metadata });
+  for await (const pixels of approvedFrames(path.dirname(videosDir), video.scene, size, frame, count, signal, report))
+    yield { ...size, rgba: pixels.toString('base64') };
+}
+
+async function* withVideoLayers(picture, tailFrames, capture, cut, videosDir, options) {
   const readers = new Map();
   let frame = 0;
   try {
     for (const batches of [picture, emptyFrames(tailFrames)]) {
       for await (const batch of batches) {
+        let group = [];
         for (const item of batch) {
+          options.signal?.throwIfAborted();
           const layers = renderVideos(capture, cut, frame++ / FPS);
           for (const [id, reader] of readers) {
             if (!layers.some(layer => layer.id === id)) { await reader.return(); readers.delete(id); }
           }
           item.layers = [];
           for (const layer of layers) {
-            if (!readers.has(layer.id)) readers.set(layer.id, clipImages(path.join(videosDir, layer.video.asset), layer.frame));
+            if (!readers.has(layer.id)) readers.set(layer.id, layerImages(videosDir, layer, cut, options));
             const { value, done } = await readers.get(layer.id).next();
             if (done) throw new Error('The imported video ended before its saved trim point.');
             item.layers.push({ id: layer.id, data: value });
           }
+          group.push(item);
+          // Keep uncompressed 4K scene pixels out of multi-frame browser messages.
+          if (item.layers.some(layer => layer.data?.rgba)) { yield group; group = []; }
         }
-        yield batch;
+        if (group.length) yield group;
       }
     }
   } finally {
@@ -190,39 +220,14 @@ async function* withVideoLayers(picture, tailFrames, capture, cut, videosDir) {
   }
 }
 
-// Audio imports use 48 kHz PCM, so each film frame is exactly 2,000 samples.
-function audioMixArgs(clips, audioDir, totalFrames, webm) {
-  if (!clips.length) return ['-an'];
-  const samples = frames => frames * (48000 / FPS);
-  const inputs = [];
-  const chains = [];
-  const labels = [];
-  for (const [index, clip] of clips.entries()) {
-    inputs.push('-protocol_whitelist', 'file', '-f', 'wav', '-i', path.join(audioDir, clip.asset));
-    const filters = [
-      `atrim=start_sample=${samples(clip.inFrame)}:end_sample=${samples(clip.outFrame)}`,
-      'asetpts=PTS-STARTPTS',
-      `volume=${clip.volume}`,
-    ];
-    if (clip.fadeIn) filters.push(`afade=t=in:ss=0:ns=${samples(clip.fadeIn)}`);
-    if (clip.fadeOut) filters.push(`afade=t=out:ss=${samples(clip.outFrame - clip.inFrame - clip.fadeOut)}:ns=${samples(clip.fadeOut)}`);
-    if (clip.startFrame) filters.push(`adelay=${samples(clip.startFrame)}S:all=1`);
-    const label = `[clip${index}]`;
-    chains.push(`[${index + 1}:a]${filters.join(',')}${label}`);
-    labels.push(label);
-  }
-  chains.push(`${labels.join('')}amix=inputs=${clips.length}:normalize=0,apad,atrim=end_sample=${samples(totalFrames)}[mix]`);
-  return [...inputs, '-filter_complex', chains.join(';'), '-map', '[mix]', '-c:a', webm ? 'libopus' : 'aac', '-b:a', '192k'];
-}
-
-function launchRenderer() {
+export function launchRenderer() {
   return chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
     args: ['--disable-gpu-rasterization', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
   });
 }
 
-export async function exportCut({ videoPath, capture, cut, outputPath, onProgress, background, videosDir, audioDir }) {
+export async function exportCut({ videoPath, capture, cut, outputPath, onProgress, background, videosDir, audioDir, onSceneFrame, signal }) {
   const trimTop = capture?.trimTop ?? 0;
   if (capture && (!Array.isArray(capture.timeline) || !capture.timeline.length || !Number.isFinite(capture.duration) || capture.duration <= 0 ||
       !Number.isInteger(capture.width) || capture.width <= 0 || !Number.isInteger(capture.height) || capture.height <= 0 ||
@@ -258,7 +263,7 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
     ], ['ignore', 'pipe', 'pipe']);
     encoder = startFfmpeg([
       '-f', 'image2pipe', '-framerate', String(FPS), '-vcodec', 'mjpeg', '-i', 'pipe:0',
-      ...audioMixArgs(cut.audioClips ?? [], audioDir, totalFrames, webm),
+      ...audioMixArgs(cut.audioClips ?? [], audioDir, totalFrames, webm, cut.mix),
       '-map', '0:v:0', '-pix_fmt', 'yuv420p', '-threads', '2',
       ...(webm ? ['-c:v', 'libvpx-vp9', '-row-mt', '1', '-cpu-used', '4', '-b:v', '0', '-crf', '28']
         : ['-c:v', 'libx264', '-preset', 'fast', '-crf', '17', '-movflags', '+faststart']),
@@ -270,7 +275,7 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
     let frame = 0;
     const picture = capture.uiReplaySha256 ? replayFrames(browser, videoPath, capture, cut, pictureFrames)
       : decoder ? readJpegBatches(decoder.process.stdout, 12) : editedVideoFrames(videoPath, capture.timeline, pictureFrames);
-    const inputs = withVideoLayers(picture, totalFrames - pictureFrames, capture, cut, videosDir);
+    const inputs = withVideoLayers(picture, totalFrames - pictureFrames, capture, cut, videosDir, { onSceneFrame, signal });
     for await (const input of inputs) {
       const encodedFrames = await page.evaluate(
         ({ input, frame, capture, cut }) => window.renderCutFrames(input, frame, capture, cut),
@@ -301,18 +306,37 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
   }
 }
 
-export async function sampleExportFrames({ videoPath, capture, cut, frames, background, videosDir }) {
-  const browser = await launchRenderer();
+async function sampleSource(render, videoPath, capture, time) {
+  const beat = capture.timeline.findLast(b => b.start <= time + 1e-8);
+  if (!beat || beat.video || time >= capture.duration) return {};
+  if (render) return render(time);
+  const frame = Math.floor(sourceTimeAt(beat, time) * FPS + 1e-8);
+  const reader = clipImages(videoPath, frame);
   try {
-    const render = await openUiReplay(browser, videoPath, capture, cut);
-    const page = await openFramePage(browser, outputSize(cut), background);
+    const { value, done } = await reader.next();
+    if (done) throw new Error('The recorded source ended early.');
+    return { data: value };
+  } finally { await reader.return(); }
+}
+
+// Accept the edited timeline, as used by the element preview API.
+export async function sampleExportFrames({ videoPath, capture, cut, frames, background, videosDir, onSceneFrame, signal, reviewPage }) {
+  capture ??= captureForCut(null, cut);
+  const total = Math.ceil(filmDuration(capture, cut) * FPS - 1e-8);
+  if (!capture || frames.some(f => !Number.isSafeInteger(f) || f < 0 || f >= total))
+    throw new Error('Frame outside presentation.');
+  const browser = reviewPage?.context().browser() ?? await launchRenderer();
+  try {
+    const render = capture.uiReplaySha256 ? await openUiReplay(browser, videoPath, capture, cut) : null;
+    const page = reviewPage ?? await openFramePage(browser, outputSize(cut), background);
     const samples = [];
     for (const frame of frames) {
       const time = frame / FPS;
-      const input = await render(time);
+      signal?.throwIfAborted();
+      const input = await sampleSource(render, videoPath, capture, time);
       input.layers = [];
       for (const layer of renderVideos(capture, cut, time)) {
-        const reader = clipImages(path.join(videosDir, layer.video.asset), layer.frame);
+        const reader = layerImages(videosDir, layer, cut, { sample: true, signal, onSceneFrame });
         try {
           const { value, done } = await reader.next();
           if (done) throw new Error('The imported video ended before its saved trim point.');
@@ -321,8 +345,11 @@ export async function sampleExportFrames({ videoPath, capture, cut, frames, back
       }
       const [data] = await page.evaluate(({ input, frame, capture, cut }) =>
         window.renderCutFrames([input], frame, capture, cut), { input, frame, capture, cut });
-      samples.push(data);
+      samples.push(reviewPage ? await page.evaluate(async ({ capture,cut,frame }) => {
+        const { inspectPixels } = await import('./frame-analysis.mjs');
+        return inspectPixels(document.querySelector('canvas'),capture,cut,frame);
+      },{capture,cut,frame}) : data);
     }
     return samples;
-  } finally { await browser.close(); }
+  } finally { if (!reviewPage) await browser.close(); }
 }

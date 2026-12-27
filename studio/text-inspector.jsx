@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
 import React from 'react';
+import { TimingField } from './clock-editor.jsx';
+import { placeTitle } from './text-track.jsx';
+import { BenchmarkFields, MotionFields } from './motion-inspector.jsx';
 import { ColorPicker } from './color-picker.jsx';
 import { SelectMenu } from './select-menu.jsx';
+import { sceneText as t } from './scene-text.mjs';
 import { VIDEO_FPS } from './video-clips.mjs';
 import { Captions, Type } from 'lucide-react';
 import { InspectorSection } from './inspector-section.jsx';
@@ -40,12 +44,13 @@ export function PictureStart({ cut, change }) {
   </label>;
 }
 
-export function TitleInspector({ title, edit, disabled }) {
+export function TitleInspector({ title, cut, edit, playback, disabled }) {
   const change = (patch, group) => edit(title, { ...title, ...patch }, group);
   return <aside className="inspector" aria-label="Title inspector">
     <div className="panel-title"><h2><Type size={15} /> Title</h2></div>
     <fieldset className="inspector-fields" disabled={disabled}>
       <InspectorSection title="Title text and alignment" className="text-style-fields">
+        <TimingField clock={cut.clock} item={title} change={next => edit(title,placeTitle(cut.titles,next))} />
         <label>Title text
           <textarea aria-label="Title text" rows="3" maxLength="300" value={title.text} onChange={event => change({ text: event.target.value })} />
         </label>
@@ -55,8 +60,21 @@ export function TitleInspector({ title, edit, disabled }) {
             onChange={align => change({ align })} />
         </div>
       </InspectorSection>
+      {title.graphic && <BenchmarkFields title={title} change={change} />}
+      <MotionFields {...{ title, change, playback }} />
       <InspectorSection title="Appearance">
-        <TextStyleFields key={title.id} label="Title style" value={title.style} change={(style, group) => change({ style }, group)} />
+        {!title.graphic && <div className="text-style-fields">
+          <label>{t.fontSize}<input aria-label={t.fontSize} type="range" min={10} max={240} value={title.style.fontSize ?? 68}
+            onChange={e => change({ style: { ...title.style, fontSize: Number(e.target.value) } }, 'font-size')} />
+            <output>{title.style.fontSize ?? 68}</output></label>
+          <label>{t.weight}<input aria-label={t.weight} type="range" min={100} max={900} step={50} value={title.style.weight ?? 600}
+            onChange={e => change({ style: { ...title.style, weight: Number(e.target.value) } }, 'font-weight')} /></label>
+          <label><input type="checkbox" checked={!!title.style.scrim}
+            onChange={e => change({ style: { ...title.style, scrim: e.target.checked } })} />{t.scrim}</label>
+        </div>}
+        {title.graphic ? <ColorPicker label="Fill color" value={title.style.color}
+          change={(color, group) => change({ style: { ...title.style, color } }, group)} /> :
+        <TextStyleFields key={title.id} label="Title style" value={title.style} change={(style, group) => change({ style }, group)} />}
         <button type="button" className="button" onClick={() => edit(title, undefined)}>Delete title</button>
       </InspectorSection>
     </fieldset>

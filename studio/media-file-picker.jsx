@@ -2,7 +2,7 @@
 import React, { useId, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 
-export function MediaFilePicker({ file, kind, icon: Icon, formats, types, extensions, disabled, select, fail }) {
+export function MediaFilePicker({ file, kind, inputLabel, icon: Icon, formats, types, extensions, disabled, select, fail }) {
   const hint = useId();
   const input = useRef(null);
   const [dragging, setDragging] = useState(false);
@@ -41,7 +41,7 @@ export function MediaFilePicker({ file, kind, icon: Icon, formats, types, extens
       <strong aria-live="polite">{file?.name ?? `Drop a ${kind} file here`}</strong>
       <span id={hint}>{formats}</span>
     </div>
-    <input hidden type="file" ref={input} aria-label={kind === 'video' ? 'Video file' : 'Audio file'}
+    <input hidden type="file" ref={input} aria-label={inputLabel ?? (kind === 'video' ? 'Video file' : 'Audio file')}
       accept={[...extensions, ...types].join(',')} disabled={disabled}
       onChange={event => { choose(event.target.files); event.target.value = ''; }} />
     <button type="button" className="button" disabled={disabled} autoFocus

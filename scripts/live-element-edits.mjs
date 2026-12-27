@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { applyFilm, inspectFilm, previewFilm, reviewDraft } from './film-edits.mjs';
 import { inspectProjections, editProjections } from './projection-edits.mjs';
 import { verifyVideos } from '../studio/video-store.mjs';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -48,17 +49,22 @@ export function createLiveElementEdits(dir) {
     }
   }
 
-  async function run(action, body, current, persist) {
+  async function run(action, body, current, persist, signal) {
+    if (action === 'draft-film') return reviewDraft(dir, current, body, signal);
+    if (action === 'inspect-film') return inspectFilm(current, body);
+    if (action === 'review-film' || action === 'verify-film')
+      return previewFilm(dir, current, body, action === 'verify-film', signal);
     if (action === 'inspect-surfaces') return inspectProjections(current, body.cut);
     if (action === 'inspect') return { ...discoverElements(current, body), revision: elementRevision(current) };
     if (action === 'preview') {
       const candidate = body.edits ? applyElementEdits(current, body.edits).project : current;
       return { frames: await previewElementFrames(dir, candidate, body.cut, body.clip, body.frames) };
     }
-    if (!['apply', 'edit-surfaces'].includes(action) || !/^[a-f0-9]{64}$/.test(body.expectedRevision)) {
+    if (!['apply', 'edit-surfaces', 'edit-film'].includes(action) || !/^[a-f0-9]{64}$/.test(body.expectedRevision)) {
       throw new Error('Inspect the clip and supply its project revision before applying edits.');
     }
-    const { project, changedCuts } = action === 'edit-surfaces'
+    const { project, changedCuts } = action === 'edit-film' ? await applyFilm(dir, current, body, signal)
+      : action === 'edit-surfaces'
       ? editProjections(current, body) : applyElementEdits(current, body.edits, body);
     if (changedCuts.length) {
       if (action === 'edit-surfaces') await verifyVideos(dir, project.cuts[body.cut]);

@@ -1,9 +1,35 @@
 // SPDX-License-Identifier: MIT
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { captureForCut } from './cut-timing.mjs';
 import { usePlayback } from './use-playback.js';
 import { useTimelineHistory } from './use-timeline-history.js';
 import { useElementUpdates } from './use-element-updates.js';
+
+import { frameSelection, readFrameLink } from './film-navigation.mjs';
+import { VIDEO_FPS } from './video-clips.mjs';
+
+function useFrameLink(project, cut, editedCapture, playback, selectPresentation, select) {
+  const read = () => globalThis.studioHost?.embedded ? null : readFrameLink(location.hash);
+  const [pending, setPending] = useState(read);
+  useEffect(() => {
+    if (globalThis.studioHost?.embedded) return;
+    const change = () => setPending(read());
+    window.addEventListener('hashchange', change);
+    return () => window.removeEventListener('hashchange', change);
+  }, []);
+  useEffect(() => {
+    if (!project || !pending) return;
+    if (!Object.hasOwn(project.cuts, pending.cut)) return setPending(null);
+    if (cut?.id !== pending.cut) return selectPresentation(pending.cut);
+    setPending(null);
+    if (pending.frame >= Math.ceil(playback.duration * VIDEO_FPS - 1e-8)) return;
+    const focus = frameSelection(editedCapture, cut, pending.frame);
+    playback.pause();
+    playback.setView('film');
+    playback.seek(pending.frame / VIDEO_FPS);
+    select(focus.kind, focus.id);
+  }, [pending, project, cut]);
+}
 
 function useFilmPreview(cut, editedCapture) {
   const [draftTitle, previewTitle] = useState(null);
@@ -53,6 +79,7 @@ export function usePresentation(state, scriptOpen) {
   }
 
 
+  useFrameLink(project, cut, editedCapture, playback, selectPresentation, select);
   return { selected, capture, cut, editedCapture, selection, select, selectPresentation, history, elementSelection,
     setElementSelection, busy, editingLocked, dirty, hasDrafts, unsaved, ...preview };
 }

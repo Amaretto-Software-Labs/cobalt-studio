@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { useLayoutEffect, useRef, useState } from 'react';
+import { snapTime } from './film-clock.mjs';
 import { captureForCut } from './composition.mjs';
 
 import { filmDuration, placeVideo, trimVideo, videoPlacement, VIDEO_FPS } from './video-clips.mjs';
@@ -164,6 +165,14 @@ export function useTimelineHistory({ cut, updateCut, capture, playback, busy, sc
   }
   function editTitle(before, after, group) {
     if (busy || equal(before, after)) return;
+    if (before && after && before.startFrame !== after.startFrame && equal(before.anchor, after.anchor)) {
+      const { anchor, ...free } = after;
+      const startFrame = snapTime(latestCut.current.clock, free.startFrame);
+      const others = latestCut.current.titles ?? [];
+      after = { ...free, startFrame };
+      if (others.some(t => t.id !== after.id && t.lane === after.lane && t.startFrame < startFrame + after.durationFrames &&
+          t.startFrame + t.durationFrames > startFrame)) after = free;
+    }
     const titles = latestCut.current.titles ?? [];
     const index = before ? titles.findIndex(title => title.id === before.id) : titles.length;
     if (index < 0) return;

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+import { drawBenchmark, graphicBounds, validateGraphic } from './benchmark.mjs';
+import { motion, titlePose, validateMotion } from './motion.mjs';
 import { isRadiantPreset, radiantFrame } from './radiant.mjs';
 import { shadeTextMask } from './text-shader.mjs';
 import { VIDEO_FPS } from './video-clips.mjs';
@@ -32,6 +34,11 @@ export function validateTextStyle(style) {
       ![style.color, style.color2].every(color => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) ||
       !Number.isFinite(style.intensity) || style.intensity < 0 || style.intensity > 1 ||
       !Number.isFinite(style.speed) || style.speed < 0 || style.speed > 4 ||
+      (style.entrance !== undefined && !['fade','reveal','stagger'].includes(style.entrance)) ||
+      (style.feather !== undefined && (!Number.isInteger(style.feather) || style.feather < 0 || style.feather > 180)) ||
+      (style.fontSize !== undefined && (!Number.isInteger(style.fontSize) || style.fontSize < 10 || style.fontSize > 240)) ||
+      (style.weight !== undefined && (!Number.isInteger(style.weight) || style.weight < 100 || style.weight > 900)) ||
+      (style.scrim !== undefined && typeof style.scrim !== 'boolean') ||
       !Number.isSafeInteger(style.entranceFrames) || style.entranceFrames < 0 || style.entranceFrames > 240) {
     throw new Error('Invalid text style.');
   }
@@ -54,6 +61,8 @@ export function validateTitles(titles) {
     }
     ids.add(title.id);
     validateTextStyle(title.style);
+    validateGraphic(title.graphic);
+    validateMotion(title.keys);
   }
   const ends = new Map();
   for (const title of [...titles].sort((a, b) => a.startFrame - b.startFrame)) {
@@ -66,7 +75,7 @@ export function visibleTitles(cut, time) {
   const frame = Math.floor(time * VIDEO_FPS + 1e-7);
   return (cut?.titles ?? []).filter(title => frame >= title.startFrame && frame < title.startFrame + title.durationFrames)
     .sort((a, b) => a.lane - b.lane)
-    .map(title => ({ ...title, localFrame: frame - title.startFrame }));
+    .map(title => titlePose({ ...title, localFrame: frame - title.startFrame }));
 }
 
 function wrapText(ctx, text, limit) {
@@ -89,8 +98,9 @@ function wrapText(ctx, text, limit) {
 
 function textLayout(ctx, layer, width, height, caption) {
   const unit = Math.min(width, height) / 720;
-  const font = `600 ${(caption ? 23 : 68) * unit}px "${FAMILY}", sans-serif`;
-  const lineHeight = (caption ? 29 : 80) * unit;
+  const pointSize = layer.style?.fontSize ?? (caption ? 23 : 68);
+  const font = `${layer.style?.weight ?? 600} ${pointSize * unit}px "${FAMILY}", sans-serif`;
+  const lineHeight = pointSize * (caption ? 29 / 23 : 80 / 68) * unit;
   const limit = (caption ? 880 : 960) * width / 1280;
   ctx.save();
   ctx.font = font;
@@ -106,17 +116,43 @@ function textLayout(ctx, layer, width, height, caption) {
     textWidth, baseline: y + (caption ? 26 * unit : lineHeight / 2), unit };
 }
 
-export function titleBounds(ctx, title, width = 1280, height = 720) {
-  const bounds = textLayout(ctx, title, width, height, false);
+export function titleBounds(ctx, title, width = 1280, height = 720, caption = false) {
+  if (title.graphic) return graphicBounds(title, width, height);
+  const bounds = textLayout(ctx, title, width, height, caption);
   return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
 }
 
-function paintGlyphs(ctx, layout, align) {
+function paintGlyphs(ctx, layout, align, style, frame) {
   ctx.font = layout.font;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
   const x = align === 'left' ? layout.x : align === 'right' ? layout.x + layout.width : layout.x + layout.width / 2;
-  layout.lines.forEach((line, i) => ctx.fillText(line, x, layout.baseline + i * layout.lineHeight, layout.textWidth));
+  const stagger = style.entrance === 'stagger' && frame + 1 < style.entranceFrames;
+  const segmenter = stagger && new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  const letters = stagger ? layout.lines.map(line=>[...segmenter.segment(line)]) : [];
+  const total = letters.reduce((n,line)=>n+line.length,0);
+  let index = 0;
+  layout.lines.forEach((line, i) => {
+    const y = layout.baseline + i * layout.lineHeight;
+    if (!stagger || !total) { ctx.fillText(line, x, y, layout.textWidth); return; }
+    // Clip the fully shaped line at grapheme boundaries to retain ligatures and kerning.
+    const natural = ctx.measureText(line).width;
+    const scale = Math.min(1, layout.textWidth / Math.max(1, natural));
+    const offset = align === 'center' ? natural * .5 : align === 'right' ? natural : 0;
+    for (const { segment, index: at } of letters[i]) {
+      const left = ctx.measureText(line.slice(0,at)).width;
+      const right = ctx.measureText(line.slice(0,at+segment.length)).width;
+      const gap = style.entranceFrames * .65 / total;
+      ctx.save();
+      ctx.globalAlpha *= motion.stagger(frame + 1,index,gap,style.entranceFrames*.35);
+      ctx.beginPath();
+      ctx.rect(x+(left-offset)*scale,y-layout.lineHeight*.5,(right-left)*scale,layout.lineHeight);
+      ctx.clip();
+      ctx.fillText(line,x,y,layout.textWidth);
+      ctx.restore();
+      index++;
+    }
+  });
 }
 
 function drawMask(ctx, layout, style, align, localFrame, layerKey, drawRadiant) {
@@ -131,6 +167,7 @@ function drawMask(ctx, layout, style, align, localFrame, layerKey, drawRadiant) 
   const bottom = Math.min((layout.y + layout.height + pad) * scaleY, ctx.canvas.height + pad * scaleY);
   const width = Math.ceil(right) - x;
   const height = Math.ceil(bottom) - y;
+  if (width <= 0 || height <= 0) return;
   glyphMask ??= document.createElement('canvas').getContext('2d');
   if (glyphMask.canvas.width !== width || glyphMask.canvas.height !== height) {
     glyphMask.canvas.width = width;
@@ -138,8 +175,23 @@ function drawMask(ctx, layout, style, align, localFrame, layerKey, drawRadiant) 
   } else glyphMask.clearRect(0, 0, width, height);
   glyphMask.setTransform(scaleX, 0, 0, scaleY, -x, -y);
   glyphMask.fillStyle = 'white';
-  paintGlyphs(glyphMask, layout, align);
+  paintGlyphs(glyphMask, layout, align, style, localFrame);
   glyphMask.resetTransform();
+  if (style.entrance === 'reveal' && style.feather && localFrame + 1 < style.entranceFrames) {
+    const feather = style.feather * layout.unit * scaleX;
+    const p = motion.key(0,1,(localFrame + 1) / style.entranceFrames,1);
+    const edge = layout.x * scaleX - x - feather * .5 + (layout.width * scaleX + feather) * p;
+    const ramp = glyphMask.createLinearGradient(edge - feather/2,0,edge + feather/2,0);
+    for (let i=0; i<=16; i++) {
+      const alpha = motion.mask(.5,1,i/16);
+      ramp.addColorStop(i/16,'rgba(255,255,255,' + alpha + ')');
+    }
+    glyphMask.save();
+    glyphMask.globalCompositeOperation = 'destination-in';
+    glyphMask.fillStyle = ramp;
+    glyphMask.fillRect(0,0,width,height);
+    glyphMask.restore();
+  }
 
   let surface = glyphMask.canvas;
   if (style.preset === 'plain' || !style.intensity || isRadiantPreset(style.preset)) {
@@ -169,11 +221,34 @@ function drawMask(ctx, layout, style, align, localFrame, layerKey, drawRadiant) 
 }
 
 export function drawTextLayer(ctx, layer, style, width, height, caption = false, drawRadiant = radiantFrame) {
+  if (layer.graphic) {
+    ctx.save();
+    ctx.globalAlpha *= layer.opacity ?? 1;
+    drawBenchmark(ctx, layer, width, height);
+    ctx.restore();
+    return;
+  }
   if (!layer.text.trim()) return;
-  const layout = textLayout(ctx, layer, width, height, caption);
+  const layout = textLayout(ctx, { ...layer, style }, width, height, caption);
   const treatment = style ?? defaultTextStyle();
   ctx.save();
-  if (treatment.entranceFrames) ctx.globalAlpha *= Math.min(1, (layer.localFrame + 1) / treatment.entranceFrames);
+  ctx.globalAlpha *= layer.opacity ?? 1;
+  if (treatment.entranceFrames) {
+    const p = Math.min(1, (layer.localFrame + 1) / treatment.entranceFrames);
+    if (treatment.entrance === 'reveal' && p < 1 && !treatment.feather) {
+      ctx.beginPath();
+      ctx.rect(0, 0, layout.x + layout.width * motion.key(0,1,p,1), height);
+      ctx.clip();
+    } else if (!['stagger','reveal'].includes(treatment.entrance)) ctx.globalAlpha *= p;
+  }
+  if (treatment.scrim) {
+    const shade = ctx.createLinearGradient(0, height * .63, 0, height);
+    shade.addColorStop(0, 'rgba(0, 9, 14, 0)');
+    shade.addColorStop(.7, 'rgba(0, 9, 14, .78)');
+    shade.addColorStop(1, 'rgba(0, 9, 14, .94)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, height * .63, width, height * .37);
+  }
   if (caption) {
     const { x, y, width, height, unit } = layout;
     ctx.fillStyle = '#060913ee';

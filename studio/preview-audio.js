@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { levelAt } from './audio-mix.mjs';
 import { hostFetch } from './host.mjs';
 import { VIDEO_FPS } from './video-clips.mjs';
 
@@ -38,7 +39,7 @@ export function createPreviewAudio(reportError) {
   }
 
   function schedule(clip, buffer, readTime) {
-    const start = clip.startFrame / VIDEO_FPS;
+    const start = clip.startFrame / VIDEO_FPS + (clip.sampleOffset ?? 0) / 48000;
     const end = start + (clip.outFrame - clip.inFrame) / VIDEO_FPS;
     const fadeInEnd = start + clip.fadeIn / VIDEO_FPS;
     const fadeOutStart = end - clip.fadeOut / VIDEO_FPS;
@@ -55,7 +56,19 @@ export function createPreviewAudio(reportError) {
     const source = context.createBufferSource();
     const envelope = context.createGain();
     source.buffer = buffer;
-    source.connect(envelope).connect(master);
+    let bus;
+    source.connect(envelope);
+    if (clip.ducks?.length) {
+      bus = context.createGain();
+      const p = position * 48000;
+      bus.gain.setValueAtTime(levelAt(clip.ducks,p),when);
+      for (const d of clip.ducks) {
+        for (const n of [d.from,d.start,d.end,d.to]) {
+          if (n > p) bus.gain.linearRampToValueAtTime(levelAt(clip.ducks,n),when+(n-p)/48000);
+        }
+      }
+      envelope.connect(bus).connect(master);
+    } else envelope.connect(master);
     envelope.gain.setValueAtTime(clip.volume * level, when);
     if (position < fadeInEnd) envelope.gain.linearRampToValueAtTime(clip.volume, when + fadeInEnd - position);
     if (clip.fadeOut) {
@@ -66,6 +79,7 @@ export function createPreviewAudio(reportError) {
       sources.delete(source);
       source.disconnect();
       envelope.disconnect();
+      bus?.disconnect();
     };
     source.start(when, offset, length);
     sources.add(source);
@@ -117,7 +131,7 @@ export function createPreviewAudio(reportError) {
       const time = readTime();
       for (const clip of clips) {
         const endFrame = clip.startFrame + clip.outFrame - clip.inFrame;
-        if (endFrame / VIDEO_FPS <= time || !clip.volume) continue;
+        if (endFrame / VIDEO_FPS + (clip.sampleOffset ?? 0) / 48000 <= time || !clip.volume) continue;
         const buffer = load(clip.asset).catch(() => {
           if (session === active) reportError('Could not load preview audio for ' + clip.name + '.');
         });

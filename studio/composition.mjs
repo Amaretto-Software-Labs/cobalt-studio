@@ -19,7 +19,8 @@ export { transitionDuration, captureForCut, elementClipFrames, validateNewCutEle
 const neutralProjectionCamera = { zoom: 1, focusX: 0.5, focusY: 0.5 };
 
 function drawText(ctx, cut, capture, shot, time, { width, height }) {
-  for (const title of visibleTitles(cut, time)) drawTextLayer(ctx, title, title.style, width, height);
+  const titles = visibleTitles(cut, time).sort((a,b) => Number(!!b.graphic) - Number(!!a.graphic));
+  for (const title of titles) drawTextLayer(ctx, title, title.style, width, height);
   if (cut.subtitles && time < capture.duration) {
     const captionBeat = capture.timeline.findLast(item => item.start <= time) ?? (shot && capture.timeline[0]);
     const captionShot = shot ?? (captionBeat?.video && cut.shots.find(item => item.beatId === captionBeat.id));

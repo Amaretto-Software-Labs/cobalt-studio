@@ -30,8 +30,7 @@ function texture(gl, filter) {
   return t;
 }
 
-function vertices(entry, size, point) {
-  const { surface } = entry;
+export function meshGrid(surface, size) {
   const cols = surface.surface === 'curved' ? 24 : 10,
     rows = 8;
   const rim = Math.min(surface.width * size.width, surface.height * size.height) * 0.005;
@@ -43,6 +42,12 @@ function vertices(entry, size, point) {
     vs.unshift(-0.06);
     vs.push(1 + rim / (size.height * surface.height));
   }
+  return { us, vs };
+}
+
+function vertices(entry, size, point) {
+  const { surface } = entry;
+  const { us, vs } = meshGrid(surface, size);
   const grid = vs.map((v) => us.map((u) => [...point(surface, u, v, size).map((n) => n / size.height), u, v]));
   const data = [];
   for (let y = 1; y < vs.length; y++)

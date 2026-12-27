@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: MIT
+export const reviewText = {
+  playback:'Playback video', full:'Render 3D at publish quality', mediaFailed:'Studio could not read this video frame.',
+  previewNote:'This review uses the playback videos. A 3D shot may still be a draft.',
+  replay:'Interactive replay effects', replayNote:'This review uses the recorded video. Check interactive replay effects in a local export.',
+  title: 'Review film', openFrame:'Open frame in new tab', frame:'Center frame', strip:'Preview frames', verify:'Check film', close:'Close',
+  checking:'Checking visible layers and sampling the film…', rendering:'Rendering film frames…',
+  failed:'Studio could not review these frames.', compare:'Compare with saved cut', before:'Saved', after:'Current',
+  link:'Save contact sheet', stale:'The cut changed. Preview the new frames to update this review.',
+  prompt:'Check the layout on every frame and sample pixels at cuts, keyframes and the selected frames.',
+  empty:'No issues found in the checks below.', note:'Contrast and frame changes are estimates from the sampled images.',
+  limited:'Reached the 240-frame sampling limit.', restore:'Restore', dismiss:'Dismiss', reason:'Reason for dismissal',
+  max:'Restore a dismissed warning before adding another.', cancel:'Cancel', issues:'Findings', timing:'Frame',
+  outside:'Outside frame', invalid:'Invalid transform', contrast:'Low contrast', jump:'Abrupt change', flash:'Possible flash',
+  checked:(n,p) => n + ' layout frames · ' + p + ' sampled images',
+  metric:(key,x) => ({overflow:x.sourceCrop ? x.sourceCrop+' source pixels cropped' : x.overflow+' px outside the frame','low-contrast':'Estimated ratio '+x.luminanceRatio+'∶1',
+    jump:'Luminance change '+x.meanLightChange+'/255',flash:'Luminance change '+x.meanLightChange+'/255'})[key] ?? '',
+  coverage:(n,u) => n + ' measured layers · ' + u + ' without layout data',
+  range:(a,b) => a===b-1 ? 'Frame '+a : 'Frames '+a+'–'+(b-1),
+  goto:f=>'Go to frame '+f, version:n=>'Revision '+n, count:n=>n+' open',
+};

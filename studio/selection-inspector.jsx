@@ -46,14 +46,15 @@ export function SelectionInspector({ selection, cut, capture, editedCapture, his
       changePictureStart={pictureStartFrame => history.editCut({ ...cut, pictureStartFrame })} />;
   if (surface) return <SurfaceInspector key={surface.id} surface={surface} cut={cut} capture={capture}
     shot={shot} history={history} playback={playback} controls={controls} setVideoOpen={setVideoOpen} disabled={disabled} />;
-  if (title) return <TitleInspector title={title} edit={history.editTitle} disabled={disabled} />;
+  if (title) return <TitleInspector cut={cut} playback={playback} title={title} edit={history.editTitle} disabled={disabled} />;
   if (captionSelection) {
     const captionShot = cut.shots.find(item => item.beatId === captionSelection.beatId);
     return <SubtitleInspector cut={cut} shot={captionShot} updateCut={history.editCut}
       updateShot={(patch, group) => captionShot && history.editShot(captionShot.beatId, patch, group)} disabled={disabled} />;
   }
-  if (audio) return <AudioInspector key={audio.id} item={audio} edit={editAudio} busy={disabled} />;
+  if (audio) return <AudioInspector playback={playback} update={history.editCut} cut={cut} key={audio.id} item={audio} edit={editAudio} busy={disabled} />;
   if (selectedClip) return <VideoInspector key={selectedClip.id} item={selectedClip} cut={cut} beatIndex={beatIndex}
+    openScene={() => { playback.pause(); setVideoOpen({ scene: true, item: selectedClip }); }}
     time={playback.time} edit={history.editVideo} busy={disabled}
     projectOnSurface={(cut.projectionSurfaces?.length ?? 0) < MAX_SURFACES ? () => controls.projectVideo(selectedClip) : undefined} />;
   return <Inspector elements={elements} updateSubtitleCut={history.editCut} updateSubtitleShot={updateShot}

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
-import { hostFetch } from './host.mjs';
+import { TimingField } from './clock-editor.jsx';
+import { SoundDialog, MixControls } from './sound-editor.jsx';
+import { soundText } from './sound-text.mjs';
+import { hostFetch, useHostCapability } from './host.mjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { Music, Trash2 } from 'lucide-react';
 import { InspectorSection } from './inspector-section.jsx';
@@ -71,7 +74,9 @@ export function AudioImport({ time, close, insert }) {
   </dialog>;
 }
 
-export function AudioInspector({ item, edit, busy }) {
+export function AudioInspector({ item, cut, playback, update, edit, busy }) {
+  const [dialog,open] = useState(false);
+  const allowEffects = useHostCapability('soundDesign');
   const length = clipFrames(item);
   const volume = Math.round(item.volume * 100);
   function change(patch) {
@@ -89,8 +94,10 @@ export function AudioInspector({ item, edit, busy }) {
     <fieldset className="inspector-fields" disabled={busy}>
       <InspectorSection title="Placement">
         <strong className="audio-clip-name">{item.name}</strong>
+        {item.sound && allowEffects && <button className="button" type="button" onClick={() => { playback.pause(); open(true); }}>{soundText.edit}</button>}
+        <TimingField clock={cut.clock} item={item} change={edit} sound />
         <Seconds label="Timeline start (s)" frames={item.startFrame} min={0} max={Number.MAX_SAFE_INTEGER - length}
-          change={startFrame => change({ startFrame })} />
+          change={startFrame => change({ startFrame, anchor: undefined, sampleOffset: 0 })} />
       </InspectorSection>
       <InspectorSection title="Trim">
         <Seconds label="Source in (s)" frames={item.inFrame} min={0} max={item.outFrame - 1}
@@ -109,6 +116,8 @@ export function AudioInspector({ item, edit, busy }) {
         <Seconds label="Fade out (s)" frames={item.fadeOut} min={0} max={length - item.fadeIn}
           change={fadeOut => change({ fadeOut })} />
       </InspectorSection>
+      <MixControls cut={cut} frames={Math.ceil(playback.duration*24-1e-8)} item={item} change={change} update={update} />
+      {dialog && <SoundDialog item={item} cut={cut} time={playback.time} close={() => open(false)} insert={edit} />}
       <button type="button" className="button" onClick={() => edit(null)}><Trash2 size={14} />Remove clip</button>
     </fieldset>
   </aside>;

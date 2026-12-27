@@ -25,8 +25,9 @@ export function createReplayPreview(projectDir) {
       try {
         if (captureId !== source.id || !browser?.isConnected()) {
           await close();
-          const { chromium } = await import('@playwright/test');
-          browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+          // Match Publish's rasterizer so lifting and restoring a translucent layer is seek-stable.
+          const { launchRenderer } = await import('./export-cut.mjs');
+          browser = await launchRenderer();
           render = await openUiReplay(browser, path.join(projectDir, 'takes', source.id, 'demo.mp4'), source);
           captureId = source.id;
         }

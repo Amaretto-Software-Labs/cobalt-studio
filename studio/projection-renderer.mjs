@@ -37,7 +37,7 @@ function focalDepth(keys, entries, surfaces, frame, size) {
   return mix(depth(before), depth(after), t * t * (3 - 2 * t));
 }
 
-function projectScene(entries, cut, time, size, shot) {
+export function projectScene(entries, cut, time, size, shot) {
   const tracked = entries.find(entry => entry.surface.followCamera)?.surface;
   const trackedCenter = tracked && projectionWorldPoint(tracked, 0.5, 0.5, size);
   const depth = focalDepth(cut.projectionCamera?.focusKeys, entries, cut.projectionSurfaces, projectionFrameAt(time), size) ??
@@ -52,6 +52,20 @@ function projectScene(entries, cut, time, size, shot) {
     width: surface.width * zoom, height: surface.height * zoom,
     focusBlur: amount * Math.min(8, Math.abs(projectionWorldPoint(surface, 0.5, 0.5, size)[2] / size.height - depth) * 8),
   } }));
+}
+
+export function attachProjection(surface, parent, box, capture, size) {
+  if (!parent || !box) return null;
+  const crop = captureCrop(parent, capture);
+  const u = ((box.x + box.width / 2) / capture.width - crop.x) / crop.width;
+  const v = ((box.y + box.height / 2) / capture.height - crop.y) / crop.height;
+  if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+  const [x, y, z] = projectionWorldPoint(parent, u, v, size);
+  const [pitch, yaw, roll] = tangentRotation(parent, u, v, size);
+  return { ...surface, x: x / size.width + surface.x - 0.5, y: y / size.height + surface.y - 0.5,
+    z: z / size.height + surface.z, width: surface.width * parent.width, height: surface.height * parent.height,
+    rotationX: pitch + surface.rotationX, rotationY: yaw + surface.rotationY,
+    rotationZ: roll + surface.rotationZ };
 }
 
 export function projectionInputs(cut, time, { source, capture, bounds, videos = [], videoSources, projectionLayers = [], projectionPlates = [], shot, size = { width: 1280, height: 720 } } = {}) {
@@ -82,17 +96,8 @@ export function projectionInputs(cut, time, { source, capture, bounds, videos = 
     if (surface.parentSurfaceId && capture) {
       const parent = active.find(item => item.id === surface.parentSurfaceId);
       const box = projectionLayers.find(layer => layer.target === texture.target)?.elementBounds;
-      if (!parent || !box) return [];
-      const crop = captureCrop(parent, capture);
-      const u = ((box.x + box.width / 2) / capture.width - crop.x) / crop.width;
-      const v = ((box.y + box.height / 2) / capture.height - crop.y) / crop.height;
-      if (u < 0 || u > 1 || v < 0 || v > 1) return [];
-      const [x, y, z] = projectionWorldPoint(parent, u, v, size);
-      const [pitch, yaw, roll] = tangentRotation(parent, u, v, size);
-      surface = { ...surface, x: x / size.width + surface.x - 0.5, y: y / size.height + surface.y - 0.5,
-        z: z / size.height + surface.z, width: surface.width * parent.width, height: surface.height * parent.height,
-        rotationX: pitch + surface.rotationX, rotationY: yaw + surface.rotationY,
-        rotationZ: roll + surface.rotationZ };
+      surface = attachProjection(surface, parent, box, capture, size);
+      if (!surface) return [];
     }
     return image && region && alpha > 0 ? [{ surface, image, region, alpha }] : [];
   });
