@@ -47,7 +47,15 @@ test('full quality playback retains scene editing, trims reuse it and undo resto
   await button('Apply scene').click();
   await expect.poll(async()=> (await clip()).outFrame).toBe(21);
   assert.equal((await clip()).asset,saved.asset);
+  await page.route('**/api/scenes/capabilities',route=>route.fulfill({json:{available:false}}));
+  await button('Edit 3D scene').click();
+  await expect(page.getByText('The saved video is available.',{exact:false})).toBeVisible();
+  await button('Use saved video').click();
+  const {scene,...trimmed} = {...saved,outFrame:21};
+  await expect.poll(clip).toEqual(trimmed);
   assert.equal(prepares,1);
+  await button('Undo edit').click();
+  await expect.poll(clip).toEqual({...trimmed,scene});
   await button('Undo edit').click();
   await expect.poll(clip).toEqual(saved);
   await button('Undo edit').click();

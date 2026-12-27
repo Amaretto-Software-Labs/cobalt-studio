@@ -108,7 +108,7 @@ export function SceneDialog({ cut, item, time, sourceFrame, insert, close }) {
           icon={Box} formats={t.format} types={['model/gltf-binary']} extensions={['.glb']} disabled={!!progress} select={choose} fail={fail} />}
         {!progress && !scene && !online && <p>{saved ? t.offline : t.noRenderer}</p>}
         {saved && !scene && !progress && <><video src={hostMediaUrl('/media/videos/' + prior.asset)} muted controls />
-          <p>{hosted || !enabled ? t.hostedDraft : t.draftWarning}</p></>}
+          <p>{t.savedWarning}</p></>}
         {scene && <fieldset className="scene-body" disabled={!!progress}>
           <div className="scene-left">
             <ScenePreview {...{ scene, frame, setFrame, comparison, cut, gpu }} />
@@ -135,7 +135,7 @@ export function SceneDialog({ cut, item, time, sourceFrame, insert, close }) {
           <span role="status">{progress || (scene ? t.frames(trim.outFrame - trim.inFrame) + (hosted ? ' · ' + t.hosted : '') : '')}</span>
           <button type="button" className="button" onClick={cancel}>{t.cancel}</button>
           {saved && !scene && !progress && <button type="button" className="button"
-            onClick={() => run(t.freezeDraft, () => { const { scene, ...video } = prior; commit(item, video); })}>{hosted || !enabled ? t.useSaved : t.freezeDraft}</button>}
+            onClick={() => run(t.useSaved, () => { const { scene, ...video } = prior; commit(item, video); })}>{t.useSaved}</button>}
           {scene && <>{!hosted &&
             <button type="button" className="button" disabled={!!progress} onClick={() => submit(true)}>{t.freeze}</button>}
             <button type="submit" className="button primary" disabled={!!progress}>{item ? t.apply : t.insert}</button></>}

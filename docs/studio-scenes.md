@@ -31,7 +31,7 @@ npm run package:project -- projects/my-film editable.zip
 npm run package:project -- projects/my-film portable.zip --freeze
 ```
 
-The first archive includes each referenced GLB and the scene controls. Recipients need a compatible provider to render live scenes. The second renders each scene to a full-quality video in the copy, preserving its trim, titles, ordinary video and mix. It leaves the original timeline editable. Neither archive includes the private provider or the frame cache. **Freeze to video** performs the conversion on one selected clip as an undoable edit. **Use draft as video** accepts the lower-resolution preview.
+The first archive includes each referenced GLB and the scene controls. Recipients need a compatible provider to render live scenes. The second renders each scene to a full-quality video in the copy, preserving its trim, titles, ordinary video and mix. It leaves the original timeline editable. Neither archive includes the private provider or the frame cache. **Freeze to video** performs the conversion on one selected clip as an undoable edit. **Use saved video** works when the renderer is unavailable. It keeps the stored playback video at its existing resolution and removes the 3D controls from that clip. Undo restores the scene.
 
 ## Animate a title or a benchmark
 
