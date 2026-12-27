@@ -1,6 +1,6 @@
 ---
 name: author-demo-storyboard
-description: Write or revise Cobalt Studio storyboards, edit timeline titles and clip captions with animated shader fills and backgrounds, verify walkthrough actions, and record takes when requested.
+description: Write or revise Cobalt Studio storyboards, edit scenes, graphics and sound, review films, verify walkthrough actions and record takes when requested.
 ---
 
 # Author a Demo Studio storyboard
@@ -60,7 +60,7 @@ All role and name fields are nonblank strings. Additional clip fields are option
 
 ## Script titles and caption styles
 
-Each presentation may define `title`, `cameraStyle`, `backgroundColor`, `backgroundShader`, `titles`, `captionStyle`, `beatCaptions`, `beatCaptionStyles`, `subtitles`, `pictureStartFrame`, `audioClips`, `aspectRatio`, `outputHeight` and `format`. Use `backgroundColor` with a six-digit hex value such as `#183047` for a solid fill beneath the footage and background shader. Use `21:9`, `9:21`, `16:9`, `16:10`, `3:2`, `4:3`, `5:4`, `1:1`, `4:5`, `3:4`, `2:3`, `10:16` or `9:16` for the aspect ratio and `mp4` or `webm` for the format. `outputHeight` is the short side in pixels. Subtitles are enabled unless the presentation sets `subtitles` to false. `beatCaptions` maps storyboard clip IDs to subtitle text in that cut. Use an empty string to suppress the caption on a clip. The cut-wide `captionStyle` applies to clips without a style. `beatCaptionStyles` maps storyboard clip IDs to a style for that cut. Use `null` for a clip to inherit the cut style even when the storyboard clip has a shared `captionStyle`. Styles take effect when subtitles are enabled on that cut. Independent titles remain visible when subtitles are off.
+Each presentation may define `title`, `cameraStyle`, `backgroundColor`, `backgroundShader`, `titles`, `captionStyle`, `beatCaptions`, `beatCaptionStyles`, `beatElementAnimations`, `subtitles`, `pictureStartFrame`, `pictureVideos`, `videoLanes`, `projectionSurfaces`, `projectionLight`, `projectionCamera`, `clock`, `audioClips`, `mix`, `dismissals`, `aspectRatio`, `outputHeight` and `format`. Use `backgroundColor` with a six-digit hex value such as `#183047` for a solid fill beneath the footage and background shader. Use `21:9`, `9:21`, `16:9`, `16:10`, `3:2`, `4:3`, `5:4`, `1:1`, `4:5`, `3:4`, `2:3`, `10:16` or `9:16` for the aspect ratio and `mp4` or `webm` for the format. `outputHeight` is the short side in pixels. Subtitles are enabled unless the presentation sets `subtitles` to false. `beatCaptions` maps storyboard clip IDs to subtitle text in that cut. Use an empty string to suppress the caption on a clip. The cut-wide `captionStyle` applies to clips without a style. `beatCaptionStyles` maps storyboard clip IDs to a style for that cut. Use `null` for a clip to inherit the cut style even when the storyboard clip has a shared `captionStyle`. Styles take effect when subtitles are enabled on that cut. Independent titles remain visible when subtitles are off.
 
 Each title has a unique, stable `id` within its cut, `text` of up to 300 characters, a nonnegative integer `startFrame`, a positive integer `durationFrames`, and a zero-based integer `lane`. Start is inclusive and end is exclusive. Use separate lanes when titles overlap. Use `x` and `y` in the range 0–1 to set the center of the text box in the output frame. `align` sets the alignment of the lines to `left`, `center` or `right`. Use a JSON newline escape to force a line break. Every title has a `style`.
 
@@ -146,9 +146,41 @@ npm run --silent elements -- preview projects/demo patch.json artifacts/reply-pr
 npm run --silent elements -- apply projects/demo patch.json --revision "$REVISION"
 ```
 
+## Animate a title or a benchmark
+
+A title can have up to 128 `keys`. Use ascending integer frame numbers relative to the title. Each key sets `frame`, normalized `x`, `y`, `opacity` and the outgoing `curve` (`linear`, `smooth`, `hold` or `spring`). For a curved path, supply `path` with normalized cubic control points `x1`, `y1`, `x2`, `y2`. Optional style fields include `fontSize` (10–240), `weight` (100–900), `scrim`, `entrance` (`fade`, `reveal`, `stagger`) and `feather` (0–180).
+
+This example is one presentation under `cuts`. Its sample data illustrates timing. For a real comparison, use the supplied measurements and describe the test conditions. Set the title duration long enough to show the slowest completion and hold the final values.
+
+```json
+{
+  "clock": {"version":1,"milliBpm":120000,"originFrame":0,"subdivision":2,"snap":true,
+    "cues":[{"id":"race","name":"Start race","tick":960}]},
+  "titles": [{
+    "id":"timing","text":"Read the file","startFrame":12,"anchor":{"cue":"race"},
+    "durationFrames":72,"lane":0,"x":0.5,"y":0.5,"align":"center",
+    "style":{"preset":"plain","color":"#aadcfa","color2":"#5bdcff","intensity":0.75,"speed":1,"entranceFrames":0},
+    "graphic":{"kind":"benchmark","version":1,"opaque":true,"delay":6,"slowdown":80,
+      "subtitle":"Elapsed time at {slowdown}× slowdown","note":"Illustrative timings",
+      "rows":[{"label":"A","ms":10},{"label":"B","ms":20}]}
+  }],
+  "mix":{"main":1,"voice":1,"music":0.8,"effects":1,"duck":0.4,"attackFrames":3,"releaseFrames":6}
+}
+```
+
+## Edit and review existing media
+
+An editable Cobalt3D shot is a video clip with a `scene` binding. Import a self-contained GLB with **Add 3D scene** first. Preserve its model digest, build, playback video and metadata. The camera and model keys use absolute source frames. `inFrame` is inclusive and `outFrame` is exclusive. A slip changes the source position while preserving placement and duration. Use Studio to regenerate the video after a camera change. Keep host paths, code and credentials out of the storyboard.
+
+For a connected local editor use `inspect_film` to obtain the cut, current revision and IDs. Send `preview_film` or `verify_film` the cut, `expectedRevision`, 1–16 frames and optionally `edits` plus `compare: true`. For a clip with ID `fish`, a camera edit can be `{"type":"scene","id":"fish","camera":{"yawDegrees":10,"endYawDegrees":22},"saveAs":"Orbit"}`. Inspect the edit points and the midpoint. Verification checks editable layout on every frame and samples up to 240 images. Review text baked into video visually. Use `apply_film_edits` with the same revision, cut and edits for a single undo step. On conflict, inspect again. Do not record the app again for an editorial change.
+
+On Studio Cloud check `scene_results` for reusable media. Use `quote_job` with `kind: "render_scene"` for a new render. Show the frame count, device, quality and maximum worker-seconds. Only after the user confirms the quote, call `start_job` with the same job and copy the returned `approval` object into `settings.approval`. Attach the completed media pair before ordinary Publish. Preview and verification must never initiate a metered job.
+
 ## Add audio
 
 In Studio, **Add → Audio** places an imported clip at the playhead. Select it to adjust its timeline position, source in and out, volume and fades. Overlapping audio clips mix in Film and the exported MP4. Keep imported audio assets with the project when sharing editable work.
+
+Use **Add → Sound effect** for a seeded click, impact or sweep. Keep each generated WAV with the project. At 48 kHz one video frame spans 2,000 samples. Assign the `main`, `voice`, `music` or `effects` bus, then measure the mix and inspect peaks before delivery. A beat has 960 ticks. Choose a `cue` or a `tick` for a title or audio anchor. Preserve the resolved `startFrame` and audio `sampleOffset` when serializing a cut. At 120 BPM the cue in the example lands on frame 12 and sample 24,000.
 
 ## Validate and hand off
 
