@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+import { setFilmFont } from './text-font.mjs';
+
 export const effectNames = {
   spotlight: 'Spotlight', blur: 'Region blur', callout: 'Callout',
   backgroundBlur: 'Background blur', tint: 'Background tint', vignette: 'Background vignette',
@@ -117,7 +119,7 @@ export function drawRegionEffects(ctx, effects, project, visible, width, height)
       ctx.lineWidth = 3;
       ctx.stroke(outline);
       if (e.text.trim()) {
-        ctx.font = '600 18px system-ui, sans-serif';
+        setFilmFont(ctx, 600, 18);
         const labelWidth = Math.min(width - 16, ctx.measureText(e.text).width + 20);
         const left = clamp(points[0].x, 0, width - labelWidth);
         const top = clamp(points[0].y - 31, 0, height - 31);

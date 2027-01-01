@@ -1,5 +1,6 @@
 import { beginElementCapture, beginUiRecording, collectAssets, readUiElements, saveUiRecording } from './ui-replay.mjs';
 import { beatCaption, beatId, validate, playBeat } from './storyboard.mjs';
+import { videoColor } from './video-color.mjs';
 import { localWalkthrough } from './local-walkthrough.mjs';
 import { chromium } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
@@ -168,8 +169,7 @@ try {
   execFileSync('ffmpeg', [
     '-loglevel', 'error', '-f', 'concat', '-safe', '1', '-i', 'frames.txt', '-i', path.join(out, 'captions.vtt'),
     '-map', '0:v:0', '-map', '1:s:0', '-c:s', 'mov_text', '-metadata:s:s:0', 'language=eng',
-    '-vf', 'fps=' + fps + ',scale=in_range=full:out_range=tv,format=yuv420p',
-    '-c:v', 'libx264', '-color_range', 'tv', '-t', String(duration), '-movflags', '+faststart', video,
+    ...videoColor('fps=' + fps + ','), '-c:v', 'libx264', '-t', String(duration), '-movflags', '+faststart', video,
   ], { cwd: frames });
   const metadata = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries',
     'stream=codec_name,codec_type,width,height,duration,pix_fmt,color_range,avg_frame_rate:format=duration', '-of', 'json', video]));

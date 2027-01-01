@@ -16,7 +16,7 @@ function PreviewCanvas({ active, effect, preset, background }) {
     const ctx = canvas.current.getContext('2d');
     const animate = active && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const asset = isRadiantPreset(preset) ? loadRadiantPreset(preset) : undefined;
-    const font = !effect && !background ? loadTextFont() : undefined;
+    const font = !background && (!effect || effect === 'callout') ? loadTextFont() : undefined;
     let frame = 0;
     let nextPaint;
     function draw(now) {

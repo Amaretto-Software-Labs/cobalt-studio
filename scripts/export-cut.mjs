@@ -10,6 +10,7 @@ import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { filmDuration, renderVideos } from '../studio/video-clips.mjs';
+import { videoColor } from './video-color.mjs';
 import { TEXT_FONT_FILE } from '../studio/text-layers.mjs';
 import { FPS, outputSize, validateCut, captureForCut, sourceTimeAt } from '../studio/composition.mjs';
 
@@ -58,7 +59,7 @@ export async function openFramePage(browser, size, background) {
     body: '<!doctype html><meta charset="utf-8"><canvas></canvas>' }));
   for (const name of ['composition.mjs', 'film-settings.mjs', 'film-clock.mjs', 'frame-analysis.mjs', 'review-rules.mjs', 'element-poses.mjs', 'film-camera.mjs', 'film-background.mjs', 'film-screen.mjs',
     'screen-gpu.mjs', 'cut-timing.mjs', 'create-cuts.mjs', 'validate-cut.mjs',
-    'audio-clips.mjs', 'audio-mix.mjs', 'sound.mjs', 'presentations.mjs', 'effects.mjs', 'element-animations.mjs', 'element-depth.mjs', 'video-clips.mjs', 'scene-clip.mjs', 'scene-motion.mjs', 'text-layers.mjs', 'motion.mjs', 'motion-kernel.mjs', 'benchmark.mjs', 'text-shader.mjs',
+    'audio-clips.mjs', 'audio-mix.mjs', 'sound.mjs', 'presentations.mjs', 'effects.mjs', 'element-animations.mjs', 'element-depth.mjs', 'video-clips.mjs', 'scene-clip.mjs', 'scene-motion.mjs', 'text-layers.mjs', 'text-font.mjs', 'motion.mjs', 'motion-kernel.mjs', 'benchmark.mjs', 'text-shader.mjs',
     'radiant.mjs', 'radiant-library.mjs', 'script-video.mjs', 'projection-surfaces.mjs', 'projection-renderer.mjs', 'projection-gpu.mjs', 'projection-shaders.mjs', TEXT_FONT_FILE]) {
     const body = await readFile(new URL('../studio/' + name, import.meta.url));
     await page.route(site + name, route => route.fulfill({
@@ -269,7 +270,7 @@ export async function exportCut({ videoPath, capture, cut, outputPath, onProgres
     encoder = startFfmpeg([
       '-f', 'image2pipe', '-framerate', String(FPS), '-vcodec', 'mjpeg', '-i', 'pipe:0',
       ...audioMixArgs(cut.audioClips ?? [], audioDir, totalFrames, webm, cut.mix),
-      '-map', '0:v:0', '-pix_fmt', 'yuv420p', '-threads', '2',
+      '-map', '0:v:0', ...videoColor(), '-threads', '2',
       ...(webm ? ['-c:v', 'libvpx-vp9', '-row-mt', '1', '-cpu-used', '4', '-b:v', '0', '-crf', '28']
         : ['-c:v', 'libx264', '-preset', 'fast', '-crf', '17', '-movflags', '+faststart']),
       partial,
