@@ -12,15 +12,31 @@ import * as meter from '../studio/meter-kernel.mjs';
 const file = name => fileURLToPath(new URL(name,import.meta.url));
 const dir = await mkdtemp(path.join(tmpdir(),'studio-conformance-'));
 const out = name => path.join(dir,name);
-const targets = { 'darwin-arm64':'aarch64-apple-darwin', 'linux-x64':'x86_64-unknown-linux-gnu' };
+const targets = {
+  'darwin-arm64':'aarch64-apple-darwin',
+  'linux-arm64':'aarch64-unknown-linux-gnu',
+  'linux-x64':'x86_64-unknown-linux-gnu',
+};
 const target = targets[process.platform + '-' + process.arch];
 const { STUDIO_COMMAND_GUARD: guard, RIME_HOME: cwd, RIMEC: compiler = 'rimec' } = process.env;
 function run(cmd,...args) {
   return execFileSync(guard || cmd,guard ? ['--',cmd,...args] : args,
     {cwd,stdio:['ignore','pipe','inherit'],maxBuffer:2**21});
 }
-async function compile(name,kernel) {
+
+// Equal samples across targets cannot detect a field reorder that breaks Studio's readers.
+function checkLayout(source, type, names) {
+  const { layouts } = JSON.parse(run(compiler,'interface',...source,'--target','javascript-es2022','--format','json'));
+  const { element, stride, fields } = layouts?.[type] ?? {};
+  assert.deepEqual({element,stride,fields}, {
+    element:'f32', stride:names.length,
+    fields:Object.fromEntries(names.map((field,i)=>[field,i])),
+  }, type+' no longer matches the Studio reader');
+}
+
+async function compile(name,kernel,type,fields) {
   const source = [file(name+'.rime'),'--profile','canvas'];
+  checkLayout(source,type,fields);
   run(compiler,'build',...source,'--target','wasm32-unknown-unknown','-o',out(name+'.wasm'));
   const wasm = (await WebAssembly.instantiate(await readFile(out(name+'.wasm')))).instance.exports;
   const {buffers} = JSON.parse(await readFile(out(name+'.wasm.json'),'utf8'));
@@ -53,7 +69,9 @@ async function compile(name,kernel) {
 }
 
 async function checkMotion() {
-  const {js,wasm,sample,compare,views,finish} = await compile('motion',motion);
+  const {js,wasm,sample,compare,views,finish} = await compile('motion',motion,'Bar',[
+    'x','y','length','height','track','label_y','label_size','top','progress','glint',
+  ]);
   const [jb,wb] = views('bars',motion.barOffset);
   for (let kind=0;kind<3;kind++) for (let i=0;i<48000;i++) sample('fx',kind,91827,i,48000);
   for (let i=0;i<9600;i++) {
@@ -72,7 +90,9 @@ async function checkMotion() {
 }
 
 async function checkMeter() {
-  const {js,wasm,compare,views,finish} = await compile('meter',meter);
+  const {js,wasm,compare,views,finish} = await compile('meter',meter,'Meter',[
+    'shelf_1','shelf_2','highpass_1','highpass_2','peak',
+  ]);
   const [ja,wa] = views('pcm',meter.pcmOffset);
   const [jm,wm] = views('meter',meter.meterOffset);
   assert(js.reset() && wasm.reset());
