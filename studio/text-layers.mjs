@@ -4,18 +4,10 @@ import { motion, titlePose, validateMotion } from './motion.mjs';
 import { isRadiantPreset, radiantFrame } from './radiant.mjs';
 import { shadeTextMask } from './text-shader.mjs';
 import { VIDEO_FPS } from './video-clips.mjs';
+import { setFilmFont } from './text-font.mjs';
+export { loadTextFont, TEXT_FONT_FILE } from './text-font.mjs';
 
-// Inter v4.1 variable font, distributed under LICENSE-Inter.txt.
-export const TEXT_FONT_FILE = 'studio-inter.woff2';
-const FAMILY = 'Studio Inter';
-let fontLoad;
 let glyphMask;
-
-export function loadTextFont() {
-  fontLoad ??= new FontFace(FAMILY, `url("${new URL('./studio-inter.woff2', import.meta.url)}")`, { weight: '100 900' })
-    .load().then(face => { document.fonts.add(face); });
-  return fontLoad;
-}
 
 export function defaultTextStyle(preset = 'plain') {
   return {
@@ -99,11 +91,12 @@ function wrapText(ctx, text, limit) {
 function textLayout(ctx, layer, width, height, caption) {
   const unit = Math.min(width, height) / 720;
   const pointSize = layer.style?.fontSize ?? (caption ? 23 : 68);
-  const font = `${layer.style?.weight ?? 600} ${pointSize * unit}px "${FAMILY}", sans-serif`;
+  const weight = layer.style?.weight ?? 600;
+  const size = pointSize * unit;
   const lineHeight = pointSize * (caption ? 29 / 23 : 80 / 68) * unit;
   const limit = (caption ? 880 : 960) * width / 1280;
   ctx.save();
-  ctx.font = font;
+  setFilmFont(ctx, weight, size);
   const lines = wrapText(ctx, layer.text, limit);
   const textWidth = Math.min(limit, Math.max((caption ? 0 : 68) * unit,
     ...lines.map(line => ctx.measureText(line).width)));
@@ -112,7 +105,7 @@ function textLayout(ctx, layer, width, height, caption) {
   const boxHeight = lines.length * lineHeight + (caption ? 23 : 0) * unit;
   const x = caption ? (width - boxWidth) / 2 : layer.x * width - boxWidth / 2;
   const y = caption ? height - boxHeight - 23 * unit : layer.y * height - boxHeight / 2;
-  return { x, y, width: boxWidth, height: boxHeight, font, lineHeight, lines,
+  return { x, y, width: boxWidth, height: boxHeight, weight, size, lineHeight, lines,
     textWidth, baseline: y + (caption ? 26 * unit : lineHeight / 2), unit };
 }
 
@@ -123,7 +116,7 @@ export function titleBounds(ctx, title, width = 1280, height = 720, caption = fa
 }
 
 function paintGlyphs(ctx, layout, align, style, frame) {
-  ctx.font = layout.font;
+  setFilmFont(ctx, layout.weight, layout.size);
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
   const x = align === 'left' ? layout.x : align === 'right' ? layout.x + layout.width : layout.x + layout.width / 2;

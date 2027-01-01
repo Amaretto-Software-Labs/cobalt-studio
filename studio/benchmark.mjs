@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { setFilmFont } from './text-font.mjs';
 import { benchmarkBar } from './motion.mjs';
 
 export function validateGraphic(g) {
@@ -31,13 +32,13 @@ export function graphicBounds(title, width, height) {
 function label(ctx, text, x, y, maxWidth, size, weight, color, alignment = 'left') {
   ctx.textAlign = alignment;
   ctx.textBaseline = 'middle';
-  ctx.font = weight + ' ' + size + 'px "Studio Inter", sans-serif';
+  setFilmFont(ctx, weight, size);
   ctx.fillStyle = color;
   ctx.fillText(text, x, y, maxWidth);
 }
 
 function paragraph(ctx, text, x, y, width, size, color) {
-  ctx.font = '500 ' + size + 'px "Studio Inter", sans-serif';
+  setFilmFont(ctx, 500, size);
   let lines = [text.trim()];
   if (ctx.measureText(lines[0]).width > width) {
     const words = lines[0].split(/\s+/);

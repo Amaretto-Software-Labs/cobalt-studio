@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { mkdtemp, writeFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { launch, watchChild } from './child-command.mjs';
+import { videoColor } from './video-color.mjs';
 import { sceneFrames } from './scene-provider.mjs';
 import { sceneFit, validateScene } from '../studio/scene-clip.mjs';
 import { mediaDirectory, sceneDigest } from '../studio/scene-store.mjs';
@@ -20,7 +21,7 @@ async function encode(dir, target, scene, size, final, signal, progress, profile
   const { width, height } = size;
   const encoder = launch('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba',
     '-s', width + 'x' + height, '-framerate', '24', '-i', 'pipe:0', '-an', '-c:v', 'libx264', '-threads', '2',
-    '-pix_fmt', 'yuv420p', '-crf', final ? '9' : '18', '-preset', 'veryfast', '-g', '24', '-movflags', '+faststart', target],
+    ...videoColor(), '-crf', final ? '9' : '18', '-preset', 'veryfast', '-g', '24', '-movflags', '+faststart', target],
     { env: { PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR }, detached: process.platform !== 'win32', stdio: ['pipe', 'ignore', 'pipe'] });
   // The host can have a stricter deadline. The encoder must allow cold shader setup
   // and a full-quality source to finish while it waits on the frame producer.
