@@ -67,4 +67,18 @@ Studio starts the configured Node module in a private working directory. It supp
 - `render` accepts a validated scene, width, height, samples, depth, start and count. The frame at timeline index F maps to source index `inFrame + F - startFrame`. The output is opaque, top row first, SDR RGBA8 at 24 fps. Each row has exactly four bytes per pixel with no padding. FFmpeg converts the full-range RGB input to 4:2:0 video.
 - `program` and `packed` supply optional trusted WebGPU code and per-frame scene data. Only a host can select a provider, its engine directory and a farm policy.
 
-The [fixture provider](../scripts/fixtures/scene-provider.mjs) and [protocol tests](../scripts/scene.test.mjs) run without private code or a GPU. Run `npm test` with the browser installed. For a Rime toolchain set `RIME_HOME` to the checkout and `RIMEC` to its compiler. Run `node scripts/build-motion.mjs` to regenerate both kernels and `node scripts/check-motion.mjs` to compare supported targets.
+The [fixture provider](../scripts/fixtures/scene-provider.mjs) and [protocol tests](../scripts/scene.test.mjs) run without private code or a GPU. Run `npm test` with the browser installed.
+
+## Rebuild the motion and audio kernels
+
+Studio uses the checked-in JavaScript modules during playback and export. Run `node --test scripts/kernel.test.mjs` to check chart writes, filter history and peak detection with Node.js alone.
+
+After changing [motion.rime](../scripts/motion.rime) or [meter.rime](../scripts/meter.rime), unpack the [Rime 0.20.0 SDK](https://packages.rime-lang.dev/sdk/0.20.0/README.md) for your machine. From the Studio root, point `RIMEC` at its compiler and run both commands.
+
+```sh
+export RIMEC="/path/to/rime-0.20.0/rimec"
+node scripts/build-motion.mjs
+node scripts/check-motion.mjs
+```
+
+The second command checks the generated files, chart and meter field positions, and matching results in JavaScript and WebAssembly. On macOS ARM64, Linux ARM64 and Linux x86-64, it also builds the C fixtures with `cc` and compares native results. Commit each changed module with its Rime source.

@@ -6,73 +6,106 @@
 // https://ffmpeg.org/ffmpeg-resampler.html
 use std::geometry;
 
-buffer pcm:f32[4831];
-buffer meter:f32[5];
-buffer taps:f32[64];
+const BLOCK = 4800;
+const TAPS = 32;
+const HISTORY = TAPS - 1;
+const PHASE_WORDS(phases: u32) = phases * TAPS;
+const HALF_OFFSET = PHASE_WORDS(1);
+const STATE_WORDS = 5;
+
+layout Meter: f32[STATE_WORDS] { shelf_1, shelf_2, highpass_1, highpass_2, peak }
+buffer pcm: f32[HISTORY + BLOCK];
+buffer meter: f32[STATE_WORDS];
+// Store the quarter and half phases. The three-quarter phase reuses the first in reverse.
+buffer taps: f32[PHASE_WORDS(2)];
 
 // I0(9 * sqrt(1 - (x/16)^2)) evaluated by its power series.
-fn window(x:f32) -> f32 effects canvas alloc none {
+fn window(x: f32) -> f32 effects canvas {
     let z = 20.25 * (1.0 - x*x/256.0);
     var term = 1.0;
     var total = 1.0;
     for i in 1..21 {
         term = term*z/real(i*i);
-        total = total + term;
+        total += term;
     }
     return total;
 }
 
-export fn reset() -> bool effects canvas alloc none {
-    for k in 0..31 { pcm[k] = 0.0; }
-    for k in 0..5 { meter[k] = 0.0; }
+export fn reset() -> bool effects canvas {
+    for k in 0..HISTORY { pcm[k] = 0.0; }
+    for k in 0..STATE_WORDS { meter[k] = 0.0; }
     let norm = 1.0 / (3.141592653589793*window(0.0));
-    for n in 0..32 {
+    for n in 0..TAPS {
         let q = real(n) - 15.25;
         let h = real(n) - 15.5;
         var sign = 1.0;
         if n%2 == 1 { sign = -1.0; }
         taps[n] = sign*0.707106781186548*window(q)*norm/q;
-        taps[n+32] = sign*window(h)*norm/h;
+        taps[n+HALF_OFFSET] = sign*window(h)*norm/h;
     }
     return true;
 }
 
-export fn analyze(count:u32) -> f32 effects canvas alloc none {
-    if count > 4800 { return -1.0; }
-    var a = meter[0];
-    var b = meter[1];
-    var c = meter[2];
-    var d = meter[3];
-    var peak = meter[4];
-    var energy = 0.0;
-    for i in 0..count {
-        let x = pcm[i+31];
-        let y = x*1.53512485958697 + a;
-        a = x*(-2.69169618940638) + y*1.69065929318241 + b;
-        b = x*1.19839281085285 - y*0.73248077421585;
-        let z = y + c;
-        c = d - 2.0*y + 1.99004745483398*z;
-        d = y - 0.99007225036621*z;
-        energy = energy + z*z;
+fn phase_peak(x, q, h, r: f32) -> f32 effects canvas =
+    max_f(max_f(abs(x),abs(q)),max_f(abs(h),abs(r)));
 
-        // Phase zero is the PCM sample. The last phase mirrors the first.
-        var q = 0.0;
-        var h = 0.0;
-        var r = 0.0;
-        for k in 0..32 {
-            let v = pcm[i+k];
-            q = q + v*taps[k];
-            h = h + v*taps[k+32];
-            r = r + v*taps[31-k];
-        }
-        let high = max_f(max_f(abs(x),abs(q)),max_f(abs(h),abs(r)));
-        peak = max_f(peak,high);
+// Adjacent windows share the tap loads. Keep the f32 additions in sample order.
+// For an odd block, j == i on the last call so both reads stay within the input.
+fn peak_pair(i, count: u32, x, previous: f32) -> f32 effects canvas {
+    var j = i+1;
+    if j == count { j = i; }
+    var q0 = 0.0;
+    var h0 = 0.0;
+    var r0 = 0.0;
+    var q1 = 0.0;
+    var h1 = 0.0;
+    var r1 = 0.0;
+    for k in 0..TAPS {
+        let first = pcm[i+k];
+        let second = pcm[j+k];
+        let quarter = taps[k];
+        let half = taps[HALF_OFFSET+k];
+        let mirror = taps[HISTORY-k];
+        q0 += first*quarter;
+        q1 += second*quarter;
+        h0 += first*half;
+        h1 += second*half;
+        r0 += first*mirror;
+        r1 += second*mirror;
     }
-    for k in 0..31 { pcm[k] = pcm[k+count]; }
-    meter[0] = a;
-    meter[1] = b;
-    meter[2] = c;
-    meter[3] = d;
-    meter[4] = peak;
-    return energy;
+    let peak = max_f(previous,phase_peak(x,q0,h0,r0));
+    if i == j { return peak; }
+    return max_f(peak,phase_peak(pcm[j+HISTORY],q1,h1,r1));
+}
+
+export fn analyze(count: u32) -> f32 effects canvas {
+    if count > BLOCK { return -1.0; }
+    if count == 0 { return 0.0; }
+    view mut state: Meter = meter[0] {
+        var a = state.shelf_1;
+        var b = state.shelf_2;
+        var c = state.highpass_1;
+        var d = state.highpass_2;
+        var peak = state.peak;
+        var energy = 0.0;
+        for i in 0..count {
+            let x = pcm[i+HISTORY];
+            let y = x*1.53512485958697 + a;
+            a = x*(-2.69169618940638) + y*1.69065929318241 + b;
+            b = x*1.19839281085285 - y*0.73248077421585;
+            let z = y + c;
+            c = d - 2.0*y + 1.99004745483398*z;
+            d = y - 0.99007225036621*z;
+            energy += z*z;
+            if i%2 == 0 { peak = peak_pair(i,count,x,peak); }
+        }
+        // Copy forward because the two ranges overlap on blocks shorter than HISTORY.
+        for k in 0..HISTORY { pcm[k] = pcm[k+count]; }
+        state.shelf_1 = a;
+        state.shelf_2 = b;
+        state.highpass_1 = c;
+        state.highpass_2 = d;
+        state.peak = peak;
+        return energy;
+    }
 }
